@@ -1,0 +1,2641 @@
+{
+ "models": {
+  "teacher": {
+   "frags": {
+    "mean": 7.675,
+    "lo": 6.75,
+    "hi": 8.55
+   },
+   "deaths": {
+    "mean": 4.8,
+    "lo": 4.4,
+    "hi": 5.2
+   },
+   "kills": {
+    "mean": 7.95,
+    "lo": 7.0,
+    "hi": 8.825
+   },
+   "suicides": {
+    "mean": 0.275,
+    "lo": 0.15,
+    "hi": 0.425
+   },
+   "kd": {
+    "mean": 1.7535119047619048,
+    "lo": 1.4765282738095238,
+    "hi": 2.0520625
+   },
+   "hits_per_shot": {
+    "mean": 0.46112193006787494,
+    "lo": 0.4153736177676361,
+    "hi": 0.5046335572170982
+   },
+   "items": {
+    "mean": 7.4,
+    "lo": 6.724374999999999,
+    "hi": 8.1
+   },
+   "path": {
+    "mean": 21716.89438429596,
+    "lo": 21466.75318944597,
+    "hi": 21962.84243035543
+   },
+   "stuck_share": {
+    "mean": 0.0008104320935033935,
+    "lo": 0.00045285777006645307,
+    "hi": 0.0012163706210567646
+   },
+   "enemy_share": {
+    "mean": 0.5831231659758702,
+    "lo": 0.5673797284175025,
+    "hi": 0.5990344214223686
+   },
+   "bot_median": {
+    "mean": 4.4,
+    "lo": 4.075,
+    "hi": 4.75
+   },
+   "bot_best": {
+    "mean": 8.65,
+    "lo": 8.1,
+    "hi": 9.2
+   },
+   "reward": {
+    "mean": 7.675,
+    "lo": 6.75,
+    "hi": 8.55
+   },
+   "kd_total": 1.5989583333333333,
+   "shots": 204.825,
+   "length": 1048.925,
+   "first_share": 0.5,
+   "weapon_share": {
+    "1": 0.04171007968676959,
+    "2": 0.3482289715517263,
+    "3": 0.14523775451789955,
+    "4": 0.29810101838347025,
+    "5": 0.0063873536410540025,
+    "6": 0.1603348222190804,
+    "7": 0.0
+   },
+   "share_of_teacher": 1.0
+  },
+  "ppo_e6c_01001k": {
+   "frags": {
+    "mean": 2.1,
+    "lo": 1.5,
+    "hi": 2.725624999999997
+   },
+   "deaths": {
+    "mean": 4.675,
+    "lo": 4.175,
+    "hi": 5.2
+   },
+   "kills": {
+    "mean": 2.4,
+    "lo": 1.85,
+    "hi": 2.975
+   },
+   "suicides": {
+    "mean": 0.3,
+    "lo": 0.15,
+    "hi": 0.45
+   },
+   "kd": {
+    "mean": 0.5236607142857143,
+    "lo": 0.3594345238095238,
+    "hi": 0.706640625
+   },
+   "hits_per_shot": {
+    "mean": 0.8264283247009511,
+    "lo": 0.6471045588913007,
+    "hi": 1.0253185464249688
+   },
+   "items": {
+    "mean": 3.625,
+    "lo": 2.95,
+    "hi": 4.3
+   },
+   "path": {
+    "mean": 19330.534746987345,
+    "lo": 18385.137582438932,
+    "hi": 20206.696737680115
+   },
+   "stuck_share": {
+    "mean": 0.031002140914873143,
+    "lo": 0.018106398038506843,
+    "hi": 0.04463231801335609
+   },
+   "enemy_share": {
+    "mean": 0.35651699776214485,
+    "lo": 0.3220518778118296,
+    "hi": 0.3961328547083061
+   },
+   "bot_median": {
+    "mean": 4.6,
+    "lo": 4.275,
+    "hi": 4.925
+   },
+   "bot_best": {
+    "mean": 8.9,
+    "lo": 8.4,
+    "hi": 9.425
+   },
+   "reward": {
+    "mean": 2.1,
+    "lo": 1.5,
+    "hi": 2.725624999999997
+   },
+   "kd_total": 0.44919786096256686,
+   "shots": 60.65,
+   "length": 1048.975,
+   "first_share": 0.0,
+   "weapon_share": {
+    "1": 0.0015967588179218305,
+    "2": 0.43275218830209583,
+    "3": 0.4097773446366153,
+    "4": 0.06241910667548225,
+    "5": 0.020852968623247845,
+    "6": 0.07260163294463681,
+    "7": 0.0
+   },
+   "share_of_teacher": 0.2736156351791531
+  },
+  "ppo_e6d_00503k": {
+   "frags": {
+    "mean": 2.4,
+    "lo": 1.725,
+    "hi": 3.15
+   },
+   "deaths": {
+    "mean": 3.9,
+    "lo": 3.4,
+    "hi": 4.45
+   },
+   "kills": {
+    "mean": 2.8,
+    "lo": 2.174375,
+    "hi": 3.525
+   },
+   "suicides": {
+    "mean": 0.4,
+    "lo": 0.225,
+    "hi": 0.6
+   },
+   "kd": {
+    "mean": 0.9639087301587302,
+    "lo": 0.5367242063492063,
+    "hi": 1.5483561507936507
+   },
+   "hits_per_shot": {
+    "mean": 1.09937344630669,
+    "lo": 0.8664326787989935,
+    "hi": 1.3574662232438914
+   },
+   "items": {
+    "mean": 3.8,
+    "lo": 3.125,
+    "hi": 4.55
+   },
+   "path": {
+    "mean": 19021.030688890478,
+    "lo": 17834.990688767364,
+    "hi": 20127.79506456429
+   },
+   "stuck_share": {
+    "mean": 0.06045790754373577,
+    "lo": 0.03452307303718834,
+    "hi": 0.09140322963223538
+   },
+   "enemy_share": {
+    "mean": 0.310210632527607,
+    "lo": 0.28796193312830315,
+    "hi": 0.33029931871229595
+   },
+   "bot_median": {
+    "mean": 4.4,
+    "lo": 4.075,
+    "hi": 4.75
+   },
+   "bot_best": {
+    "mean": 8.5,
+    "lo": 7.95,
+    "hi": 9.05
+   },
+   "reward": {
+    "mean": 2.4,
+    "lo": 1.725,
+    "hi": 3.15
+   },
+   "kd_total": 0.6153846153846154,
+   "shots": 55.375,
+   "length": 1049.025,
+   "first_share": 0.025,
+   "weapon_share": {
+    "1": 0.0006912026790500656,
+    "2": 0.5004721556924593,
+    "3": 0.3502431848324168,
+    "4": 0.07781188459417998,
+    "5": 0.014681476266591437,
+    "6": 0.0561000959353025,
+    "7": 0.0
+   },
+   "share_of_teacher": 0.3127035830618892
+  },
+  "ppo_explore_01001k": {
+   "frags": {
+    "mean": 2.025,
+    "lo": 1.3493750000000002,
+    "hi": 2.675
+   },
+   "deaths": {
+    "mean": 4.35,
+    "lo": 3.749375,
+    "hi": 4.975
+   },
+   "kills": {
+    "mean": 2.55,
+    "lo": 1.95,
+    "hi": 3.15
+   },
+   "suicides": {
+    "mean": 0.525,
+    "lo": 0.275,
+    "hi": 0.8
+   },
+   "kd": {
+    "mean": 0.6431250000000001,
+    "lo": 0.37393824404761905,
+    "hi": 0.940725446428571
+   },
+   "hits_per_shot": {
+    "mean": 0.6525888562549212,
+    "lo": 0.48439506200582017,
+    "hi": 0.8285466827749535
+   },
+   "items": {
+    "mean": 4.875,
+    "lo": 3.8243750000000003,
+    "hi": 6.05
+   },
+   "path": {
+    "mean": 18253.63463263445,
+    "lo": 16800.69497256843,
+    "hi": 19568.871272734134
+   },
+   "stuck_share": {
+    "mean": 0.06563381779188364,
+    "lo": 0.04085369652932342,
+    "hi": 0.0943619874881272
+   },
+   "enemy_share": {
+    "mean": 0.29699829033484315,
+    "lo": 0.27053944290970194,
+    "hi": 0.3237529830484122
+   },
+   "bot_median": {
+    "mean": 4.4,
+    "lo": 4.15,
+    "hi": 4.675
+   },
+   "bot_best": {
+    "mean": 8.625,
+    "lo": 8.225,
+    "hi": 9.0
+   },
+   "reward": {
+    "mean": 2.025,
+    "lo": 1.3493750000000002,
+    "hi": 2.675
+   },
+   "kd_total": 0.46551724137931033,
+   "shots": 77.125,
+   "length": 1049.2,
+   "first_share": 0.025,
+   "weapon_share": {
+    "1": 0.0076728857415225395,
+    "2": 0.49286050440449947,
+    "3": 0.3352767444128991,
+    "4": 0.09233454846474061,
+    "5": 0.010964826595684592,
+    "6": 0.060890490380653674,
+    "7": 0.0
+   },
+   "share_of_teacher": 0.26384364820846906
+  },
+  "ppo_kl_03000k": {
+   "frags": {
+    "mean": 1.0,
+    "lo": 0.425,
+    "hi": 1.65
+   },
+   "deaths": {
+    "mean": 4.0,
+    "lo": 3.4493750000000003,
+    "hi": 4.55
+   },
+   "kills": {
+    "mean": 1.425,
+    "lo": 0.875,
+    "hi": 2.025
+   },
+   "suicides": {
+    "mean": 0.425,
+    "lo": 0.25,
+    "hi": 0.6006249999999965
+   },
+   "kd": {
+    "mean": 0.2648809523809524,
+    "lo": 0.09891964285714286,
+    "hi": 0.4677648809523808
+   },
+   "hits_per_shot": {
+    "mean": 0.6827970254195698,
+    "lo": 0.5019105992639546,
+    "hi": 0.8695955334916674
+   },
+   "items": {
+    "mean": 3.325,
+    "lo": 2.4,
+    "hi": 4.35
+   },
+   "path": {
+    "mean": 13406.802109094777,
+    "lo": 11152.273862829037,
+    "hi": 15525.007010664422
+   },
+   "stuck_share": {
+    "mean": 0.15887789092553373,
+    "lo": 0.10955301656808705,
+    "hi": 0.21168167690100473
+   },
+   "enemy_share": {
+    "mean": 0.28722259763317565,
+    "lo": 0.25706351712757963,
+    "hi": 0.3187251150657965
+   },
+   "bot_median": {
+    "mean": 4.5,
+    "lo": 4.225,
+    "hi": 4.775
+   },
+   "bot_best": {
+    "mean": 8.775,
+    "lo": 8.225,
+    "hi": 9.35
+   },
+   "reward": {
+    "mean": 1.0,
+    "lo": 0.425,
+    "hi": 1.65
+   },
+   "kd_total": 0.25,
+   "shots": 41.6,
+   "length": 1048.975,
+   "first_share": 0.0,
+   "weapon_share": {
+    "1": 0.004170638703527169,
+    "2": 0.6822570850374234,
+    "3": 0.17782851522381482,
+    "4": 0.07119084320321685,
+    "5": 0.012017357336027662,
+    "6": 0.052535560495990154,
+    "7": 0.0
+   },
+   "share_of_teacher": 0.13029315960912052
+  },
+  "dagger_sp_r2": {
+   "frags": {
+    "mean": 0.55,
+    "lo": 0.175,
+    "hi": 0.975
+   },
+   "deaths": {
+    "mean": 3.375,
+    "lo": 2.875,
+    "hi": 3.875
+   },
+   "kills": {
+    "mean": 0.775,
+    "lo": 0.45,
+    "hi": 1.15
+   },
+   "suicides": {
+    "mean": 0.225,
+    "lo": 0.1,
+    "hi": 0.3756249999999966
+   },
+   "kd": {
+    "mean": 0.1856547619047619,
+    "lo": 0.04839285714285714,
+    "hi": 0.33875595238095235
+   },
+   "hits_per_shot": {
+    "mean": 0.6203427295522348,
+    "lo": 0.49086816903422376,
+    "hi": 0.7647441182872133
+   },
+   "items": {
+    "mean": 3.225,
+    "lo": 2.4,
+    "hi": 4.175
+   },
+   "path": {
+    "mean": 13965.363905283846,
+    "lo": 11923.939869688287,
+    "hi": 15931.172461691194
+   },
+   "stuck_share": {
+    "mean": 0.13730262892529937,
+    "lo": 0.09098417771061844,
+    "hi": 0.18945810129296065
+   },
+   "enemy_share": {
+    "mean": 0.2739422165663652,
+    "lo": 0.24776805330386834,
+    "hi": 0.3012066935989825
+   },
+   "bot_median": {
+    "mean": 4.575,
+    "lo": 4.2,
+    "hi": 4.925624999999997
+   },
+   "bot_best": {
+    "mean": 8.475,
+    "lo": 8.0,
+    "hi": 9.000624999999996
+   },
+   "reward": {
+    "mean": 0.55,
+    "lo": 0.175,
+    "hi": 0.975
+   },
+   "kd_total": 0.16296296296296298,
+   "shots": 28.025,
+   "length": 1049.075,
+   "first_share": 0.0,
+   "weapon_share": {
+    "1": 0.021785130478595354,
+    "2": 0.5944115414829654,
+    "3": 0.19804190611508288,
+    "4": 0.04873199229225597,
+    "5": 0.04600178200214221,
+    "6": 0.09102764762895821,
+    "7": 0.0
+   },
+   "share_of_teacher": 0.07166123778501629
+  },
+  "ppo_e6c_01001k_nomem": {
+   "frags": {
+    "mean": 2.6,
+    "lo": 2.025,
+    "hi": 3.2
+   },
+   "deaths": {
+    "mean": 4.25,
+    "lo": 3.8,
+    "hi": 4.7
+   },
+   "kills": {
+    "mean": 3.2,
+    "lo": 2.675,
+    "hi": 3.75
+   },
+   "suicides": {
+    "mean": 0.6,
+    "lo": 0.375,
+    "hi": 0.85
+   },
+   "kd": {
+    "mean": 0.8130357142857143,
+    "lo": 0.5581994047619048,
+    "hi": 1.158297619047619
+   },
+   "hits_per_shot": {
+    "mean": 0.5162007204267672,
+    "lo": 0.4314436346939548,
+    "hi": 0.6110457032466946
+   },
+   "items": {
+    "mean": 6.675,
+    "lo": 5.75,
+    "hi": 7.650624999999997
+   },
+   "path": {
+    "mean": 20621.2474353935,
+    "lo": 19965.017579754436,
+    "hi": 21239.631628023024
+   },
+   "stuck_share": {
+    "mean": 0.030432507166992574,
+    "lo": 0.017938907427587646,
+    "hi": 0.04432176269033289
+   },
+   "enemy_share": {
+    "mean": 0.3855820768107435,
+    "lo": 0.3573514610653295,
+    "hi": 0.4125478645441379
+   },
+   "bot_median": {
+    "mean": 4.375,
+    "lo": 4.025,
+    "hi": 4.7
+   },
+   "bot_best": {
+    "mean": 9.225,
+    "lo": 8.6,
+    "hi": 9.875624999999996
+   },
+   "reward": {
+    "mean": 2.6,
+    "lo": 2.025,
+    "hi": 3.2
+   },
+   "kd_total": 0.611764705882353,
+   "shots": 111.925,
+   "length": 1048.925,
+   "first_share": 0.0,
+   "weapon_share": {
+    "1": 0.002071678285632506,
+    "2": 0.4706861990139878,
+    "3": 0.3420661298471007,
+    "4": 0.05703250304335126,
+    "5": 0.025569297662449808,
+    "6": 0.10257419214747805,
+    "7": 0.0
+   },
+   "share_of_teacher": 0.33876221498371334
+  },
+  "random": {
+   "frags": {
+    "mean": -0.3,
+    "lo": -0.5,
+    "hi": -0.125
+   },
+   "deaths": {
+    "mean": 3.4,
+    "lo": 2.975,
+    "hi": 3.8
+   },
+   "kills": {
+    "mean": 0.125,
+    "lo": 0.025,
+    "hi": 0.225
+   },
+   "suicides": {
+    "mean": 0.425,
+    "lo": 0.25,
+    "hi": 0.625
+   },
+   "kd": {
+    "mean": -0.07166666666666666,
+    "lo": -0.12126041666666666,
+    "hi": -0.027083333333333338
+   },
+   "hits_per_shot": {
+    "mean": 0.03063818936864262,
+    "lo": 0.02238229972211772,
+    "hi": 0.03929616803642744
+   },
+   "items": {
+    "mean": 2.95,
+    "lo": 2.45,
+    "hi": 3.475
+   },
+   "path": {
+    "mean": 13141.585888917209,
+    "lo": 13004.498555494994,
+    "hi": 13290.074249430809
+   },
+   "stuck_share": {
+    "mean": 0.0487048982794713,
+    "lo": 0.04195862874437027,
+    "hi": 0.055330094142688024
+   },
+   "enemy_share": {
+    "mean": 0.18185463155091536,
+    "lo": 0.16524745150736417,
+    "hi": 0.20023976532799062
+   },
+   "bot_median": {
+    "mean": 4.275,
+    "lo": 3.9,
+    "hi": 4.600624999999996
+   },
+   "bot_best": {
+    "mean": 8.65,
+    "lo": 8.15,
+    "hi": 9.225
+   },
+   "reward": {
+    "mean": -0.3,
+    "lo": -0.5,
+    "hi": -0.125
+   },
+   "kd_total": -0.08823529411764706,
+   "shots": 80.85,
+   "length": 1049.175,
+   "first_share": 0.0,
+   "weapon_share": {
+    "1": 0.40353450378907196,
+    "2": 0.4541977108852695,
+    "3": 0.08395592944969486,
+    "4": 0.036911014202652366,
+    "5": 0.005741932520248292,
+    "6": 0.015658909153062985,
+    "7": 0.0
+   },
+   "share_of_teacher": -0.03908794788273615
+  }
+ },
+ "vs_teacher": {
+  "ppo_e6c_01001k": {
+   "mean": -5.575,
+   "lo": -6.575,
+   "hi": -4.55
+  },
+  "ppo_e6d_00503k": {
+   "mean": -5.275,
+   "lo": -6.425625,
+   "hi": -4.074375000000003
+  },
+  "ppo_explore_01001k": {
+   "mean": -5.65,
+   "lo": -6.675,
+   "hi": -4.575
+  },
+  "ppo_kl_03000k": {
+   "mean": -6.675,
+   "lo": -7.725,
+   "hi": -5.575
+  },
+  "dagger_sp_r2": {
+   "mean": -7.125,
+   "lo": -8.200624999999999,
+   "hi": -5.999375000000003
+  },
+  "ppo_e6c_01001k_nomem": {
+   "mean": -5.075,
+   "lo": -6.05,
+   "hi": -4.075
+  },
+  "random": {
+   "mean": -7.975,
+   "lo": -8.850624999999999,
+   "hi": -7.1
+  }
+ },
+ "m1_vs_m0": {},
+ "plan": "val",
+ "doom_map": "map04",
+ "pwads": [
+  "E:/OtherProjects/DoomCNN/DoomCNN/.venv/Lib/site-packages/vizdoom/scenarios/cig_with_unknown.wad"
+ ],
+ "matches": 40,
+ "models_paths": [
+  "runs/dm/e6/ppo_e6c_01001k.pt",
+  "runs/dm/e6/ppo_e6d_00503k.pt",
+  "runs/dm/e6/ppo_explore_01001k.pt",
+  "runs/dm/e6/ppo_kl_03000k.pt",
+  "runs/dm/dagger_sp_r2.pt"
+ ],
+ "per_match": {
+  "teacher": [
+   {
+    "variant": "newmap_map04",
+    "seed": 50000,
+    "frags": 8.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50001,
+    "frags": 12.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50002,
+    "frags": 10.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50003,
+    "frags": 4.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50004,
+    "frags": 5.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50005,
+    "frags": 4.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50006,
+    "frags": 11.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50007,
+    "frags": 6.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50008,
+    "frags": 9.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50009,
+    "frags": 10.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50010,
+    "frags": 10.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50011,
+    "frags": 6.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50012,
+    "frags": 11.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50013,
+    "frags": 7.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50014,
+    "frags": 8.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50015,
+    "frags": 9.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50016,
+    "frags": 11.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50017,
+    "frags": 6.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50018,
+    "frags": 5.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50019,
+    "frags": 10.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50020,
+    "frags": 8.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50021,
+    "frags": 4.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50022,
+    "frags": 3.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50023,
+    "frags": 5.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50024,
+    "frags": 11.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50025,
+    "frags": 8.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50026,
+    "frags": 2.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50027,
+    "frags": 5.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50028,
+    "frags": 7.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50029,
+    "frags": 4.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50030,
+    "frags": 4.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50031,
+    "frags": 11.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50032,
+    "frags": 14.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50033,
+    "frags": 12.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50034,
+    "frags": 8.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50035,
+    "frags": 8.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50036,
+    "frags": 6.0,
+    "deaths": 8.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50037,
+    "frags": 7.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50038,
+    "frags": 6.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50039,
+    "frags": 12.0,
+    "deaths": 5.0
+   }
+  ],
+  "ppo_e6c_01001k": [
+   {
+    "variant": "newmap_map04",
+    "seed": 50000,
+    "frags": 6.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50001,
+    "frags": 4.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50002,
+    "frags": 3.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50003,
+    "frags": 1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50004,
+    "frags": 1.0,
+    "deaths": 8.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50005,
+    "frags": 5.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50006,
+    "frags": 3.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50007,
+    "frags": 2.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50008,
+    "frags": 4.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50009,
+    "frags": 2.0,
+    "deaths": 8.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50010,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50011,
+    "frags": -2.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50012,
+    "frags": 4.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50013,
+    "frags": 1.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50014,
+    "frags": 4.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50015,
+    "frags": 0.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50016,
+    "frags": 0.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50017,
+    "frags": 1.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50018,
+    "frags": 3.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50019,
+    "frags": 1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50020,
+    "frags": 3.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50021,
+    "frags": 1.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50022,
+    "frags": 1.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50023,
+    "frags": 5.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50024,
+    "frags": 4.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50025,
+    "frags": 2.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50026,
+    "frags": 1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50027,
+    "frags": 1.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50028,
+    "frags": 0.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50029,
+    "frags": -1.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50030,
+    "frags": 2.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50031,
+    "frags": 1.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50032,
+    "frags": 2.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50033,
+    "frags": -1.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50034,
+    "frags": 3.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50035,
+    "frags": 8.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50036,
+    "frags": 1.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50037,
+    "frags": 1.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50038,
+    "frags": 2.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50039,
+    "frags": 5.0,
+    "deaths": 4.0
+   }
+  ],
+  "ppo_e6d_00503k": [
+   {
+    "variant": "newmap_map04",
+    "seed": 50000,
+    "frags": 0.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50001,
+    "frags": 1.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50002,
+    "frags": 5.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50003,
+    "frags": -1.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50004,
+    "frags": 2.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50005,
+    "frags": 4.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50006,
+    "frags": 2.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50007,
+    "frags": -1.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50008,
+    "frags": 2.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50009,
+    "frags": 4.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50010,
+    "frags": 1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50011,
+    "frags": 6.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50012,
+    "frags": 0.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50013,
+    "frags": 2.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50014,
+    "frags": 4.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50015,
+    "frags": 0.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50016,
+    "frags": 4.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50017,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50018,
+    "frags": 1.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50019,
+    "frags": 3.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50020,
+    "frags": 3.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50021,
+    "frags": 1.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50022,
+    "frags": 1.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50023,
+    "frags": -1.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50024,
+    "frags": 8.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50025,
+    "frags": 4.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50026,
+    "frags": 3.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50027,
+    "frags": 3.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50028,
+    "frags": 1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50029,
+    "frags": 4.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50030,
+    "frags": 5.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50031,
+    "frags": 2.0,
+    "deaths": 0.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50032,
+    "frags": 0.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50033,
+    "frags": 4.0,
+    "deaths": 1.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50034,
+    "frags": 1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50035,
+    "frags": 2.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50036,
+    "frags": 3.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50037,
+    "frags": 10.0,
+    "deaths": 1.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50038,
+    "frags": 2.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50039,
+    "frags": 1.0,
+    "deaths": 9.0
+   }
+  ],
+  "ppo_explore_01001k": [
+   {
+    "variant": "newmap_map04",
+    "seed": 50000,
+    "frags": -3.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50001,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50002,
+    "frags": 1.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50003,
+    "frags": 3.0,
+    "deaths": 0.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50004,
+    "frags": 2.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50005,
+    "frags": 1.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50006,
+    "frags": 3.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50007,
+    "frags": 2.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50008,
+    "frags": 0.0,
+    "deaths": 1.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50009,
+    "frags": 5.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50010,
+    "frags": 6.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50011,
+    "frags": 3.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50012,
+    "frags": 3.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50013,
+    "frags": 0.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50014,
+    "frags": 5.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50015,
+    "frags": 3.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50016,
+    "frags": 1.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50017,
+    "frags": 1.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50018,
+    "frags": 0.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50019,
+    "frags": 2.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50020,
+    "frags": 2.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50021,
+    "frags": 0.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50022,
+    "frags": 1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50023,
+    "frags": 1.0,
+    "deaths": 10.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50024,
+    "frags": 6.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50025,
+    "frags": -3.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50026,
+    "frags": 1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50027,
+    "frags": 4.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50028,
+    "frags": 1.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50029,
+    "frags": 1.0,
+    "deaths": 8.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50030,
+    "frags": 2.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50031,
+    "frags": 1.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50032,
+    "frags": 2.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50033,
+    "frags": 2.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50034,
+    "frags": 0.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50035,
+    "frags": 7.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50036,
+    "frags": 5.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50037,
+    "frags": 4.0,
+    "deaths": 0.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50038,
+    "frags": 2.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50039,
+    "frags": 4.0,
+    "deaths": 7.0
+   }
+  ],
+  "ppo_kl_03000k": [
+   {
+    "variant": "newmap_map04",
+    "seed": 50000,
+    "frags": 2.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50001,
+    "frags": -1.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50002,
+    "frags": 0.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50003,
+    "frags": 0.0,
+    "deaths": 1.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50004,
+    "frags": 9.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50005,
+    "frags": 1.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50006,
+    "frags": 0.0,
+    "deaths": 1.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50007,
+    "frags": 2.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50008,
+    "frags": 2.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50009,
+    "frags": 2.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50010,
+    "frags": -1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50011,
+    "frags": 2.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50012,
+    "frags": 3.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50013,
+    "frags": 0.0,
+    "deaths": 1.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50014,
+    "frags": 1.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50015,
+    "frags": 2.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50016,
+    "frags": 1.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50017,
+    "frags": 1.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50018,
+    "frags": 0.0,
+    "deaths": 1.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50019,
+    "frags": 4.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50020,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50021,
+    "frags": 0.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50022,
+    "frags": 0.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50023,
+    "frags": 0.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50024,
+    "frags": 1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50025,
+    "frags": -1.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50026,
+    "frags": -1.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50027,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50028,
+    "frags": 0.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50029,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50030,
+    "frags": 0.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50031,
+    "frags": 0.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50032,
+    "frags": 1.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50033,
+    "frags": 1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50034,
+    "frags": 2.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50035,
+    "frags": 4.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50036,
+    "frags": 5.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50037,
+    "frags": -1.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50038,
+    "frags": -1.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50039,
+    "frags": 0.0,
+    "deaths": 5.0
+   }
+  ],
+  "dagger_sp_r2": [
+   {
+    "variant": "newmap_map04",
+    "seed": 50000,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50001,
+    "frags": 0.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50002,
+    "frags": 1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50003,
+    "frags": 1.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50004,
+    "frags": 1.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50005,
+    "frags": 3.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50006,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50007,
+    "frags": 0.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50008,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50009,
+    "frags": 1.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50010,
+    "frags": -1.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50011,
+    "frags": 1.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50012,
+    "frags": 0.0,
+    "deaths": 1.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50013,
+    "frags": 1.0,
+    "deaths": 1.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50014,
+    "frags": 0.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50015,
+    "frags": 0.0,
+    "deaths": 1.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50016,
+    "frags": 3.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50017,
+    "frags": 1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50018,
+    "frags": 1.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50019,
+    "frags": -1.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50020,
+    "frags": 0.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50021,
+    "frags": 0.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50022,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50023,
+    "frags": 5.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50024,
+    "frags": -1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50025,
+    "frags": 0.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50026,
+    "frags": -1.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50027,
+    "frags": 0.0,
+    "deaths": 0.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50028,
+    "frags": 0.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50029,
+    "frags": 3.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50030,
+    "frags": 0.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50031,
+    "frags": -1.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50032,
+    "frags": 0.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50033,
+    "frags": 0.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50034,
+    "frags": 0.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50035,
+    "frags": 0.0,
+    "deaths": 1.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50036,
+    "frags": 2.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50037,
+    "frags": 2.0,
+    "deaths": 0.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50038,
+    "frags": 2.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50039,
+    "frags": -1.0,
+    "deaths": 4.0
+   }
+  ],
+  "ppo_e6c_01001k_nomem": [
+   {
+    "variant": "newmap_map04",
+    "seed": 50000,
+    "frags": 1.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50001,
+    "frags": 2.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50002,
+    "frags": 4.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50003,
+    "frags": -1.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50004,
+    "frags": 4.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50005,
+    "frags": 5.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50006,
+    "frags": 2.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50007,
+    "frags": 6.0,
+    "deaths": 1.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50008,
+    "frags": 2.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50009,
+    "frags": 1.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50010,
+    "frags": 2.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50011,
+    "frags": 1.0,
+    "deaths": 7.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50012,
+    "frags": 3.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50013,
+    "frags": 5.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50014,
+    "frags": 4.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50015,
+    "frags": 2.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50016,
+    "frags": 5.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50017,
+    "frags": 1.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50018,
+    "frags": 3.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50019,
+    "frags": 1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50020,
+    "frags": 2.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50021,
+    "frags": 2.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50022,
+    "frags": 0.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50023,
+    "frags": 1.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50024,
+    "frags": 3.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50025,
+    "frags": 1.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50026,
+    "frags": 2.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50027,
+    "frags": 2.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50028,
+    "frags": 1.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50029,
+    "frags": 6.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50030,
+    "frags": 4.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50031,
+    "frags": 4.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50032,
+    "frags": 4.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50033,
+    "frags": 4.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50034,
+    "frags": 8.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50035,
+    "frags": 1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50036,
+    "frags": 1.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50037,
+    "frags": 3.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50038,
+    "frags": 1.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50039,
+    "frags": 1.0,
+    "deaths": 3.0
+   }
+  ],
+  "random": [
+   {
+    "variant": "newmap_map04",
+    "seed": 50000,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50001,
+    "frags": -2.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50002,
+    "frags": 0.0,
+    "deaths": 1.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50003,
+    "frags": 0.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50004,
+    "frags": 0.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50005,
+    "frags": 0.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50006,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50007,
+    "frags": 0.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50008,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50009,
+    "frags": 0.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50010,
+    "frags": 0.0,
+    "deaths": 1.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50011,
+    "frags": -1.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50012,
+    "frags": 1.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50013,
+    "frags": 0.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50014,
+    "frags": 0.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50015,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50016,
+    "frags": 0.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50017,
+    "frags": 0.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50018,
+    "frags": -1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50019,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50020,
+    "frags": -1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50021,
+    "frags": 0.0,
+    "deaths": 1.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50022,
+    "frags": 0.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50023,
+    "frags": 0.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50024,
+    "frags": 0.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50025,
+    "frags": -1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50026,
+    "frags": -1.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50027,
+    "frags": 0.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50028,
+    "frags": -2.0,
+    "deaths": 6.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50029,
+    "frags": 0.0,
+    "deaths": 1.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50030,
+    "frags": -1.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50031,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50032,
+    "frags": 0.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50033,
+    "frags": -1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50034,
+    "frags": -1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50035,
+    "frags": 0.0,
+    "deaths": 3.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50036,
+    "frags": -1.0,
+    "deaths": 4.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50037,
+    "frags": 0.0,
+    "deaths": 2.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50038,
+    "frags": 0.0,
+    "deaths": 5.0
+   },
+   {
+    "variant": "newmap_map04",
+    "seed": 50039,
+    "frags": 0.0,
+    "deaths": 4.0
+   }
+  ]
+ }
+}

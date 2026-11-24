@@ -1,0 +1,125 @@
+{
+ "map": "map05",
+ "matches": 10,
+ "model": {
+  "frags": 2.3,
+  "deaths": 5.5,
+  "hits_per_shot": 1.124,
+  "shots": 26.4,
+  "items": 3.8,
+  "path": 20858.88,
+  "stuck_share": 0.008,
+  "enemy_share": 0.369,
+  "length": 1049.1
+ },
+ "model_weapon_share": [
+  0.0,
+  0.637,
+  0.217,
+  0.046,
+  0.096,
+  0.004,
+  0.0
+ ],
+ "teacher": {
+  "frags": 8.0,
+  "deaths": 4.0,
+  "hits_per_shot": 1.011,
+  "shots": 102.5,
+  "items": 2.4,
+  "path": 21725.6,
+  "stuck_share": 0.001,
+  "enemy_share": 0.615,
+  "length": 1049.4
+ },
+ "teacher_weapon_share": [
+  0.051,
+  0.579,
+  0.221,
+  0.041,
+  0.067,
+  0.041,
+  0.0
+ ],
+ "rows": {
+  "agree": {
+   "move": 0.286,
+   "turn": 0.262,
+   "fire": 0.902,
+   "weapon": 0.941
+  },
+  "teacher_modes": {
+   "gear": {
+    "share": 0.579,
+    "agree": [
+     0.312,
+     0.254,
+     0.982,
+     1.0
+    ]
+   },
+   "combat": {
+    "share": 0.189,
+    "agree": [
+     0.163,
+     0.355,
+     0.564,
+     0.907
+    ]
+   },
+   "chase": {
+    "share": 0.069,
+    "agree": [
+     0.41,
+     0.224,
+     0.958,
+     0.812
+    ]
+   },
+   "patrol": {
+    "share": 0.151,
+    "agree": [
+     0.281,
+     0.193,
+     0.987,
+     0.811
+    ]
+   },
+   "items": {
+    "share": 0.013,
+    "agree": [
+     0.326,
+     0.252,
+     1.0,
+     0.985
+    ]
+   }
+  },
+  "enemy_visible": 0.329,
+  "fire_rate_when_visible": {
+   "model": 0.12,
+   "teacher": 0.255
+  },
+  "blind_fire": {
+   "model": 0.008,
+   "teacher": 0.0
+  },
+  "turn_abs_deg": {
+   "model": 20.88,
+   "teacher": 31.35,
+   "err_visible": 24.9,
+   "err_novis": 35.66
+  },
+  "move": {
+   "stay_model": 0.151,
+   "stay_teacher": 0.616,
+   "forward_model": 0.772,
+   "forward_teacher": 0.219
+  },
+  "weapon_press": {
+   "model": 0.0,
+   "teacher": 0.059
+  }
+ },
+ "steps": 10491
+}

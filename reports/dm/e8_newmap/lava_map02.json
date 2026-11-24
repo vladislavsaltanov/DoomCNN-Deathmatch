@@ -1,0 +1,24 @@
+{
+ "teacher": {
+  "matches": 8,
+  "steps": 8392,
+  "lava_share": 0.020495710200190656,
+  "entries": 27.0,
+  "entries_per_match": 3.375,
+  "hp_drops": 13,
+  "hp_drops_per_match": 1.625,
+  "lives": 45,
+  "lives_with_bfg": 4.0
+ },
+ "model": {
+  "matches": 8,
+  "steps": 8392,
+  "lava_share": 0.08138703527168732,
+  "entries": 115.0,
+  "entries_per_match": 14.375,
+  "hp_drops": 56,
+  "hp_drops_per_match": 7.0,
+  "lives": 61,
+  "lives_with_bfg": 23.0
+ }
+}

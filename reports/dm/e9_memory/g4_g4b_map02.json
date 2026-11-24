@@ -1,0 +1,1950 @@
+{
+ "models": {
+  "g4b_gru_h512_w128": {
+   "frags": {
+    "mean": 2.6,
+    "lo": 2.05,
+    "hi": 3.2
+   },
+   "deaths": {
+    "mean": 2.825,
+    "lo": 2.375,
+    "hi": 3.275
+   },
+   "kills": {
+    "mean": 2.875,
+    "lo": 2.3,
+    "hi": 3.525
+   },
+   "suicides": {
+    "mean": 0.275,
+    "lo": 0.125,
+    "hi": 0.45
+   },
+   "kd": {
+    "mean": 1.1511309523809523,
+    "lo": 0.8324970238095237,
+    "hi": 1.5117291666666663
+   },
+   "hits_per_shot": {
+    "mean": 0.4240591916655988,
+    "lo": 0.3656534172303829,
+    "hi": 0.48606939817246664
+   },
+   "items": {
+    "mean": 7.525,
+    "lo": 6.4243749999999995,
+    "hi": 8.7
+   },
+   "path": {
+    "mean": 17097.964681620284,
+    "lo": 15466.072544320788,
+    "hi": 18529.50512528321
+   },
+   "stuck_share": {
+    "mean": 0.14901818157640226,
+    "lo": 0.08927792055055636,
+    "hi": 0.22194340651085712
+   },
+   "enemy_share": {
+    "mean": 0.41094968559833867,
+    "lo": 0.3635599157222142,
+    "hi": 0.45401426004548484
+   },
+   "bot_median": {
+    "mean": 4.1,
+    "lo": 3.725,
+    "hi": 4.475
+   },
+   "bot_best": {
+    "mean": 8.575,
+    "lo": 7.849374999999999,
+    "hi": 9.325
+   },
+   "reward": {
+    "mean": 2.6,
+    "lo": 2.05,
+    "hi": 3.2
+   },
+   "kd_total": 0.9203539823008849,
+   "shots": 94.275,
+   "length": 1049.375,
+   "first_share": 0.025,
+   "weapon_share": {
+    "1": 0.022470339237070907,
+    "2": 0.6489941200426641,
+    "3": 0.02895973801363158,
+    "4": 0.1362409881110916,
+    "5": 0.06444373919493354,
+    "6": 0.09805694765990285,
+    "7": 0.0008341277407054338
+   },
+   "share_of_teacher": null
+  },
+  "e9_gru_w128_g4b_r1": {
+   "frags": {
+    "mean": 3.175,
+    "lo": 2.45,
+    "hi": 4.025
+   },
+   "deaths": {
+    "mean": 3.2,
+    "lo": 2.675,
+    "hi": 3.725
+   },
+   "kills": {
+    "mean": 3.45,
+    "lo": 2.725,
+    "hi": 4.25
+   },
+   "suicides": {
+    "mean": 0.275,
+    "lo": 0.15,
+    "hi": 0.425
+   },
+   "kd": {
+    "mean": 1.1363690476190476,
+    "lo": 0.8173169642857142,
+    "hi": 1.500952380952381
+   },
+   "hits_per_shot": {
+    "mean": 0.4309958422523971,
+    "lo": 0.370461647933535,
+    "hi": 0.4916644280033054
+   },
+   "items": {
+    "mean": 5.55,
+    "lo": 4.725,
+    "hi": 6.375
+   },
+   "path": {
+    "mean": 14056.354259339807,
+    "lo": 12639.44798022737,
+    "hi": 15310.753748744952
+   },
+   "stuck_share": {
+    "mean": 0.19704746276507823,
+    "lo": 0.13846874457039454,
+    "hi": 0.26538617447455626
+   },
+   "enemy_share": {
+    "mean": 0.41769685761205133,
+    "lo": 0.36440725974851335,
+    "hi": 0.46730869552938364
+   },
+   "bot_median": {
+    "mean": 4.25,
+    "lo": 3.875,
+    "hi": 4.65
+   },
+   "bot_best": {
+    "mean": 9.55,
+    "lo": 8.925,
+    "hi": 10.125
+   },
+   "reward": {
+    "mean": 3.175,
+    "lo": 2.45,
+    "hi": 4.025
+   },
+   "kd_total": 0.9921875,
+   "shots": 114.25,
+   "length": 1049.25,
+   "first_share": 0.075,
+   "weapon_share": {
+    "1": 0.05073539520597241,
+    "2": 0.6869087638726745,
+    "3": 0.015036452079649345,
+    "4": 0.16086784431278825,
+    "5": 0.051850314332356484,
+    "6": 0.03190916519133869,
+    "7": 0.0026920650052203914
+   },
+   "share_of_teacher": null
+  },
+  "g4b_gru_h512_w128_nomem": {
+   "frags": {
+    "mean": 1.875,
+    "lo": 1.175,
+    "hi": 2.6756249999999966
+   },
+   "deaths": {
+    "mean": 2.825,
+    "lo": 2.325,
+    "hi": 3.325
+   },
+   "kills": {
+    "mean": 2.075,
+    "lo": 1.375,
+    "hi": 2.8756249999999968
+   },
+   "suicides": {
+    "mean": 0.2,
+    "lo": 0.075,
+    "hi": 0.35
+   },
+   "kd": {
+    "mean": 0.7823809523809524,
+    "lo": 0.4243571428571428,
+    "hi": 1.2541071428571426
+   },
+   "hits_per_shot": {
+    "mean": 0.7038758153525897,
+    "lo": 0.5191999020935572,
+    "hi": 0.9152293504208963
+   },
+   "items": {
+    "mean": 7.075,
+    "lo": 5.7993749999999995,
+    "hi": 8.35
+   },
+   "path": {
+    "mean": 12917.007532489439,
+    "lo": 10934.37640578954,
+    "hi": 14796.935741657135
+   },
+   "stuck_share": {
+    "mean": 0.3647907539645,
+    "lo": 0.2810071803164392,
+    "hi": 0.4559274731538821
+   },
+   "enemy_share": {
+    "mean": 0.28526213983544935,
+    "lo": 0.23541018522838042,
+    "hi": 0.3378169743251782
+   },
+   "bot_median": {
+    "mean": 3.925,
+    "lo": 3.625,
+    "hi": 4.275
+   },
+   "bot_best": {
+    "mean": 9.0,
+    "lo": 8.325,
+    "hi": 9.65
+   },
+   "reward": {
+    "mean": 1.875,
+    "lo": 1.175,
+    "hi": 2.6756249999999966
+   },
+   "kd_total": 0.6637168141592921,
+   "shots": 48.85,
+   "length": 1049.4,
+   "first_share": 0.025,
+   "weapon_share": {
+    "1": 0.0031918607723545544,
+    "2": 0.4032888064536026,
+    "3": 0.1217541595932357,
+    "4": 0.41569313178083434,
+    "5": 0.006671274229424849,
+    "6": 0.025741681419946438,
+    "7": 0.02365908575060148
+   },
+   "share_of_teacher": null
+  },
+  "e9_gru_w128_g4b_r1_nomem": {
+   "frags": {
+    "mean": 3.375,
+    "lo": 2.45,
+    "hi": 4.4
+   },
+   "deaths": {
+    "mean": 3.175,
+    "lo": 2.675,
+    "hi": 3.6
+   },
+   "kills": {
+    "mean": 3.6,
+    "lo": 2.7,
+    "hi": 4.625
+   },
+   "suicides": {
+    "mean": 0.225,
+    "lo": 0.1,
+    "hi": 0.375
+   },
+   "kd": {
+    "mean": 1.0429166666666667,
+    "lo": 0.77625,
+    "hi": 1.3404375
+   },
+   "hits_per_shot": {
+    "mean": 0.7409364540387451,
+    "lo": 0.5875079352026699,
+    "hi": 0.9090705787213136
+   },
+   "items": {
+    "mean": 7.5,
+    "lo": 6.3,
+    "hi": 8.725624999999996
+   },
+   "path": {
+    "mean": 13877.679885709245,
+    "lo": 11780.545754131088,
+    "hi": 15793.454604994384
+   },
+   "stuck_share": {
+    "mean": 0.27736045524133873,
+    "lo": 0.20214459498370296,
+    "hi": 0.36237609024181855
+   },
+   "enemy_share": {
+    "mean": 0.35430463512878063,
+    "lo": 0.29798827110360077,
+    "hi": 0.4106431930441967
+   },
+   "bot_median": {
+    "mean": 4.05,
+    "lo": 3.575,
+    "hi": 4.525
+   },
+   "bot_best": {
+    "mean": 8.65,
+    "lo": 7.95,
+    "hi": 9.375
+   },
+   "reward": {
+    "mean": 3.375,
+    "lo": 2.45,
+    "hi": 4.4
+   },
+   "kd_total": 1.062992125984252,
+   "shots": 76.5,
+   "length": 1049.275,
+   "first_share": 0.1,
+   "weapon_share": {
+    "1": 0.0019779835671160746,
+    "2": 0.4068836060221104,
+    "3": 0.15475196332107677,
+    "4": 0.39261096736120565,
+    "5": 0.013674973898043489,
+    "6": 0.007959349039901947,
+    "7": 0.0221411567905457
+   },
+   "share_of_teacher": null
+  }
+ },
+ "vs_teacher": {},
+ "m1_vs_m0": {},
+ "plan": "val",
+ "doom_map": "map02",
+ "pwads": [
+  "E:/OtherProjects/DoomCNN/DoomCNN/.venv/Lib/site-packages/vizdoom/scenarios/cig_with_unknown.wad"
+ ],
+ "matches": 40,
+ "models_paths": [
+  "runs/dm/e9/g4b_gru_h512_w128.pt",
+  "runs/dm/e9/e9_gru_w128_g4b_r1.pt"
+ ],
+ "per_match": {
+  "g4b_gru_h512_w128": [
+   {
+    "variant": "newmap_map02",
+    "seed": 50000,
+    "frags": 3.0,
+    "deaths": 4.0,
+    "kills": 3.0,
+    "items": 4.0,
+    "path": 21880.840550489476,
+    "stuck_share": 0.009532888465204958
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50001,
+    "frags": 4.0,
+    "deaths": 2.0,
+    "kills": 4.0,
+    "items": 6.0,
+    "path": 18001.14801620879,
+    "stuck_share": 0.06196377502383222
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50002,
+    "frags": 2.0,
+    "deaths": 1.0,
+    "kills": 2.0,
+    "items": 4.0,
+    "path": 13086.747336653889,
+    "stuck_share": 0.15047619047619049
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50003,
+    "frags": 4.0,
+    "deaths": 1.0,
+    "kills": 4.0,
+    "items": 14.0,
+    "path": 19424.509461912283,
+    "stuck_share": 0.05142857142857143
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50004,
+    "frags": 1.0,
+    "deaths": 4.0,
+    "kills": 1.0,
+    "items": 5.0,
+    "path": 20355.1511115437,
+    "stuck_share": 0.02099236641221374
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50005,
+    "frags": 2.0,
+    "deaths": 2.0,
+    "kills": 2.0,
+    "items": 4.0,
+    "path": 14182.636783308284,
+    "stuck_share": 0.20666666666666667
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50006,
+    "frags": 2.0,
+    "deaths": 3.0,
+    "kills": 2.0,
+    "items": 6.0,
+    "path": 18399.19867926087,
+    "stuck_share": 0.02478551000953289
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50007,
+    "frags": 2.0,
+    "deaths": 4.0,
+    "kills": 2.0,
+    "items": 5.0,
+    "path": 17146.04099001745,
+    "stuck_share": 0.10200190657769304
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50008,
+    "frags": 0.0,
+    "deaths": 1.0,
+    "kills": 0.0,
+    "items": 8.0,
+    "path": 7686.229543233217,
+    "stuck_share": 0.6034318398474738
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50009,
+    "frags": 3.0,
+    "deaths": 3.0,
+    "kills": 4.0,
+    "items": 7.0,
+    "path": 15852.329022044276,
+    "stuck_share": 0.21734985700667303
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50010,
+    "frags": 5.0,
+    "deaths": 3.0,
+    "kills": 5.0,
+    "items": 10.0,
+    "path": 20113.087442207237,
+    "stuck_share": 0.010476190476190476
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50011,
+    "frags": 5.0,
+    "deaths": 2.0,
+    "kills": 5.0,
+    "items": 13.0,
+    "path": 19084.742537078007,
+    "stuck_share": 0.00667302192564347
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50012,
+    "frags": 1.0,
+    "deaths": 3.0,
+    "kills": 1.0,
+    "items": 20.0,
+    "path": 19883.68566660876,
+    "stuck_share": 0.09818875119161107
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50013,
+    "frags": 0.0,
+    "deaths": 4.0,
+    "kills": 0.0,
+    "items": 8.0,
+    "path": 16032.623638554429,
+    "stuck_share": 0.08102955195424213
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50014,
+    "frags": 2.0,
+    "deaths": 2.0,
+    "kills": 2.0,
+    "items": 9.0,
+    "path": 20548.610214821674,
+    "stuck_share": 0.10486177311725453
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50015,
+    "frags": 2.0,
+    "deaths": 4.0,
+    "kills": 3.0,
+    "items": 9.0,
+    "path": 21367.508850323076,
+    "stuck_share": 0.0009541984732824427
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50016,
+    "frags": 2.0,
+    "deaths": 2.0,
+    "kills": 3.0,
+    "items": 10.0,
+    "path": 20914.540251503942,
+    "stuck_share": 0.006666666666666667
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50017,
+    "frags": 9.0,
+    "deaths": 2.0,
+    "kills": 10.0,
+    "items": 5.0,
+    "path": 20661.357949927424,
+    "stuck_share": 0.004761904761904762
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50018,
+    "frags": 3.0,
+    "deaths": 4.0,
+    "kills": 3.0,
+    "items": 8.0,
+    "path": 20257.730976670096,
+    "stuck_share": 0.0019065776930409914
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50019,
+    "frags": 3.0,
+    "deaths": 7.0,
+    "kills": 4.0,
+    "items": 9.0,
+    "path": 21836.918279412414,
+    "stuck_share": 0.0009532888465204957
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50020,
+    "frags": 2.0,
+    "deaths": 3.0,
+    "kills": 2.0,
+    "items": 2.0,
+    "path": 12805.262660694525,
+    "stuck_share": 0.16952380952380952
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50021,
+    "frags": 0.0,
+    "deaths": 0.0,
+    "kills": 0.0,
+    "items": 2.0,
+    "path": 2312.480853210004,
+    "stuck_share": 0.8866666666666667
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50022,
+    "frags": 0.0,
+    "deaths": 2.0,
+    "kills": 0.0,
+    "items": 4.0,
+    "path": 5852.56245088332,
+    "stuck_share": 0.5447619047619048
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50023,
+    "frags": 4.0,
+    "deaths": 2.0,
+    "kills": 4.0,
+    "items": 4.0,
+    "path": 11835.846882201758,
+    "stuck_share": 0.38285714285714284
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50024,
+    "frags": 4.0,
+    "deaths": 4.0,
+    "kills": 4.0,
+    "items": 10.0,
+    "path": 20465.653560067785,
+    "stuck_share": 0.0019065776930409914
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50025,
+    "frags": -1.0,
+    "deaths": 2.0,
+    "kills": 0.0,
+    "items": 6.0,
+    "path": 4902.940818668941,
+    "stuck_share": 0.7521448999046711
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50026,
+    "frags": 2.0,
+    "deaths": 3.0,
+    "kills": 3.0,
+    "items": 11.0,
+    "path": 20204.93615200616,
+    "stuck_share": 0.03813155386081983
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50027,
+    "frags": 2.0,
+    "deaths": 6.0,
+    "kills": 2.0,
+    "items": 8.0,
+    "path": 19417.478785603937,
+    "stuck_share": 0.030505243088655862
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50028,
+    "frags": 3.0,
+    "deaths": 1.0,
+    "kills": 3.0,
+    "items": 8.0,
+    "path": 14865.904013088068,
+    "stuck_share": 0.2419047619047619
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50029,
+    "frags": 2.0,
+    "deaths": 1.0,
+    "kills": 2.0,
+    "items": 3.0,
+    "path": 11962.782640162199,
+    "stuck_share": 0.40190476190476193
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50030,
+    "frags": 2.0,
+    "deaths": 5.0,
+    "kills": 3.0,
+    "items": 4.0,
+    "path": 8505.849302278728,
+    "stuck_share": 0.4671115347950429
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50031,
+    "frags": 4.0,
+    "deaths": 5.0,
+    "kills": 4.0,
+    "items": 9.0,
+    "path": 21259.056556454296,
+    "stuck_share": 0.03622497616777884
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50032,
+    "frags": 2.0,
+    "deaths": 4.0,
+    "kills": 2.0,
+    "items": 7.0,
+    "path": 18852.788952054194,
+    "stuck_share": 0.015238095238095238
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50033,
+    "frags": 2.0,
+    "deaths": 2.0,
+    "kills": 2.0,
+    "items": 5.0,
+    "path": 20149.914463742283,
+    "stuck_share": 0.02001906577693041
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50034,
+    "frags": 2.0,
+    "deaths": 3.0,
+    "kills": 4.0,
+    "items": 7.0,
+    "path": 20820.154519498894,
+    "stuck_share": 0.004761904761904762
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50035,
+    "frags": 5.0,
+    "deaths": 2.0,
+    "kills": 5.0,
+    "items": 13.0,
+    "path": 21090.12775180023,
+    "stuck_share": 0.004766444232602479
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50036,
+    "frags": 7.0,
+    "deaths": 2.0,
+    "kills": 7.0,
+    "items": 14.0,
+    "path": 22581.85666411201,
+    "stuck_share": 0.002857142857142857
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50037,
+    "frags": 1.0,
+    "deaths": 3.0,
+    "kills": 1.0,
+    "items": 5.0,
+    "path": 19880.382591736332,
+    "stuck_share": 0.05624404194470925
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50038,
+    "frags": 2.0,
+    "deaths": 2.0,
+    "kills": 2.0,
+    "items": 6.0,
+    "path": 21929.00383115703,
+    "stuck_share": 0.03428571428571429
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50039,
+    "frags": 4.0,
+    "deaths": 3.0,
+    "kills": 5.0,
+    "items": 9.0,
+    "path": 17507.966513611438,
+    "stuck_share": 0.10380952380952381
+   }
+  ],
+  "e9_gru_w128_g4b_r1": [
+   {
+    "variant": "newmap_map02",
+    "seed": 50000,
+    "frags": 4.0,
+    "deaths": 6.0,
+    "kills": 4.0,
+    "items": 2.0,
+    "path": 20211.603454075128,
+    "stuck_share": 0.004766444232602479
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50001,
+    "frags": 7.0,
+    "deaths": 3.0,
+    "kills": 7.0,
+    "items": 9.0,
+    "path": 19492.859349651797,
+    "stuck_share": 0.005719733079122974
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50002,
+    "frags": 6.0,
+    "deaths": 1.0,
+    "kills": 6.0,
+    "items": 6.0,
+    "path": 9000.405883009404,
+    "stuck_share": 0.36095238095238097
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50003,
+    "frags": 0.0,
+    "deaths": 2.0,
+    "kills": 0.0,
+    "items": 4.0,
+    "path": 7275.214129750642,
+    "stuck_share": 0.6034318398474738
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50004,
+    "frags": 4.0,
+    "deaths": 2.0,
+    "kills": 4.0,
+    "items": 3.0,
+    "path": 13176.151080580763,
+    "stuck_share": 0.18398474737845566
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50005,
+    "frags": 3.0,
+    "deaths": 5.0,
+    "kills": 4.0,
+    "items": 5.0,
+    "path": 16556.32609609042,
+    "stuck_share": 0.011439466158245948
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50006,
+    "frags": 4.0,
+    "deaths": 2.0,
+    "kills": 4.0,
+    "items": 10.0,
+    "path": 15107.085545865577,
+    "stuck_share": 0.12571428571428572
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50007,
+    "frags": 3.0,
+    "deaths": 2.0,
+    "kills": 3.0,
+    "items": 5.0,
+    "path": 9134.394638154474,
+    "stuck_share": 0.06
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50008,
+    "frags": 3.0,
+    "deaths": 1.0,
+    "kills": 3.0,
+    "items": 5.0,
+    "path": 12439.180728916568,
+    "stuck_share": 0.2714285714285714
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50009,
+    "frags": 2.0,
+    "deaths": 7.0,
+    "kills": 3.0,
+    "items": 5.0,
+    "path": 14082.344111122762,
+    "stuck_share": 0.3107721639656816
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50010,
+    "frags": 3.0,
+    "deaths": 5.0,
+    "kills": 4.0,
+    "items": 8.0,
+    "path": 16449.946242752045,
+    "stuck_share": 0.03527168732125834
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50011,
+    "frags": 11.0,
+    "deaths": 4.0,
+    "kills": 11.0,
+    "items": 4.0,
+    "path": 13680.434108893245,
+    "stuck_share": 0.20877025738798857
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50012,
+    "frags": 2.0,
+    "deaths": 4.0,
+    "kills": 3.0,
+    "items": 10.0,
+    "path": 15259.527515773623,
+    "stuck_share": 0.224976167778837
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50013,
+    "frags": 2.0,
+    "deaths": 7.0,
+    "kills": 3.0,
+    "items": 6.0,
+    "path": 17746.69009393238,
+    "stuck_share": 0.05725190839694656
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50014,
+    "frags": 3.0,
+    "deaths": 4.0,
+    "kills": 3.0,
+    "items": 9.0,
+    "path": 15403.468354417768,
+    "stuck_share": 0.18970448045757865
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50015,
+    "frags": 3.0,
+    "deaths": 4.0,
+    "kills": 4.0,
+    "items": 7.0,
+    "path": 18188.326356171237,
+    "stuck_share": 0.020972354623450904
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50016,
+    "frags": 1.0,
+    "deaths": 2.0,
+    "kills": 1.0,
+    "items": 8.0,
+    "path": 12705.47709827141,
+    "stuck_share": 0.19904761904761906
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50017,
+    "frags": 6.0,
+    "deaths": 2.0,
+    "kills": 6.0,
+    "items": 5.0,
+    "path": 16853.32183243094,
+    "stuck_share": 0.07340324118207817
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50018,
+    "frags": 4.0,
+    "deaths": 6.0,
+    "kills": 4.0,
+    "items": 5.0,
+    "path": 18516.919008438184,
+    "stuck_share": 0.012392755004766444
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50019,
+    "frags": 1.0,
+    "deaths": 4.0,
+    "kills": 2.0,
+    "items": 8.0,
+    "path": 16733.42608361268,
+    "stuck_share": 0.09914204003813155
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50020,
+    "frags": 2.0,
+    "deaths": 4.0,
+    "kills": 2.0,
+    "items": 10.0,
+    "path": 17805.356091817317,
+    "stuck_share": 0.07626310772163966
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50021,
+    "frags": 0.0,
+    "deaths": 2.0,
+    "kills": 0.0,
+    "items": 2.0,
+    "path": 7147.304946398309,
+    "stuck_share": 0.6387035271687321
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50022,
+    "frags": 0.0,
+    "deaths": 0.0,
+    "kills": 0.0,
+    "items": 1.0,
+    "path": 4093.631829396071,
+    "stuck_share": 0.5904761904761905
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50023,
+    "frags": 6.0,
+    "deaths": 3.0,
+    "kills": 6.0,
+    "items": 5.0,
+    "path": 19654.595251616942,
+    "stuck_share": 0.0009532888465204957
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50024,
+    "frags": 1.0,
+    "deaths": 2.0,
+    "kills": 1.0,
+    "items": 3.0,
+    "path": 9947.520308329904,
+    "stuck_share": 0.1363203050524309
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50025,
+    "frags": 0.0,
+    "deaths": 0.0,
+    "kills": 0.0,
+    "items": 1.0,
+    "path": 3066.678653708568,
+    "stuck_share": 0.7180952380952381
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50026,
+    "frags": 1.0,
+    "deaths": 2.0,
+    "kills": 1.0,
+    "items": 3.0,
+    "path": 14813.717478057091,
+    "stuck_share": 0.1754051477597712
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50027,
+    "frags": 6.0,
+    "deaths": 4.0,
+    "kills": 6.0,
+    "items": 5.0,
+    "path": 16469.36813944518,
+    "stuck_share": 0.06387035271687322
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50028,
+    "frags": 2.0,
+    "deaths": 4.0,
+    "kills": 3.0,
+    "items": 7.0,
+    "path": 17825.25234261591,
+    "stuck_share": 0.06952380952380953
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50029,
+    "frags": 6.0,
+    "deaths": 3.0,
+    "kills": 6.0,
+    "items": 4.0,
+    "path": 13514.957220901746,
+    "stuck_share": 0.25643469971401334
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50030,
+    "frags": 3.0,
+    "deaths": 5.0,
+    "kills": 4.0,
+    "items": 7.0,
+    "path": 19092.3676571269,
+    "stuck_share": 0.014299332697807437
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50031,
+    "frags": 4.0,
+    "deaths": 3.0,
+    "kills": 4.0,
+    "items": 5.0,
+    "path": 18950.27944193065,
+    "stuck_share": 0.030505243088655862
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50032,
+    "frags": 7.0,
+    "deaths": 3.0,
+    "kills": 7.0,
+    "items": 6.0,
+    "path": 13539.111087689002,
+    "stuck_share": 0.20591039084842708
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50033,
+    "frags": 10.0,
+    "deaths": 5.0,
+    "kills": 10.0,
+    "items": 6.0,
+    "path": 18702.432917029357,
+    "stuck_share": 0.002859866539561487
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50034,
+    "frags": 2.0,
+    "deaths": 3.0,
+    "kills": 2.0,
+    "items": 12.0,
+    "path": 16909.50335777626,
+    "stuck_share": 0.0076263107721639654
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50035,
+    "frags": 1.0,
+    "deaths": 4.0,
+    "kills": 1.0,
+    "items": 8.0,
+    "path": 14684.48398787918,
+    "stuck_share": 0.224976167778837
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50036,
+    "frags": 0.0,
+    "deaths": 2.0,
+    "kills": 0.0,
+    "items": 6.0,
+    "path": 9877.465124833641,
+    "stuck_share": 0.4095238095238095
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50037,
+    "frags": 1.0,
+    "deaths": 1.0,
+    "kills": 2.0,
+    "items": 1.0,
+    "path": 8181.207140051325,
+    "stuck_share": 0.49714285714285716
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50038,
+    "frags": 1.0,
+    "deaths": 3.0,
+    "kills": 2.0,
+    "items": 6.0,
+    "path": 14116.470077819155,
+    "stuck_share": 0.06005719733079123
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50039,
+    "frags": 2.0,
+    "deaths": 2.0,
+    "kills": 2.0,
+    "items": 0.0,
+    "path": 5849.365607258642,
+    "stuck_share": 0.6438095238095238
+   }
+  ],
+  "g4b_gru_h512_w128_nomem": [
+   {
+    "variant": "newmap_map02",
+    "seed": 50000,
+    "frags": 1.0,
+    "deaths": 2.0,
+    "kills": 1.0,
+    "items": 7.0,
+    "path": 17620.937721391718,
+    "stuck_share": 0.02
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50001,
+    "frags": 2.0,
+    "deaths": 5.0,
+    "kills": 2.0,
+    "items": 6.0,
+    "path": 13212.888359629673,
+    "stuck_share": 0.4184938036224976
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50002,
+    "frags": 2.0,
+    "deaths": 4.0,
+    "kills": 2.0,
+    "items": 13.0,
+    "path": 18227.441975205256,
+    "stuck_share": 0.07340324118207817
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50003,
+    "frags": -1.0,
+    "deaths": 4.0,
+    "kills": 0.0,
+    "items": 5.0,
+    "path": 7396.5511585244985,
+    "stuck_share": 0.6072449952335558
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50004,
+    "frags": 3.0,
+    "deaths": 7.0,
+    "kills": 3.0,
+    "items": 2.0,
+    "path": 21540.606532532856,
+    "stuck_share": 0.019083969465648856
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50005,
+    "frags": 0.0,
+    "deaths": 4.0,
+    "kills": 0.0,
+    "items": 9.0,
+    "path": 15736.282845595691,
+    "stuck_share": 0.224976167778837
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50006,
+    "frags": 0.0,
+    "deaths": 1.0,
+    "kills": 0.0,
+    "items": 4.0,
+    "path": 1726.3081596862976,
+    "stuck_share": 0.9266666666666666
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50007,
+    "frags": 11.0,
+    "deaths": 3.0,
+    "kills": 11.0,
+    "items": 8.0,
+    "path": 21086.614811640204,
+    "stuck_share": 0.0219256434699714
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50008,
+    "frags": 0.0,
+    "deaths": 0.0,
+    "kills": 0.0,
+    "items": 2.0,
+    "path": 2374.4633295995295,
+    "stuck_share": 0.8695238095238095
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50009,
+    "frags": 5.0,
+    "deaths": 4.0,
+    "kills": 5.0,
+    "items": 10.0,
+    "path": 15205.154675094911,
+    "stuck_share": 0.23927550047664442
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50010,
+    "frags": 0.0,
+    "deaths": 1.0,
+    "kills": 0.0,
+    "items": 3.0,
+    "path": 3386.984880857956,
+    "stuck_share": 0.8238095238095238
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50011,
+    "frags": -1.0,
+    "deaths": 3.0,
+    "kills": 0.0,
+    "items": 17.0,
+    "path": 15648.414049008861,
+    "stuck_share": 0.20781696854146806
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50012,
+    "frags": 3.0,
+    "deaths": 5.0,
+    "kills": 4.0,
+    "items": 9.0,
+    "path": 10372.641267280118,
+    "stuck_share": 0.47523809523809524
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50013,
+    "frags": 1.0,
+    "deaths": 5.0,
+    "kills": 1.0,
+    "items": 7.0,
+    "path": 19481.996807294494,
+    "stuck_share": 0.061010486177311724
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50014,
+    "frags": 3.0,
+    "deaths": 4.0,
+    "kills": 3.0,
+    "items": 6.0,
+    "path": 11116.455589876557,
+    "stuck_share": 0.42897998093422307
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50015,
+    "frags": 1.0,
+    "deaths": 2.0,
+    "kills": 2.0,
+    "items": 10.0,
+    "path": 19489.177006433685,
+    "stuck_share": 0.12285714285714286
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50016,
+    "frags": 1.0,
+    "deaths": 0.0,
+    "kills": 1.0,
+    "items": 2.0,
+    "path": 5431.020715941207,
+    "stuck_share": 0.7323809523809524
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50017,
+    "frags": 7.0,
+    "deaths": 0.0,
+    "kills": 7.0,
+    "items": 8.0,
+    "path": 18956.479784870404,
+    "stuck_share": 0.017142857142857144
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50018,
+    "frags": 3.0,
+    "deaths": 5.0,
+    "kills": 4.0,
+    "items": 6.0,
+    "path": 15006.955176831721,
+    "stuck_share": 0.2650142993326978
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50019,
+    "frags": 0.0,
+    "deaths": 2.0,
+    "kills": 0.0,
+    "items": 5.0,
+    "path": 9897.691518430218,
+    "stuck_share": 0.47904761904761906
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50020,
+    "frags": 1.0,
+    "deaths": 5.0,
+    "kills": 1.0,
+    "items": 7.0,
+    "path": 8485.455369385807,
+    "stuck_share": 0.4947569113441373
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50021,
+    "frags": 3.0,
+    "deaths": 2.0,
+    "kills": 3.0,
+    "items": 1.0,
+    "path": 6390.044534896763,
+    "stuck_share": 0.5824594852240229
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50022,
+    "frags": 0.0,
+    "deaths": 1.0,
+    "kills": 0.0,
+    "items": 2.0,
+    "path": 3555.041627653946,
+    "stuck_share": 0.7904761904761904
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50023,
+    "frags": 0.0,
+    "deaths": 3.0,
+    "kills": 0.0,
+    "items": 0.0,
+    "path": 5696.0043845846785,
+    "stuck_share": 0.7483317445185891
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50024,
+    "frags": 0.0,
+    "deaths": 2.0,
+    "kills": 0.0,
+    "items": 1.0,
+    "path": 1926.3635795059672,
+    "stuck_share": 0.7142857142857143
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50025,
+    "frags": 2.0,
+    "deaths": 2.0,
+    "kills": 3.0,
+    "items": 14.0,
+    "path": 19921.26153765563,
+    "stuck_share": 0.0
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50026,
+    "frags": 1.0,
+    "deaths": 0.0,
+    "kills": 1.0,
+    "items": 4.0,
+    "path": 3696.4725738130264,
+    "stuck_share": 0.7742857142857142
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50027,
+    "frags": 2.0,
+    "deaths": 4.0,
+    "kills": 2.0,
+    "items": 8.0,
+    "path": 19506.482136764764,
+    "stuck_share": 0.00667302192564347
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50028,
+    "frags": -1.0,
+    "deaths": 1.0,
+    "kills": 0.0,
+    "items": 2.0,
+    "path": 2307.6137730380988,
+    "stuck_share": 0.8676190476190476
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50029,
+    "frags": 0.0,
+    "deaths": 3.0,
+    "kills": 0.0,
+    "items": 4.0,
+    "path": 16826.879448268613,
+    "stuck_share": 0.1838095238095238
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50030,
+    "frags": 3.0,
+    "deaths": 3.0,
+    "kills": 3.0,
+    "items": 8.0,
+    "path": 19326.322646898632,
+    "stuck_share": 0.07244995233555768
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50031,
+    "frags": 2.0,
+    "deaths": 2.0,
+    "kills": 2.0,
+    "items": 14.0,
+    "path": 17925.948917696798,
+    "stuck_share": 0.1363203050524309
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50032,
+    "frags": 3.0,
+    "deaths": 2.0,
+    "kills": 3.0,
+    "items": 12.0,
+    "path": 14658.15096048331,
+    "stuck_share": 0.35904761904761906
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50033,
+    "frags": 1.0,
+    "deaths": 5.0,
+    "kills": 1.0,
+    "items": 3.0,
+    "path": 13269.73878592951,
+    "stuck_share": 0.36606291706387034
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50034,
+    "frags": 3.0,
+    "deaths": 3.0,
+    "kills": 3.0,
+    "items": 13.0,
+    "path": 20900.83840028506,
+    "stuck_share": 0.058150619637750235
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50035,
+    "frags": 3.0,
+    "deaths": 1.0,
+    "kills": 3.0,
+    "items": 13.0,
+    "path": 15147.886216978171,
+    "stuck_share": 0.3203050524308866
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50036,
+    "frags": 1.0,
+    "deaths": 2.0,
+    "kills": 1.0,
+    "items": 10.0,
+    "path": 10159.46956991242,
+    "stuck_share": 0.5090562440419447
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50037,
+    "frags": 2.0,
+    "deaths": 4.0,
+    "kills": 2.0,
+    "items": 8.0,
+    "path": 19435.268896200083,
+    "stuck_share": 0.12583412774070543
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50038,
+    "frags": 1.0,
+    "deaths": 4.0,
+    "kills": 1.0,
+    "items": 11.0,
+    "path": 17259.41441796296,
+    "stuck_share": 0.2049571020019066
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50039,
+    "frags": 7.0,
+    "deaths": 3.0,
+    "kills": 8.0,
+    "items": 9.0,
+    "path": 17370.57715593749,
+    "stuck_share": 0.24285714285714285
+   }
+  ],
+  "e9_gru_w128_g4b_r1_nomem": [
+   {
+    "variant": "newmap_map02",
+    "seed": 50000,
+    "frags": 0.0,
+    "deaths": 2.0,
+    "kills": 0.0,
+    "items": 3.0,
+    "path": 6818.946484572284,
+    "stuck_share": 0.62
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50001,
+    "frags": 4.0,
+    "deaths": 3.0,
+    "kills": 4.0,
+    "items": 10.0,
+    "path": 16598.528943131416,
+    "stuck_share": 0.2011439466158246
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50002,
+    "frags": 0.0,
+    "deaths": 1.0,
+    "kills": 0.0,
+    "items": 3.0,
+    "path": 6071.5041201198,
+    "stuck_share": 0.699047619047619
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50003,
+    "frags": 6.0,
+    "deaths": 4.0,
+    "kills": 7.0,
+    "items": 12.0,
+    "path": 21668.88348873534,
+    "stuck_share": 0.01811248808388942
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50004,
+    "frags": 13.0,
+    "deaths": 5.0,
+    "kills": 14.0,
+    "items": 9.0,
+    "path": 20020.227895419746,
+    "stuck_share": 0.030505243088655862
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50005,
+    "frags": 4.0,
+    "deaths": 3.0,
+    "kills": 4.0,
+    "items": 6.0,
+    "path": 18655.190287508532,
+    "stuck_share": 0.11344137273593899
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50006,
+    "frags": 2.0,
+    "deaths": 4.0,
+    "kills": 2.0,
+    "items": 13.0,
+    "path": 18899.09232596952,
+    "stuck_share": 0.13727359389895138
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50007,
+    "frags": 7.0,
+    "deaths": 4.0,
+    "kills": 7.0,
+    "items": 14.0,
+    "path": 21055.23093891501,
+    "stuck_share": 0.03527168732125834
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50008,
+    "frags": 5.0,
+    "deaths": 4.0,
+    "kills": 5.0,
+    "items": 15.0,
+    "path": 17689.612114548832,
+    "stuck_share": 0.11725452812202097
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50009,
+    "frags": 0.0,
+    "deaths": 0.0,
+    "kills": 0.0,
+    "items": 3.0,
+    "path": 1063.07552207196,
+    "stuck_share": 0.0
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50010,
+    "frags": 3.0,
+    "deaths": 3.0,
+    "kills": 3.0,
+    "items": 9.0,
+    "path": 17165.346046488423,
+    "stuck_share": 0.14108674928503337
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50011,
+    "frags": 1.0,
+    "deaths": 1.0,
+    "kills": 1.0,
+    "items": 7.0,
+    "path": 4846.576714247842,
+    "stuck_share": 0.14095238095238094
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50012,
+    "frags": 3.0,
+    "deaths": 3.0,
+    "kills": 3.0,
+    "items": 12.0,
+    "path": 14136.374298172253,
+    "stuck_share": 0.3069590085795996
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50013,
+    "frags": 9.0,
+    "deaths": 3.0,
+    "kills": 9.0,
+    "items": 8.0,
+    "path": 18970.308903041878,
+    "stuck_share": 0.1124880838894185
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50014,
+    "frags": 1.0,
+    "deaths": 5.0,
+    "kills": 1.0,
+    "items": 10.0,
+    "path": 16057.361359717173,
+    "stuck_share": 0.1515729265967588
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50015,
+    "frags": 1.0,
+    "deaths": 2.0,
+    "kills": 1.0,
+    "items": 3.0,
+    "path": 9169.717147387788,
+    "stuck_share": 0.580952380952381
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50016,
+    "frags": 2.0,
+    "deaths": 3.0,
+    "kills": 3.0,
+    "items": 9.0,
+    "path": 11822.708165079774,
+    "stuck_share": 0.2049571020019066
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50017,
+    "frags": -1.0,
+    "deaths": 3.0,
+    "kills": 1.0,
+    "items": 3.0,
+    "path": 5380.855100641722,
+    "stuck_share": 0.6796949475691134
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50018,
+    "frags": 1.0,
+    "deaths": 3.0,
+    "kills": 1.0,
+    "items": 5.0,
+    "path": 7704.080644540044,
+    "stuck_share": 0.5904761904761905
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50019,
+    "frags": 0.0,
+    "deaths": 2.0,
+    "kills": 1.0,
+    "items": 3.0,
+    "path": 3213.3963953524812,
+    "stuck_share": 0.8104761904761905
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50020,
+    "frags": 4.0,
+    "deaths": 4.0,
+    "kills": 4.0,
+    "items": 14.0,
+    "path": 22239.352861468116,
+    "stuck_share": 0.009532888465204958
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50021,
+    "frags": 1.0,
+    "deaths": 2.0,
+    "kills": 1.0,
+    "items": 5.0,
+    "path": 5339.491348305807,
+    "stuck_share": 0.719047619047619
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50022,
+    "frags": 2.0,
+    "deaths": 4.0,
+    "kills": 3.0,
+    "items": 10.0,
+    "path": 13679.774074650973,
+    "stuck_share": 0.32221163012392756
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50023,
+    "frags": 5.0,
+    "deaths": 4.0,
+    "kills": 6.0,
+    "items": 11.0,
+    "path": 17562.47605068205,
+    "stuck_share": 0.11439466158245949
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50024,
+    "frags": 6.0,
+    "deaths": 4.0,
+    "kills": 6.0,
+    "items": 4.0,
+    "path": 13645.452611696357,
+    "stuck_share": 0.25738798856053385
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50025,
+    "frags": 4.0,
+    "deaths": 1.0,
+    "kills": 5.0,
+    "items": 5.0,
+    "path": 18844.623776383578,
+    "stuck_share": 0.1419047619047619
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50026,
+    "frags": 3.0,
+    "deaths": 0.0,
+    "kills": 3.0,
+    "items": 1.0,
+    "path": 3163.7265990376195,
+    "stuck_share": 0.8371428571428572
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50027,
+    "frags": 11.0,
+    "deaths": 4.0,
+    "kills": 11.0,
+    "items": 12.0,
+    "path": 22978.561059808955,
+    "stuck_share": 0.0
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50028,
+    "frags": 3.0,
+    "deaths": 4.0,
+    "kills": 3.0,
+    "items": 3.0,
+    "path": 18254.442604831416,
+    "stuck_share": 0.111534795042898
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50029,
+    "frags": 6.0,
+    "deaths": 6.0,
+    "kills": 6.0,
+    "items": 8.0,
+    "path": 20332.24403182894,
+    "stuck_share": 0.0009532888465204957
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50030,
+    "frags": 0.0,
+    "deaths": 2.0,
+    "kills": 0.0,
+    "items": 2.0,
+    "path": 5693.593130160578,
+    "stuck_share": 0.6987607244995233
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50031,
+    "frags": 1.0,
+    "deaths": 2.0,
+    "kills": 1.0,
+    "items": 10.0,
+    "path": 14915.854879299195,
+    "stuck_share": 0.22
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50032,
+    "frags": 2.0,
+    "deaths": 6.0,
+    "kills": 2.0,
+    "items": 5.0,
+    "path": 9398.299759494479,
+    "stuck_share": 0.4685114503816794
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50033,
+    "frags": 2.0,
+    "deaths": 5.0,
+    "kills": 2.0,
+    "items": 11.0,
+    "path": 20155.93703886083,
+    "stuck_share": 0.029551954242135366
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50034,
+    "frags": 1.0,
+    "deaths": 1.0,
+    "kills": 1.0,
+    "items": 2.0,
+    "path": 5064.470110835225,
+    "stuck_share": 0.7025738798856054
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50035,
+    "frags": 7.0,
+    "deaths": 5.0,
+    "kills": 7.0,
+    "items": 9.0,
+    "path": 19651.231116721447,
+    "stuck_share": 0.07149666348903717
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50036,
+    "frags": 3.0,
+    "deaths": 3.0,
+    "kills": 3.0,
+    "items": 9.0,
+    "path": 15687.276517513606,
+    "stuck_share": 0.18970448045757865
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50037,
+    "frags": 7.0,
+    "deaths": 5.0,
+    "kills": 7.0,
+    "items": 4.0,
+    "path": 21595.795289178546,
+    "stuck_share": 0.0
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50038,
+    "frags": 4.0,
+    "deaths": 5.0,
+    "kills": 4.0,
+    "items": 9.0,
+    "path": 18800.87628699813,
+    "stuck_share": 0.06380952380952382
+   },
+   {
+    "variant": "newmap_map02",
+    "seed": 50039,
+    "frags": 2.0,
+    "deaths": 2.0,
+    "kills": 2.0,
+    "items": 9.0,
+    "path": 11096.699384952151,
+    "stuck_share": 0.444232602478551
+   }
+  ]
+ }
+}
