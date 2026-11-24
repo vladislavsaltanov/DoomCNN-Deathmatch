@@ -105,3 +105,45 @@ def spatial_targets(z):
     goal = np.asarray(z['goal'], np.float64) if 'goal' in names else np.full((T, 2), np.nan)
     out['sp_goal_dir'], out['sp_goal_dist'] = goal_targets(pose, goal)
     return out
+
+
+# egocentric memory targets: what the core can know from the window it has seen since its zero state, in the
+# player's current frame (so they name no arena). 'ego' head: the cells (the egomap grid) the player stood in
+# between W and dmin steps ago, then where it was k steps ago for three k, as (forward, left) / (k * STEP_UNITS)
+EGO_VISITED, EGO_K = MAP_N * MAP_N, 3
+EGO_OUT = EGO_VISITED + 2 * EGO_K
+
+
+def ego_horizons(seg_len, burn_in):
+    # (W, dmin, ks): the farthest a step may be asked about is strictly inside the window (seg_len - burn_in at most)
+    w = seg_len - burn_in
+    if w < 24:
+        raise ValueError('the ego targets need seg_len - burn_in >= 24')
+    return (w, 10, (16, 48, w)) if seg_len >= 128 else (24, 4, (8, 16, 24))
+
+
+def ego_targets(pose, seg_len, burn_in):
+    # the targets of the n steps of one window from their poses (n, 3): ego_visited (n, 256) float, ego_visited_ok (n,),
+    # ego_path (n, 6) float, ego_path_ok (n, 3); a step whose past is not in the window (older than the window's
+    # start) has the target off. Only the window's own poses are used.
+    w, dmin, ks = ego_horizons(seg_len, burn_in)
+    pose = np.asarray(pose, np.float64)
+    n = len(pose)
+    t = np.arange(n)
+    a = np.radians(pose[:, 2])[:, None]
+    dx, dy = pose[None, :, 0] - pose[:, None, 0], pose[None, :, 1] - pose[:, None, 1]  # [t, u]: step u seen from t
+    fwd, left = dx * np.cos(a) + dy * np.sin(a), -dx * np.sin(a) + dy * np.cos(a)
+    age = t[:, None] - t[None, :]
+    row = MAP_N // 2 - 1 - np.floor(fwd / MAP_CELL).astype(np.int64)
+    col = MAP_N // 2 - 1 - np.floor(left / MAP_CELL).astype(np.int64)
+    seen = (age >= dmin) & (age <= w) & (row >= 0) & (row < MAP_N) & (col >= 0) & (col < MAP_N)
+    visited = np.zeros((n, EGO_VISITED), np.float32)
+    ti, ui = np.nonzero(seen)
+    visited[ti, row[ti, ui] * MAP_N + col[ti, ui]] = 1.0
+    path, path_ok = np.zeros((n, 2 * len(ks)), np.float32), np.zeros((n, len(ks)), bool)
+    for j, k in enumerate(ks):
+        ok, u = t >= k, np.maximum(t - k, 0)
+        path[:, 2 * j] = np.where(ok, fwd[t, u], 0.0) / (k * STEP_UNITS)
+        path[:, 2 * j + 1] = np.where(ok, left[t, u], 0.0) / (k * STEP_UNITS)
+        path_ok[:, j] = ok
+    return dict(ego_visited=visited, ego_visited_ok=t >= dmin, ego_path=path, ego_path_ok=path_ok)

@@ -213,3 +213,15 @@ def test_dir_weights_follow_the_folder_of_each_item(tmp_path):
         assert len(w) == len(ds) and set(w.tolist()) == {1.0, 5.0}
         assert all((w[k] == 5.0) == ('b' in os.path.basename(os.path.dirname(ds.files[ds.index[k][0]])))
                    for k in range(len(ds)))
+
+
+def test_pose_targets_exist_only_on_map02(tmp_path):
+    from doomagent.dm.auxtargets import pose_targets_valid
+    assert pose_targets_valid('base') and pose_targets_valid('newmap_map02') and not pose_targets_valid('newmap_map03')
+    got = {}
+    for v in ('base', 'newmap_map02', 'newmap_map03'):
+        make_match(tmp_path / v, 1, T=10, aux=True, variant=v)
+        it = MatchSteps(sorted(str(p) for p in (tmp_path / v).glob('ep_*.npz')))[3]
+        got[v] = (it['aux_pos'], it['aux_head'])
+    assert got['base'] == got['newmap_map02'] and got['base'][0] >= 0 and got['base'][1] >= 0
+    assert got['newmap_map03'] == (-1, -1)

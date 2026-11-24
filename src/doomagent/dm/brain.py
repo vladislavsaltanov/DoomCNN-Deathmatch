@@ -31,25 +31,29 @@ def _split(a):
 
 
 def trace(model, frames, vec, h=None):
+    if model.memory and model.rnn_kind != 'gru':
+        raise ValueError(f'the brain view draws GRU gates; this net has a {model.rnn_kind} core')
     x = torch.from_numpy(np.ascontiguousarray(frames))[None].float().div(255.0).requires_grad_(True)
     v = torch.as_tensor(np.asarray(vec, np.float32))[None]
     layers = list(model.body)
     relus = [layers[i + 1] for i, m in enumerate(layers) if isinstance(m, torch.nn.Conv2d)]
     maps = []
     hooks = [r.register_forward_hook(lambda m, i, o: maps.append(o)) for r in relus]
-    prev = (h[0] if h is not None else torch.zeros(1, 512)).detach().clone()
+    prev = (h[0] if h is not None else torch.zeros(1, model.hidden)).detach().clone()
 
     def top(feat, vv):
         # everything above the convolutions: (head input, logits, gates)
         if model.memory:
-            r, z, _, hid = gru_gates(model.gru, torch.cat([feat, vv], -1), prev)
+            x = model.rnn_in(feat, vv)
+            r, z, _, hid = gru_gates(model.gru, x, prev)
+            hid = model.mix(x, hid)
             return hid, model.head(hid)[0], dict(r=r[0].detach().numpy(), z=z[0].detach().numpy())
         head_in = torch.cat([feat, vv], -1)
         return head_in, model.head(head_in)[0], None
 
     try:
         model.eval()
-        feat = model.fc(model.body(x).flatten(1))
+        feat = model.fc(model.pool(model.body(x)))
         head_in, logits, gates = top(feat, v)
         action = tuple(int(lg.argmax()) for lg in split_logits(logits))
         # saliency of the chosen move and turn

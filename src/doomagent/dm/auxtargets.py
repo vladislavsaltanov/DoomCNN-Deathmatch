@@ -36,6 +36,13 @@ def aux_step(priv, cfg):
     return x, items, getattr(priv, 'depth', None)
 
 
+def pose_targets_valid(variant):
+    # the map cell and the heading are absolute: they mean something only on MAP02, the map they were designed
+    # for; a match recorded on another map (variant newmap_<map>) has none of them (-1: no target)
+    v = str(variant)
+    return not v.startswith('newmap_') or v == 'newmap_map02'
+
+
 def pos_cell(x, y):
     i, j = int((x - POS_ORIGIN[0]) // POS_CELL), int((y - POS_ORIGIN[1]) // POS_CELL)
     return j * POS_NX + i if 0 <= i < POS_NX and 0 <= j < POS_NY else -1

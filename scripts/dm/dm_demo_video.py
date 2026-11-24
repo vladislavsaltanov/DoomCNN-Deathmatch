@@ -11,6 +11,7 @@ shadow teacher and of the frags. --brain-out writes the M1 network view over its
 """
 import argparse
 import os
+from dataclasses import replace
 
 import cv2
 import numpy as np
@@ -87,41 +88,41 @@ def side_panel(p, teacher, mapview, info, label, tape, agree, frags):
     return img
 
 
-def play(name, path, seed, seconds, sink, brain_sink):
+def play(name, path, seed, seconds, sink, brain_sink, cfg, var):
     agent = None
     if path is not None:
         from doomagent.dm.agent import DMAgent
         from doomagent.dm.model import load_model
-        agent = DMAgent(load_model(path, DM))
-    env, teacher, hud = DeathmatchEnv(DM), DMTeacher(DM), Hud()
+        agent = DMAgent(load_model(path, cfg))
+    env, teacher, hud = DeathmatchEnv(cfg, var), DMTeacher(cfg), Hud()
     obs = env.reset(seed)
     mapview = MapView(env.sectors)
     tape = MemoryTape() if agent is not None and agent.model.memory else None
     agree_hist, agree, frags, prev = [], [], [], None
-    steps = seconds * FPS // DM.frame_skip
+    steps = seconds * FPS // cfg.frame_skip
     for step in range(steps):
         priv = env.privileged()
         label = teacher(obs, priv)
         info = None if agent is None else agent.explain(obs.frames, obs.vec, obs.first)
         action = label if info is None else info['action']
-        if tape is not None:
+        if tape is not None and info is not None:
             tape.push(info['h'], info['z'], events_from(prev, priv, obs.first, step == 0))
-        if brain_sink is not None and tape is not None:
+        if brain_sink is not None and tape is not None and info is not None and agent is not None:
             import torch
             from doomagent.dm.brain import render, trace
             h = None if info['h_prev'] is None else torch.from_numpy(info['h_prev']).reshape(1, 1, 512)
             pic = np.full((900, 1280, 3), BG, np.uint8)
             pic[:480] = render(trace(agent.model, obs.frames, obs.vec, h), obs.frames, obs.vec)
             pic[480:900, 190:1090] = tape.render()
-            for _ in range(DM.frame_skip):
+            for _ in range(cfg.frame_skip):
                 brain_sink.write(pic)
         prev = priv
-        if info is not None:
+        if info is not None and action is not None:
             agree_hist.append(int(tuple(action[:2]) == tuple(label[:2])))  # move and turn both
             agree.append(float(np.mean(agree_hist[-25:])))
 
         def tic(rgb, p, action=action, info=info, label=label):
-            game = compose_view(rgb, p, action, info, DM, True, hud, None, teacher)
+            game = compose_view(rgb, p, action, info, cfg, True, hud, None, teacher)
             frame = np.full((H, W, 3), BG, np.uint8)
             frame[:645, :860] = cv2.resize(game, (860, 645), interpolation=cv2.INTER_LINEAR)
             text(frame, f'{name}   seed {seed}   frags {p.frags:.0f}   deaths {p.deaths:.0f}', 16, 690, 0.65, INK)
@@ -145,23 +146,32 @@ if __name__ == '__main__':
     ap.add_argument('--seconds', type=int, default=40)
     ap.add_argument('--out', required=True)
     ap.add_argument('--brain-out')
+    ap.add_argument('--pwad', action='append', default=[], help='extra WAD file (repeatable)')
+    ap.add_argument('--doom-map', default=None, help='MAP name, e.g. map03 (requires --pwad)')
+    from doomagent.dm.model import load_model
     a = ap.parse_args()
+    cfg = replace(DM, map=a.doom_map) if a.doom_map else DM
+    if a.pwad:
+        from doomagent.variants import Variant
+        variant = Variant('newmap_' + (a.doom_map or 'map'), pwads=tuple(a.pwad), split='newmap', kind='map')
+    else:
+        from doomagent.variants import BASE
+        variant = BASE
     os.makedirs(os.path.dirname(a.out) or '.', exist_ok=True)
     sink = VideoSink(a.out, FPS, (W, H))
     brain_sink = None
     try:
         players = [('teacher', None, 'privileged: map, positions, labels')]
         for m in a.models:
-            from doomagent.dm.model import load_model
-            kind = 'M1 (GRU memory)' if load_model(m, DM).memory else 'M0 (no memory)'
+            kind = 'M1 (GRU memory)' if load_model(m, cfg).memory else 'M0 (no memory)'
             players.append((os.path.basename(m).replace('.pt', ''), m, f'{kind}: frames + [health, rockets] only'))
         for name, path, sub in players:
             for _ in range(int(1.5 * FPS)):
                 sink.write(title(name, sub))
             bs = None
-            if a.brain_out and path is not None and load_model(path, DM).memory and brain_sink is None:
+            if a.brain_out and path is not None and load_model(path, cfg).memory and brain_sink is None:
                 brain_sink = bs = VideoSink(a.brain_out, FPS, (1280, 900))
-            play(name, path, a.seed, a.seconds, sink, bs)
+            play(name, path, a.seed, a.seconds, sink, bs, cfg, variant)
     finally:
         sink.close()
         if brain_sink is not None:

@@ -9,6 +9,7 @@ viewer only. --who takes random, teacher or a dm_*.pt checkpoint (M0 or M1).
 import argparse
 import os
 import time
+from dataclasses import replace
 
 import cv2
 import numpy as np
@@ -55,7 +56,7 @@ class TeacherChooser:
         return self.teacher(obs, priv), None
 
 
-def make_chooser(who, seed, no_memory=False):
+def make_chooser(who, cfg, seed, no_memory=False):
     # chooser(obs, priv) -> (action, info for the overlay)
     if who == 'random':
         from doomagent.dm.evaluate import RandomChooser
@@ -69,17 +70,17 @@ def make_chooser(who, seed, no_memory=False):
                 return rnd(obs, priv), None
         return Random()
     if who == 'teacher':
-        return TeacherChooser(DM)
-    return ModelChooser(who, no_memory)
+        return TeacherChooser(cfg)
+    return ModelChooser(who, cfg, no_memory)
 
 
 class ModelChooser:
     # a trained M0 or M1 on the CPU: it gets frames, vec and first only; probs go to the overlay. no_memory: the GRU
     # state is zeroed before every step (the memory question, shown)
-    def __init__(self, path, no_memory=False):
+    def __init__(self, path, cfg, no_memory=False):
         from doomagent.dm.agent import DMAgent
         from doomagent.dm.model import load_model
-        self.agent = DMAgent(load_model(path, DM), reset_every_step=no_memory)
+        self.agent = DMAgent(load_model(path, cfg), reset_every_step=no_memory)
 
     def reset(self):
         self.agent.reset()
@@ -103,6 +104,8 @@ def snapshot_grid(snaps, path):
 ap = argparse.ArgumentParser()
 ap.add_argument('--who', default='random', help='random | teacher | path to a model')
 ap.add_argument('--variant', default='base')
+ap.add_argument('--pwad', action='append', default=[], help='extra WAD file (repeatable)')
+ap.add_argument('--doom-map', default=None, help='MAP name, e.g. map03 (requires --pwad)')
 ap.add_argument('--seed', type=int, default=35000)
 ap.add_argument('--matches', type=int, default=1)
 ap.add_argument('--record', help='write an mp4 here')
@@ -114,8 +117,13 @@ ap.add_argument('--map', action='store_true', help='minimap and the teacher stat
 ap.add_argument('--snapshots', help='PNG: one frame per teacher mode (with --who teacher)')
 ap.add_argument('--no-memory', action='store_true', help='an M1 model with its memory zeroed before every step')
 a = ap.parse_args()
-cfg = DM
-env = DeathmatchEnv(cfg, get_variant(a.variant, VARIANTS_DIR))
+cfg = replace(DM, map=a.doom_map) if a.doom_map else DM
+if a.pwad:
+    from doomagent.variants import Variant
+    variant = Variant('newmap_' + (a.doom_map or 'map'), pwads=tuple(a.pwad), split='newmap', kind='map')
+else:
+    variant = get_variant(a.variant, VARIANTS_DIR)
+env = DeathmatchEnv(cfg, variant)
 hud = None
 if a.hud:
     from doomagent.hud import Hud
@@ -125,7 +133,7 @@ if a.record:
     os.makedirs(os.path.dirname(a.record) or '.', exist_ok=True)
     sink = VideoSink(a.record, 35, (cfg.render_w + (320 if a.map else 0), cfg.render_h))
 show = Show(sink, not a.no_window, a.speed)
-choose = make_chooser(a.who, a.seed, a.no_memory)
+choose = make_chooser(a.who, cfg, a.seed, a.no_memory)
 teacher = getattr(choose, 'teacher', None)
 mapview, snaps, last = None, {}, {}
 

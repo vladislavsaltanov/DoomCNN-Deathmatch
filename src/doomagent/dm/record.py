@@ -10,7 +10,7 @@ import numpy as np
 from doomagent.dm import config as C
 from doomagent.dm.actions import BACK, FORWARD, FORWARD_LEFT, FORWARD_RIGHT, HEAD_SIZES, STAY, turn_index
 from doomagent.dm.config import DM, MODES
-from doomagent.variants import BASE, load_variants, spread_seeds
+from doomagent.variants import BASE, Variant, load_variants, spread_seeds
 
 
 BURSTS = ('spin', 'walk', 'back')
@@ -204,14 +204,22 @@ if __name__ == '__main__':
     ap.add_argument('--burst', type=float, default=DM.burst_p, help='chance per step of a detour burst (0: none)')
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--no-live', action='store_true', help='no frames for the dashboard')
+    ap.add_argument('--pwad', action='append', default=[], help='extra WAD file (repeatable): record on another map, '
+                    '--set is ignored; with --doom-map and --seeds')
+    ap.add_argument('--doom-map', help='map name inside the WAD (map03, ...); the matches are named newmap_<map>')
+    ap.add_argument('--seeds', default='20000:20020', help='lo:hi seed range for --pwad (keep it off the eval seeds)')
     a = ap.parse_args()
-    if a.set == 'base':
+    cfg = replace(DM, depth=True, map=a.doom_map) if a.doom_map else replace(DM, depth=True)
+    if a.pwad:
+        lo, hi = map(int, a.seeds.split(':'))
+        plan = [(Variant('newmap_' + (a.doom_map or 'map'), pwads=tuple(a.pwad), split='train', kind='map'),
+                 tuple(range(lo, hi)))]
+    elif a.set == 'base':
         plan = [(BASE, C.TRAIN_SEEDS[:a.matches])]
     elif a.set == 'pilot':
         plan = [(BASE, C.PILOT_SEEDS)]
     else:
         plan = spread_seeds(load_variants('train', C.VARIANTS_DIR), C.VARIANT_SEEDS, a.per_variant)
     # the depth buffer feeds the coarse depth target only; the teacher and the network do not read it
-    record_dataset(a.out, plan, MatchNoise(a.noise, a.burst), replace(DM, depth=True), workers=a.workers,
-                   live=not a.no_live)
+    record_dataset(a.out, plan, MatchNoise(a.noise, a.burst), cfg, workers=a.workers, live=not a.no_live)
     print(open(os.path.join(a.out, 'meta.json')).read())

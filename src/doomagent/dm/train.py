@@ -2,20 +2,22 @@ import argparse
 import json
 import os
 import time
+from dataclasses import replace
 
 import numpy as np
 import torch
 from torch.utils.data import DataLoader, WeightedRandomSampler
 
 from doomagent.dm.agent import DMChooser, pick_device
-from doomagent.dm.augment import frame_augment
+from doomagent.dm.augment import frame_augment, window_jitter, window_shift
 from doomagent.dm.actions import HEAD_SIZES, HEADS
 from doomagent.dm.config import DM, VAL_SEEDS, val_plan
 from doomagent.dm.data import (MatchSegments, MatchSteps, dir_weights as dir_weights_of, expand_frames, mirror_batch,
                                split_holdout)
 from doomagent.dm.evaluate import evaluate_plan, summarize
-from doomagent.dm.model import (DMNet, aux_loss, bc_loss, fut_input, init_from, load_conv, load_model, save_model,
+from doomagent.dm.model import (DMNet, POOLS, aux_loss, ego_loss, bc_loss, fut_input, init_from, load_conv, load_model, save_model,
                                 spatial_loss, split_logits)
+from doomagent.dm.rnn import KINDS
 from doomagent.evaluate import val_score
 from doomagent.variants import BASE
 
@@ -87,7 +89,7 @@ class Live:
 
 
 def _aux_targets(batch, dev):
-    return {k: v.to(dev) for k, v in batch.items() if k.startswith(('aux_', 'sp_'))}
+    return {k: v.to(dev) for k, v in batch.items() if k.startswith(('aux_', 'sp_', 'ego_'))}
 
 
 def _fut(model, batch, memory, dev):
@@ -98,18 +100,21 @@ def _fut(model, batch, memory, dev):
     return x if memory else x[:, None]
 
 
-def _extra_losses(model, out, batch, mask, dev, aux_w, spatial_w):
+def _extra_losses(model, out, batch, mask, dev, aux_w, spatial_w, no_map_pose=False, ego_w=0.0):
     # weighted auxiliary and spatial losses and their parts
     loss, parts = 0.0, {}
     if out is None:
         return loss, parts
     b = _aux_targets(batch, dev)
     if model.aux_on:
-        la, ap = aux_loss(out, b, mask)
+        la, ap = aux_loss(out, b, mask, no_map_pose)
         loss, parts = loss + aux_w * la, dict(parts, **ap)
     if model.spatial_on:
         ls, sp = spatial_loss(out, b, mask)
         loss, parts = loss + spatial_w * ls, dict(parts, **sp)
+    if model.ego_on and ego_w > 0:
+        le, ep = ego_loss(out, b, mask)
+        loss, parts = loss + ego_w * le, dict(parts, **ep)
     return loss, parts
 
 
@@ -123,6 +128,17 @@ def _augment(batch):
     key = 'uframes' if 'uframes' in batch else 'frames'
     x = batch[key].float() / 255.0
     return dict(batch, **{key: frame_augment(x.reshape(x.shape[0], -1, *x.shape[-2:])).reshape(x.shape)})
+
+
+def _window_aug(batch, shift, jitter):
+    # one random shift (and brightness / contrast) per window, the same for all its frames, on the frames as they come
+    key = 'uframes' if 'uframes' in batch else 'frames'
+    x = batch[key]
+    if shift:
+        x = window_shift(x, shift)
+    if jitter:
+        x = window_jitter(x, jitter)
+    return dict(batch, **{key: x})
 
 
 def _to_model(batch, memory, dev):
@@ -140,7 +156,7 @@ def holdout_metrics(model, ds, memory, dev, batch_size):
     for batch in DataLoader(ds, batch_size=batch_size, num_workers=0):
         f, v, a, m = _to_model(_device(batch, dev), memory, dev)
         logits, _, aux = model.forward_aux(f, v, fut=_fut(model, batch, memory, dev))
-        _, ap = _extra_losses(model, aux, batch, m, dev, 1.0, 1.0)
+        _, ap = _extra_losses(model, aux, batch, m, dev, 1.0, 1.0, ego_w=1.0)
         for k, x in ap.items():
             aux_sum.setdefault(k, []).append(x)
         loss, _ = bc_loss(logits, a, m)
@@ -161,19 +177,31 @@ def holdout_metrics(model, ds, memory, dev, batch_size):
 
 def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=True, eval_every=2,
           val=None, init=None, conv_init=None, seed=0, workers=2, eval_workers=4, max_minutes=None,
-          holdout=0.05, clip=1.0, cfg=DM, live_dir=None, aux_w=0.0, spatial_w=0.0, dir_weights=None):
+          holdout=0.05, clip=1.0, cfg=DM, live_dir=None, aux_w=0.0, spatial_w=0.0, dir_weights=None,
+          rnn='gru', hidden=512, rnn_residual=False, memory_dropout=0.0, no_map_pose=False, pool='flatten',
+          aug_shift=0, aug_jitter=0.0, ego_w=0.0):
     # behavior cloning of the teacher's labels: M0 on single steps, M1 on windows inside lives;
     # the checkpoint is chosen by frags on the val matches (val=[]: no games, the last one is kept);
     # live_dir: a folder (dm.livetap.LIVE_DIR) where the val matches are shown on the dashboard;
     # aux_w > 0: auxiliary heads (dm.auxtargets) with this weight on their loss; spatial_w > 0: the spatial
     # heads and the forward model (dm.spatial) with this weight; dir_weights {folder: w}: windows of the matches in
-    # that folder are drawn w times as often (an epoch keeps its length)
+    # that folder are drawn w times as often (an epoch keeps its length); rnn_residual: the heads read LN(features) +
+    # alpha * LN(core output) (dm.model.DMNet), memory_dropout: the core branch is dropped for a window with this
+    # probability (needs rnn_residual); no_map_pose: no auxiliary loss on the absolute map cell and heading;
+    # pool: how the conv map becomes a vector (dm.model.POOLS); aug_shift: every window (or stack) is shifted by one
+    # random (dx, dy) up to this many pixels, aug_jitter: its brightness and contrast scaled by up to this share
+    # (dm.augment.window_shift, window_jitter); ego_w > 0: the egocentric memory heads (dm.spatial.ego_targets,
+    # M1 only) with this weight
     assert kind in ('m0', 'm1')
     torch.manual_seed(seed)
     dev, memory = pick_device(), kind == 'm1'
+    if init and memory:  # a start model brings its own recurrent core (kind, units): it wins over rnn/hidden
+        ref = load_model(init, cfg)
+        if ref.memory:
+            rnn, hidden, rnn_residual, pool = ref.rnn_kind, ref.hidden, ref.residual, ref.pool_kind
     torch.backends.cudnn.benchmark = True  # the frame shapes are fixed
     train_files, hold_files = split_holdout(dirs, holdout)
-    make = (lambda fs: MatchSegments(fs, cfg.seg_len, cfg.burn_in, cfg.stack, compact=True)) if memory else \
+    make = (lambda fs: MatchSegments(fs, cfg.seg_len, cfg.burn_in, cfg.stack, compact=True, ego=ego_w > 0)) if memory else \
         (lambda fs: MatchSteps(fs, cfg.stack))
     bs = max(1, batch_steps // cfg.seg_len) if memory else batch_steps
     # workers live through all epochs: on Windows each new one would re-import and get the labels again
@@ -183,7 +211,13 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
                     pin_memory=dev == 'cuda', persistent_workers=workers > 0,
                     prefetch_factor=4 if workers else None)
     hold = make(hold_files) if hold_files else None
-    model = DMNet(cfg, memory, aux=aux_w > 0, spatial=spatial_w > 0).to(dev)
+    if ego_w > 0 and not memory:
+        raise ValueError('the egocentric targets are for M1 (windows)')
+    if memory_dropout and not (rnn_residual and 0 < memory_dropout < 1):
+        raise ValueError('memory_dropout is in (0, 1) and needs rnn_residual')
+    model = DMNet(cfg, memory, aux=aux_w > 0, spatial=spatial_w > 0, rnn=rnn, hidden=hidden,
+                  residual=rnn_residual, pool=pool, ego=ego_w > 0).to(dev)
+    model.memory_dropout = memory_dropout
     if init:
         init_from(model, load_model(init, cfg).state_dict())  # a start without spatial heads gets fresh ones
     if conv_init:
@@ -193,24 +227,28 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
     val = val_plan() if val is None else val
     config = dict(kind=kind, dirs=list(dirs), epochs=epochs, lr=lr, batch_steps=batch_steps, hflip=hflip,
                   aug=aug, init=init, conv_init=conv_init, seed=seed, clip=clip, aux_w=aux_w, spatial_w=spatial_w,
-                  dir_weights=dir_weights,
+                  dir_weights=dir_weights, rnn=rnn, hidden=hidden, seg_len=cfg.seg_len, burn_in=cfg.burn_in,
+                  rnn_residual=rnn_residual, memory_dropout=memory_dropout, no_map_pose=no_map_pose, pool=pool,
+                  aug_shift=aug_shift, aug_jitter=aug_jitter, ego_w=ego_w,
                   val=[(v.name, len(s)) for v, s in val], train_files=train_files,
                   holdout_files=hold_files)
     live, log, best, t0, stop = Live(out, len(dl), epochs), [], -float('inf'), time.time(), False
     for epoch in range(1, epochs + 1):
-        sums, n = dict(ce=0.0, acc=0.0, aux=0.0, spatial=0.0), 0
+        sums, n = dict(ce=0.0, acc=0.0, aux=0.0, spatial=0.0, ego=0.0), 0
         for i, batch in enumerate(dl, 1):
             batch = _device(batch, dev)
             if hflip and torch.rand(()) < 0.5:
                 batch = mirror_batch(batch)
+            if aug_shift or aug_jitter:
+                batch = _window_aug(batch, aug_shift, aug_jitter)
             if aug:
                 batch = _augment(batch)
             f, v, a, m = _to_model(batch, memory, dev)
             logits, _, aux = model.forward_aux(f, v, fut=_fut(model, batch, memory, dev))
             loss, parts = bc_loss(logits, a, m)
-            le, ep = _extra_losses(model, aux, batch, m, dev, aux_w, spatial_w)
+            le, ep = _extra_losses(model, aux, batch, m, dev, aux_w, spatial_w, no_map_pose, ego_w)
             loss = loss + le
-            parts['aux'], parts['spatial'] = ep.get('aux', 0.0), ep.get('spatial', 0.0)
+            parts['aux'], parts['spatial'], parts['ego'] = ep.get('aux', 0.0), ep.get('spatial', 0.0), ep.get('ego', 0.0)
             opt.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), clip)
@@ -229,7 +267,7 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
         row = dict(epoch=epoch, batches=live.total, minutes=(time.time() - t0) / 60,
                    lr=opt.param_groups[0]['lr'], train_ce=sums['ce'] / max(n, 1),
                    train_acc=sums['acc'] / max(n, 1), train_aux=sums['aux'] / max(n, 1),
-                   train_spatial=sums['spatial'] / max(n, 1))
+                   train_spatial=sums['spatial'] / max(n, 1), train_ego=sums['ego'] / max(n, 1))
         if hold is not None:
             metrics, conf = holdout_metrics(model, hold, memory, dev, bs)
             row.update(metrics)
@@ -279,10 +317,31 @@ if __name__ == '__main__':  # loader and evaluation processes re-import this fil
     ap.add_argument('--spatial', type=float, default=0.0, help='weight of the spatial heads loss (0: none)')
     ap.add_argument('--weight', action='append', default=[], metavar='DIR=W',
                     help='draw the windows of the matches in DIR W times as often (repeatable)')
+    ap.add_argument('--rnn', choices=KINDS, default='gru', help='recurrent core of an M1 network')
+    ap.add_argument('--hidden', type=int, default=512, help='units of the recurrent core')
+    ap.add_argument('--rnn-residual', action='store_true',
+                    help='heads read LN(features) + alpha * LN(core output); hidden 512, M1 only')
+    ap.add_argument('--memory-dropout', type=float, default=0.0,
+                    help='probability of dropping the core branch for a window (needs --rnn-residual)')
+    ap.add_argument('--pool', choices=POOLS, default='flatten',
+                    help='how the last conv map becomes a vector (flatten is the original)')
+    ap.add_argument('--aug-shift', type=int, default=0,
+                    help='shift every window by one random (dx, dy) up to this many pixels (all its frames alike)')
+    ap.add_argument('--aug-jitter', type=float, default=0.0,
+                    help='scale the brightness and contrast of every window by up to this share (all frames alike)')
+    ap.add_argument('--ego', type=float, default=0.0,
+                    help='weight of the egocentric memory targets (visited cells, path integration; 0: none; M1)')
+    ap.add_argument('--no-map-pose', action='store_true',
+                    help='no auxiliary loss on the absolute map cell and heading (on every map)')
+    ap.add_argument('--seg-len', type=int, default=DM.seg_len, help='M1 training window; burn-in is a quarter of it')
     a = ap.parse_args()
+    cfg = replace(DM, seg_len=a.seg_len, burn_in=a.seg_len // 4) if a.seg_len != DM.seg_len else DM
     val = {'full': None, 'base': [(BASE, VAL_SEEDS)], 'base10': [(BASE, VAL_SEEDS[:10])], 'none': []}[a.val]
     print('best val_score:', train(a.kind, a.dirs, a.out, a.epochs, a.lr, eval_every=a.eval_every,
-                                   val=val, init=a.init, conv_init=a.conv_init, seed=a.seed,
+                                   val=val, init=a.init, conv_init=a.conv_init, seed=a.seed, cfg=cfg,
+                                   rnn=a.rnn, hidden=a.hidden, rnn_residual=a.rnn_residual,
+                                   memory_dropout=a.memory_dropout, no_map_pose=a.no_map_pose, pool=a.pool,
+                                   aug_shift=a.aug_shift, aug_jitter=a.aug_jitter, ego_w=a.ego,
                                    workers=a.workers, eval_workers=a.eval_workers,
                                    max_minutes=a.max_minutes, live_dir=None if a.no_live else 'runs/dm/live',
                                    aux_w=a.aux, spatial_w=a.spatial,

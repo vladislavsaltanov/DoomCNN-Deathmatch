@@ -76,3 +76,16 @@ def test_chooser_trace_rows():
     t = c.take_trace()
     assert t['feat'].shape == (5, 512) and t['h'].shape == (5, 512) and c.take_trace()['feat'].shape[0] == 0
     assert c.steps == 0 or c.steps == 5
+
+
+def test_reset_every_n_empties_the_memory_after_n_steps():
+    m = DMNet(DM, memory=True).eval()
+    a, b = DMAgent(m, reset_every_step=3), DMAgent(m)
+    for i in range(7):
+        o = ob(i, first=i % 3 == 0)
+        ia, ib = a.explain(*astuple(o)), b.explain(*astuple(o))
+        assert np.allclose(ia['h'], ib['h']) and ia['action'] == ib['action']
+    c = DMAgent(m)
+    for i in range(7):
+        c.act(*astuple(ob(i, first=i == 0)))
+    assert not np.allclose(a.explain(*astuple(ob(7)))['h'], c.explain(*astuple(ob(7)))['h'])

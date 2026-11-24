@@ -225,3 +225,18 @@ def test_save_load_keeps_the_spatial_heads(tmp_path):
     from doomagent.dm.env import DMObs
     obs = DMObs(np.zeros((DM.stack, DM.height, DM.width), np.uint8), np.zeros(VEC_DIM, np.float32), True)
     assert len(DMChooser(net.state_dict(), False)(obs, None)) == 4  # builds the net from a state with them
+
+
+def test_aux_loss_no_map_pose_leaves_out_pos_and_heading():
+    from doomagent.dm.auxtargets import AUX_SIZES
+    from doomagent.dm.model import aux_loss
+    g = torch.Generator().manual_seed(3)
+    aux = {k: torch.randn(2, 3, n, generator=g) for k, n in AUX_SIZES.items()}
+    b = _aux_batch(2, 3)
+    mask = torch.ones(2, 3, dtype=torch.bool)
+    full, p_full = aux_loss(aux, b, mask)
+    cut, p_cut = aux_loss(aux, b, mask, no_map_pose=True)
+    assert {'aux_pos_acc', 'aux_head_acc'} <= set(p_full) and not {'aux_pos_acc', 'aux_head_acc'} & set(p_cut)
+    b2 = dict(b, aux_pos=torch.full_like(b['aux_pos'], -1), aux_head=torch.full_like(b['aux_head'], -1))
+    ref, _ = aux_loss(aux, b2, mask)
+    assert torch.allclose(cut, ref) and full.item() != cut.item()

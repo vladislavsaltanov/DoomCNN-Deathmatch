@@ -7,6 +7,7 @@ import torch
 from doomagent.dm.agent import DMChooser
 from doomagent.dm.config import DM, dagger_plan
 from doomagent.dm.record import record_dataset
+from doomagent.variants import Variant
 
 
 class DAggerExecutor:
@@ -50,5 +51,16 @@ if __name__ == '__main__':  # worker processes re-import this file
     ap.add_argument('--per-round', type=int, default=40)
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--no-live', action='store_true')
+    ap.add_argument('--pwad', action='append', default=[], help='extra WAD file (repeatable): the round on another '
+                    'map, with --doom-map and --seeds')
+    ap.add_argument('--doom-map', help='map name inside the WAD (map03, ...); the matches are named newmap_<map>')
+    ap.add_argument('--seeds', default='22000:22020', help='lo:hi seeds of a --pwad round')
     a = ap.parse_args()
-    run_round(a.model, a.out, dagger_plan(a.round, a.per_round), a.beta, workers=a.workers, live=not a.no_live)
+    cfg = replace(DM, map=a.doom_map) if a.doom_map else DM
+    if a.pwad:
+        lo, hi = map(int, a.seeds.split(':'))
+        plan = [(Variant('newmap_' + (a.doom_map or 'map'), pwads=tuple(a.pwad), split='train', kind='map'),
+                 tuple(range(lo, hi)))]
+    else:
+        plan = dagger_plan(a.round, a.per_round)
+    run_round(a.model, a.out, plan, a.beta, cfg=cfg, workers=a.workers, live=not a.no_live)

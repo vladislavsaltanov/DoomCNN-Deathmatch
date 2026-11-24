@@ -92,3 +92,26 @@ def test_train_with_folder_weights(tmp_path):
     train('m1', [str(tmp_path / 'd'), str(tmp_path / 'e')], out, epochs=1, val=[], workers=0, batch_steps=64,
           dir_weights={str(tmp_path / 'e'): 4.0})
     assert json.load(open(out + '.log.json'))['config']['dir_weights'] == {str(tmp_path / 'e'): 4.0}
+
+
+def test_train_with_residual_memory_dropout_and_no_map_pose(tmp_path):
+    from doomagent.dm.model import load_model
+    for s in range(3):
+        make_match(tmp_path / 'd', s, T=70, first_at=(0, 30), aux=True, spatial=True)
+    out = str(tmp_path / 'r.pt')
+    train('m1', [str(tmp_path / 'd')], out, epochs=1, val=[], workers=0, batch_steps=64, aux_w=1.0, spatial_w=1.0,
+          rnn_residual=True, memory_dropout=0.15, no_map_pose=True)
+    cfg = json.load(open(out + '.log.json'))['config']
+    assert (cfg['rnn_residual'], cfg['memory_dropout'], cfg['no_map_pose']) == (True, 0.15, True)
+    assert load_model(out).residual
+    out2 = str(tmp_path / 'r2.pt')
+    train('m1', [str(tmp_path / 'd')], out2, epochs=1, val=[], workers=0, batch_steps=64, aux_w=1.0, spatial_w=1.0,
+          init=out)
+    assert load_model(out2).residual
+
+
+def test_memory_dropout_needs_residual(tmp_path):
+    make_match(tmp_path / 'd', 0, T=70, first_at=(0,))
+    with pytest.raises(ValueError):
+        train('m1', [str(tmp_path / 'd')], str(tmp_path / 'x.pt'), epochs=1, val=[], workers=0, batch_steps=64,
+              memory_dropout=0.15)

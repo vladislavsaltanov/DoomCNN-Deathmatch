@@ -279,7 +279,7 @@ class Collector:
             if t:
                 fbuf[:, S - 1 + t] = self.stack[:, -1]
             if self.memory and t % self.cfg.seg_len == 0:  # the state before the window, zeroed at a life start
-                h0.append(self.h[0].clone() if self.h is not None else torch.zeros(N, model.gru.hidden_size, device=dev))
+                h0.append(self.h[0].clone() if self.h is not None else torch.zeros(N, model.gru.state_size, device=dev))
             for k in REC_KEYS:
                 rec[k].append(np.stack([r[k] for r in self.recs]))
             logits, value, self.h = self._policy(model, critic, self.recs, self.h)

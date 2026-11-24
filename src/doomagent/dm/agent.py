@@ -2,7 +2,7 @@ import numpy as np
 import torch
 
 from doomagent.dm.config import DM
-from doomagent.dm.model import DMNet, gru_gates, load_model, split_logits
+from doomagent.dm.model import gru_gates, load_model, net_from_state, split_logits
 
 
 def pick_device():
@@ -22,20 +22,23 @@ class DMAgent:
         return cls(load_model(path, cfg, map_location=dev).to(dev), **kw)
 
     def reset(self):
-        self.h = None
+        self.h, self.since_reset = None, 0
 
     @torch.no_grad()
     def _step(self, frames, vec, first):
-        if first or self.reset_every_step:
-            self.h = None  # a new life starts with an empty memory
+        n = int(self.reset_every_step)  # True: every step; N: the memory is emptied after every N steps
+        if first or (n and self.since_reset >= n):
+            self.h, self.since_reset = None, 0  # a new life starts with an empty memory
+        self.since_reset += 1
         f = torch.from_numpy(np.ascontiguousarray(frames))[None, None].to(self.dev)
         v = torch.as_tensor(np.asarray(vec, np.float32))[None, None].to(self.dev)
         m = self.model
         feat, hid, h_out = m.features(f, v, self.h)
         z = None
         if m.memory:
-            prev = self.h[0] if self.h is not None else torch.zeros(1, 512, device=self.dev)
-            _, z, _, _ = gru_gates(m.gru, torch.cat([feat[:, 0], v[:, 0]], -1), prev)
+            prev = self.h[0] if self.h is not None else torch.zeros(1, m.gru.state_size, device=self.dev)
+            if m.rnn_kind == 'gru':  # the update gate of the original core, for the memory views
+                _, z, _, _ = gru_gates(m.gru, m.rnn_in(feat[:, 0], v[:, 0]), prev)
             logits = m.head(hid)[0, 0]
         else:
             prev = None
@@ -74,7 +77,7 @@ class DMChooser:
     def __call__(self, obs, priv):
         if self.agent is None:
             dev = pick_device()
-            m = DMNet(self.cfg, self.memory, aux='aux.weight' in self.state, spatial='spatial.weight' in self.state)
+            m = net_from_state(self.state, self.cfg, self.memory)
             m.load_state_dict(self.state)
             self.agent = DMAgent(m.to(dev), self.reset_every_step)
         self.steps += 1
@@ -88,7 +91,8 @@ class DMChooser:
 
     def take_trace(self):
         out = dict(feat=np.array(self._feat, np.float16).reshape(-1, 512),
-                   h=np.array(self._h, np.float16).reshape(-1, 512) if self.memory else None)
+                   h=(np.array(self._h, np.float16).reshape(len(self._h), -1) if self._h
+                      else np.zeros((0, 512), np.float16)) if self.memory else None)
         self._feat, self._h = [], []
         return out
 
