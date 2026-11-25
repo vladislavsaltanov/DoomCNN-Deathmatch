@@ -1,0 +1,107 @@
+2026-11-25T12:25:57 e4_ppo_gru chain start (free 24 GB)
+2026-11-25T12:25:57 ppo e4_gru 1M start
+2026-11-25T14:48:55 ok ppo e4_gru 1M (free 22.8 GB)
+2026-11-25T14:48:55 copied best.pt and step_01001k.pt -> runs/dm/e9/ppo_e4_gru_best.pt, runs/dm/e9/ppo_e4_gru_final.pt
+2026-11-25T14:48:58 best == final weights: 1
+2026-11-25T14:48:58 eval map05 start
+ppo_e4_gru_best frags 3.98
+ppo_e4_gru_best_nomem frags 3.92
+ppo_e4_gru_best frags 3.98 [3.40, 4.55] 
+ppo_e4_gru_best_nomem frags 3.92 [3.20, 4.70] 
+2026-11-25T14:54:23 ok eval map05 (free 22.5 GB)
+2026-11-25T14:54:23 eval map02 start
+ppo_e4_gru_best frags 6.62
+ppo_e4_gru_best_nomem frags 6.1
+ppo_e4_gru_best frags 6.62 [5.62, 7.65] 
+ppo_e4_gru_best_nomem frags 6.10 [5.03, 7.20] 
+2026-11-25T14:59:30 ok eval map02 (free 22.5 GB)
+2026-11-25T14:59:30 eval map03 start
+ppo_e4_gru_best frags 8.45
+python.exe : concurrent.futures.process._RemoteTraceback: 
+At E:\OtherProjects\DoomCNN\DoomCNN\runs\dm\e9\e4_ppo_gru.ps1:31 char:5
++     & $py scripts\dm\dm_eval.py --models @models --no-memory @nomemMo ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (concurrent.futu...moteTraceback: :String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+"""
+Traceback (most recent call last):
+  File "C:\Users\vlads\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\concurrent\futures\process.py", l
+ine 264, in _process_worker
+    r = call_item.fn(*call_item.args, **call_item.kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\OtherProjects\DoomCNN\DoomCNN\src\doomagent\dm\evaluate.py", line 135, in run_chunk
+    r = run_match(env, chooser, s, trace, tap)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\OtherProjects\DoomCNN\DoomCNN\src\doomagent\dm\evaluate.py", line 88, in run_match
+    obs, r, done = env.step(action)
+                   ^^^^^^^^^^^^^^^^
+  File "E:\OtherProjects\DoomCNN\DoomCNN\src\doomagent\dm\env.py", line 241, in step
+    self._read()
+  File "E:\OtherProjects\DoomCNN\DoomCNN\src\doomagent\dm\env.py", line 174, in _read
+    counts = np.bincount(st.labels_buffer.ravel(), minlength=256)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+numpy._core._exceptions._ArrayMemoryError: Unable to allocate 2.34 MiB for an array with shape (307200,) and data type 
+int64
+"""
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "E:\OtherProjects\DoomCNN\DoomCNN\scripts\dm\dm_eval.py", line 77, in <module>
+    results[name] = evaluate_plan(plan, DMChooser(m.state_dict(), m.memory, cfg), cfg, workers=a.workers)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "E:\OtherProjects\DoomCNN\DoomCNN\src\doomagent\dm\evaluate.py", line 155, in evaluate_plan
+    return [r for f in futures for r in f.result()]
+                                        ^^^^^^^^^^
+  File "C:\Users\vlads\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\concurrent\futures\_base.py", lin
+e 449, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\vlads\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\concurrent\futures\_base.py", lin
+e 401, in __get_result
+    raise self._exception
+numpy._core._exceptions._ArrayMemoryError: Unable to allocate 2.34 MiB for an array with shape (307200,) and data type 
+int64
+2026-11-25T15:04:32 FAILED eval map03 (exit 1)
+2026-11-25T15:11:38 e4_ppo_gru chain start (free 22.5 GB)
+2026-11-25T15:11:38 skip ppo (step_01001k.pt exists)
+2026-11-25T15:11:38 copied best.pt and step_01001k.pt -> runs/dm/e9/ppo_e4_gru_best.pt, runs/dm/e9/ppo_e4_gru_final.pt
+2026-11-25T15:11:44 best == final weights: 1
+2026-11-25T15:11:44 skip eval map05
+2026-11-25T15:11:44 skip eval map02
+2026-11-25T15:11:44 eval map03 start
+ppo_e4_gru_best frags 8.45
+e9_gru_w128_g4a_r1 frags 2.98
+ppo_e4_gru_best_nomem frags 6.42
+ppo_e4_gru_best frags 8.45 [7.45, 9.45] 
+e9_gru_w128_g4a_r1 frags 2.98 [2.50, 3.48] 
+ppo_e4_gru_best_nomem frags 6.42 [5.65, 7.20] 
+2026-11-25T15:21:01 ok eval map03 (free 22.5 GB)
+2026-11-25T15:21:01 eval map04 start
+ppo_e4_gru_best frags 6.28
+e9_gru_w128_g4a_r1 frags 1.2
+ppo_e4_gru_best_nomem frags 2.92
+ppo_e4_gru_best frags 6.28 [5.42, 7.15] 
+e9_gru_w128_g4a_r1 frags 1.20 [0.85, 1.55] 
+ppo_e4_gru_best_nomem frags 2.92 [2.38, 3.55] 
+2026-11-25T15:30:18 ok eval map04 (free 22.5 GB)
+2026-11-25T15:30:18 eval reset map05 start
+ppo_e4_gru_best frags 3.98
+ppo_e4_gru_best_reset16 frags 3.48
+ppo_e4_gru_best_reset32 frags 4.55
+ppo_e4_gru_best frags 3.98 [3.40, 4.55] 
+ppo_e4_gru_best_reset16 frags 3.48 [2.85, 4.12] 
+ppo_e4_gru_best_reset32 frags 4.55 [3.75, 5.35] 
+2026-11-25T15:39:22 ok eval reset map05 (free 22.5 GB)
+2026-11-25T15:39:22 holdout start
+map02 40 matches
+map03 20 matches
+map04 20 matches
+map05 40 matches
+ppo_e4_gru_best.pt map02 ce 2.916 acc 0.272
+ppo_e4_gru_best.pt map03 ce 2.882 acc 0.292
+ppo_e4_gru_best.pt map04 ce 3.300 acc 0.220
+ppo_e4_gru_best.pt map05 ce 3.404 acc 0.202
+2026-11-25T15:40:15 ok holdout (free 22.5 GB)
+2026-11-25T15:40:15 e4_ppo_gru chain finished OK
