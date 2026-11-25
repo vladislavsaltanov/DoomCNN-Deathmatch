@@ -36,7 +36,7 @@ from doomagent.dm.model import DMNet, bc_loss, fut_input, load_model, save_model
 from doomagent.dm.rlenv import N_PARTS, PARTS, PRIV_DIM, Runner
 from doomagent.dm.spatial import spatial_targets
 from doomagent.evaluate import val_score
-from doomagent.variants import BASE, load_variants
+from doomagent.variants import BASE, Variant, load_variants
 
 REWARD = dict(frag=1.0, death=-0.2, damage=0.005, item=0.02, weapon=0.1, stuck=-0.01, explore=0.0, linger=0.0,
               territory=0.0, blind_fire=0.0, region=0.0, region_stay=0.0)
@@ -78,7 +78,23 @@ class PPOCfg:
     demo: float = 0.1            # ... with this weight, falling linearly ...
     demo_end: float = 0.02       # ... to this by the end
     demo_windows: int = 8        # windows of seg_len steps per update minibatch
+    no_map_pose: bool = False    # drop absolute map02 pos/heading aux losses and zero critic x,y
     seed: int = 0
+
+
+def map_variants(maps, pwad=None):
+    # build Variant list for multi-map training/validation; map05 is OOD and strictly forbidden here
+    out = []
+    for m in maps:
+        if m == 'map05':
+            raise ValueError('map05 is OOD and forbidden in E4 training/validation')
+        if m == 'map02':
+            out.append(BASE)
+            continue
+        if not pwad:
+            raise ValueError(f'pwad is required for map {m!r}')
+        out.append(Variant(f'newmap_{m}', pwads=(pwad,), split='train', kind='map'))
+    return out
 
 
 class Critic(nn.Module):
@@ -162,10 +178,10 @@ def step_targets(rec):
 class ProcEnvs:
     # n Runner processes (dm.rlenv.worker); start() and step(actions) give one record per env. A process that
     # fails is started again with a new match (its record says done, the step's reward parts are lost).
-    def __init__(self, n, cfg, variants, seeds, seed, base_share, live=None, warp_p=0.0):
+    def __init__(self, n, cfg, variants, seeds, seed, base_share, live=None, warp_p=0.0, map_pose=True):
         import multiprocessing as mp
         self.ctx, self.args = mp.get_context('spawn'), (cfg, list(variants), list(seeds), base_share)
-        self.live, self.warp_p = live, warp_p
+        self.live, self.warp_p, self.map_pose = live, warp_p, map_pose
         self.seed, self.restarts = seed, 0
         self.procs, self.conns = [None] * n, [None] * n
         for i in range(n):
@@ -176,7 +192,8 @@ class ProcEnvs:
         cfg, variants, seeds, base_share = self.args
         a, b = self.ctx.Pipe()
         p = self.ctx.Process(target=worker, args=(b, cfg, variants, seeds, 1000 * self.seed + i + 97 * self.restarts,
-                                                  base_share, self.live, f'ppo{i + 1}', self.warp_p), daemon=True)
+                                                  base_share, self.live, f'ppo{i + 1}', self.warp_p, self.map_pose),
+                             daemon=True)
         p.start()
         self.procs[i], self.conns[i] = p, a
 
@@ -405,7 +422,10 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
                 a = (a - a.mean()) / (a.std() + 1e-8)
                 pg = -torch.min(ratio * a, ratio.clamp(1 - pc.clip, 1 + pc.clip) * a).mean()
                 ks, kp = bc_loss(logits / pc.temp, mb['label'], mask)
-                ex, ep = extra_losses(model, out, mb, mask, dev, pc.aux_w, pc.spatial_w)
+                if pc.no_map_pose:
+                    ex, ep = extra_losses(model, out, mb, mask, dev, pc.aux_w, pc.spatial_w, no_map_pose=True)
+                else:
+                    ex, ep = extra_losses(model, out, mb, mask, dev, pc.aux_w, pc.spatial_w)
                 loss = pg - pc.ent * ent.sum(-1).mean() + ks_w * ks + ex
                 if prior is not None:
                     with torch.no_grad():
@@ -458,7 +478,7 @@ def evaluate(model, plan, cfg, workers):
     score, per = val_score(res)
     s = summarize(res)
     return dict(val_score=score, per_variant=per, frags=s['frags'], kd_total=s['kd_total'],
-                stuck_share=s['stuck_share']['mean'], first_share=s['first_share'])
+                path=s['path']['mean'], stuck_share=s['stuck_share']['mean'], first_share=s['first_share'])
 
 
 def match_numbers(matches):
@@ -507,9 +527,12 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         step, best, last_eval = st['step'], st['best'], st['last_eval']
         last_ckpt = step
         print(f'resumed at step {step}', flush=True)
+    variants = [BASE] + load_variants('train', VARIANTS_DIR) if variants is None else list(variants)
+    assert all(v.name != 'newmap_map05' and getattr(v, 'doom_map', '') != 'map05' for v in variants), 'map05 is OOD'
     with open(os.path.join(out, 'config.json'), 'w') as fh:
         json.dump(dict(init=init, ppo=asdict(pc), reward=reward, parts=PARTS, memory=model.memory,
-                       aux=model.aux_on, spatial=model.spatial_on), fh, indent=1)
+                       aux=model.aux_on, spatial=model.spatial_on, seg_len=cfg.seg_len,
+                       variants=[v.name for v in variants]), fh, indent=1)
     plan = val_plan() if plan is None else plan
     log_path = os.path.join(out, 'log.jsonl')
 
@@ -542,7 +565,6 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
     if last_eval is None:  # before any update: the start's level, best.pt can never be below it
         eval_now()
         save_state()
-    variants = [BASE] + load_variants('train', VARIANTS_DIR) if variants is None else variants
     live = None
     if pc.live and envs is None:
         from doomagent.dm.livetap import LIVE_DIR, write_plan
@@ -551,7 +573,7 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         write_plan(f'{os.path.basename(os.path.normpath(out))} · обучение PPO', out,
                    (pc.steps - step) // match_steps(cfg), kind='ppo')
     envs = envs or ProcEnvs(pc.n_envs, replace(cfg, cheats=pc.warp_p > 0), variants, RL_SEEDS, pc.seed + step,
-                            pc.base_share, live, pc.warp_p)
+                            pc.base_share, live, pc.warp_p, map_pose=not pc.no_map_pose)
     col = Collector(envs, pc.n_envs, cfg, dev, model.memory, pc.temp)
     demo = demo_batches(list(pc.demo_dirs), cfg, pc.demo_windows, dev) if pc.demo_dirs else None
     t_start, s_start = time.time(), step

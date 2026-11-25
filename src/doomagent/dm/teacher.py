@@ -89,7 +89,8 @@ class DMTeacher:
         self.reset()
 
     def reset(self):
-        # a new match: the map's items are read again on the first step
+        # a new match: the map's items and navigation grid are read again on the first step
+        self.nav, self.ring = None, []
         self.spots, self.known, self.used, self.modes = None, [], {}, []
         self.mode, self.goal, self.why = 'patrol', None, 'no_combat'
         self._new_life(None)

@@ -49,3 +49,19 @@ def test_apply_sets_iwad_and_files(tmp_path):
 
     Variant('x', iwad=str(tmp_path / 'i.wad'), pwads=(str(tmp_path / 'p.wad'),)).apply(G())
     assert calls[0][0] == 'iwad' and calls[1][1].startswith('-file ')
+
+
+def test_apply_sets_doom_map_for_newmap_or_explicit(tmp_path):
+    maps = []
+
+    class G:
+        def set_doom_map(self, m):
+            maps.append(m)
+
+        def add_game_args(self, a):
+            pass
+
+    Variant('newmap_map03', pwads=(str(tmp_path / 'u.wad'),)).apply(G())
+    Variant('custom', doom_map='map04').apply(G())
+    Variant('base').apply(G())
+    assert maps == ['map03', 'map04']

@@ -267,3 +267,49 @@ def test_schedule_warms_up_then_anneals():
 def test_prior_kl_is_zero_at_the_start_and_positive_after():
     lg = torch.randn(3, 5, 28)
     assert prior_kl(lg, lg, 0.5).abs().max() < 1e-6 and (prior_kl(lg + torch.randn(3, 5, 28), lg) > 0).all()
+
+
+def test_regions_separate_counts_per_map():
+    g = Regions()
+    for _ in range(100):
+        g.step(20, 20, False)
+    g.reset('map02')
+    g.step(10, 10, True)
+    assert g.step(REGION_SIZE + 10, 10, False)[0] == 1.0  # rare on map02
+    g.reset('map03')
+    g.step(10, 10, True)
+    assert g.step(10, 10, False)[0] == 0.0  # home on map03 has no history from map02 yet
+
+
+def test_critic_vec_zeroes_xy_when_map_pose_false():
+    v_on = critic_vec(priv(px=123.0, py=456.0), 'patrol', 10, False, map_pose=True)
+    v_off = critic_vec(priv(px=123.0, py=456.0), 'patrol', 10, False, map_pose=False)
+    assert (v_on[11] != 0.0 or v_on[12] != 0.0) and v_off[11] == 0.0 and v_off[12] == 0.0
+    assert v_off.shape == (PRIV_DIM,)
+
+
+def test_map_variants_forbids_map05_and_builds_mix():
+    from doomagent.dm.ppo import map_variants
+    vs = map_variants(['map02', 'map03', 'map04'], 'cig_with_unknown.wad')
+    assert [v.name for v in vs] == ['base', 'newmap_map03', 'newmap_map04']
+    assert vs[1].pwads == ('cig_with_unknown.wad',)
+    with pytest.raises(ValueError, match='map05'):
+        map_variants(['map02', 'map05'], 'cig_with_unknown.wad')
+
+
+def test_ppo_collect_and_update_with_rg_lru_residual_and_no_map_pose():
+    torch.manual_seed(0)
+    cfg = replace(DM, seg_len=8)
+    envs = local_envs(2, cfg, [BASE], (7,), env_factory=lambda c, v: FakeMatchEnv(fake_rows(30)),
+                      teacher_factory=lambda: StubTeacher((FORWARD, 0, 1, 0)))
+    model = DMNet(cfg, memory=True, aux=True, spatial=True, rnn='rg_lru', residual=True)
+    prior = DMNet(cfg, memory=True, aux=True, spatial=True, rnn='rg_lru', residual=True).eval()
+    prior.load_state_dict(model.state_dict())
+    critic = Critic(model.head.in_features)
+    pc = replace(PPOCfg(), horizon=16, mb_windows=2, epochs=1, lr=1e-3, no_map_pose=True)
+    roll = Collector(envs, 2, cfg, 'cpu', True).collect(model, critic, pc.horizon, REWARD)
+    opts = torch.optim.Adam(model.parameters(), 1e-3), torch.optim.Adam(critic.parameters(), 1e-3)
+    alpha0, lam0 = model.res_alpha.clone(), model.gru.lam.clone()
+    out = update(model, critic, *opts, roll, pc, 0.0, frozen=False, cfg=cfg, prior=prior, prior_w=0.1)
+    assert all(math.isfinite(out[k]) for k in ('pg', 'aux', 'spatial', 'kl', 'prior_kl'))
+    assert not torch.equal(alpha0, model.res_alpha) and not torch.equal(lam0, model.gru.lam)

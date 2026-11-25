@@ -18,10 +18,14 @@ class Variant:
     pwads: tuple = ()
     split: str = 'train'  # train | val | test
     kind: str = 'base'    # base | tex | spr | mix | iwad
+    doom_map: str = ''    # '' keeps cfg.map; 'newmap_<map>' also overrides the map
 
     def apply(self, game):
         if self.iwad:
             game.set_doom_game_path(os.path.abspath(self.iwad))
+        doom_map = self.doom_map or (self.name[len('newmap_'):] if self.name.startswith('newmap_') else '')
+        if doom_map:
+            game.set_doom_map(doom_map)
         for p in self.pwads:
             path = os.path.abspath(p)
             assert ' ' not in path, f'ViZDoom splits game args on spaces: {path}'
@@ -39,7 +43,7 @@ def load_variants(split=None, root=VARIANTS_DIR):
         if d.get('disabled'):
             continue
         v = Variant(d['name'], d.get('iwad', ''), tuple(d.get('pwads', ())), d['split'],
-                    d.get('kind', ''))
+                    d.get('kind', ''), d.get('doom_map', ''))
         if split is None or v.split == split:
             out.append(v)
     return out

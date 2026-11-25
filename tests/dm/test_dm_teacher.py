@@ -305,3 +305,14 @@ def test_flick_fires_in_the_step_that_turns_onto_the_target():
     assert TURN_DEG[turn] == 10.0 and fire == 0
     _, turn, fire, _ = DMTeacher(replace(DM, flick=True))(obs(), priv(labels=[bot(1, 10.0, 600)], **p))
     assert TURN_DEG[turn] == 10.0 and fire == 1
+
+
+def test_reset_rebuilds_nav_for_new_map_sectors():
+    t = DMTeacher(DM)
+    t(obs(first=True), priv(sectors=MAP))
+    nav1 = t.nav
+    other_map = [sector([(2000, 2000), (3024, 2000), (3024, 3024), (2000, 3024)])]
+    t.reset()
+    assert t.nav is None and t.ring == []
+    t(obs(first=True), priv(px=2256.0, py=2512.0, sectors=other_map))
+    assert t.nav is not nav1 and t.nav.x0 == 2000.0

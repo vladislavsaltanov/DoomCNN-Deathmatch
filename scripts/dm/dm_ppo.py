@@ -17,6 +17,11 @@ if __name__ == '__main__':
     ap.add_argument('--reward', action='append', default=[], metavar='PART=W',
                     help='weight of a reward part (dm.rlenv.PARTS: frag, death, damage, ..., region, region_stay)')
     ap.add_argument('--no-eval', action='store_true', help='no val matches (smoke runs)')
+    ap.add_argument('--no-map-pose', action='store_true', help='drop absolute map02 pos/heading aux losses and zero critic x,y')
+    ap.add_argument('--seg-len', type=int, help='override M1 training window length (burn-in = seg_len // 4)')
+    ap.add_argument('--maps', nargs='+', help='train/val map mix (e.g. map02 map03 map04; map05 forbidden)')
+    ap.add_argument('--pwad', help='extra WAD file for non-map02 maps in --maps')
+    ap.add_argument('--val-matches', type=int, default=10, help='val matches per map when --maps is set')
     ap.add_argument('--demo', action='append', default=[], metavar='DIR',
                     help="the teacher's recorded matches mixed into the updates as BC (repeatable)")
     num = dict(steps=int, n_envs=int, horizon=int, warmup=int, lr=float, critic_lr=float, ks=float, ks_end=float,
@@ -30,10 +35,17 @@ if __name__ == '__main__':
 
     from dataclasses import replace
 
-    from doomagent.dm.ppo import PPOCfg, run
+    from doomagent.dm.config import DM, VAL_SEEDS
+    from doomagent.dm.ppo import PPOCfg, map_variants, run
+    cfg = replace(DM, seg_len=a.seg_len, burn_in=a.seg_len // 4) if a.seg_len else DM
     pc = PPOCfg()
     if a.scratch:
         pc = replace(pc, ks=0.0, ks_end=0.0, prior=0.0, prior_end=0.0, warmup=0, lr=2.5e-4, lr_end=0.1)
-    pc = replace(pc, **{k: getattr(a, k) for k in num if getattr(a, k) is not None}, demo_dirs=tuple(a.demo))
+    pc = replace(pc, **{k: getattr(a, k) for k in num if getattr(a, k) is not None},
+                 demo_dirs=tuple(a.demo), no_map_pose=a.no_map_pose)
+    variants = map_variants(a.maps, a.pwad) if a.maps else None
+    plan = [] if a.no_eval else ([(v, VAL_SEEDS[:a.val_matches]) for v in variants] if variants else None)
+    if plan is not None:
+        assert all(v.name != 'newmap_map05' for v, _ in plan), 'map05 is OOD and forbidden in E4 val_plan'
     reward = {k: float(w) for k, w in (x.split('=') for x in a.reward)}
-    print(run(a.out, None if a.scratch else a.init, pc, reward, plan=[] if a.no_eval else None))
+    print(run(a.out, None if a.scratch else a.init, pc, reward, cfg=cfg, plan=plan, variants=variants))
