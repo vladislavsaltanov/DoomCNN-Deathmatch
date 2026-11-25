@@ -57,7 +57,7 @@ def run_chart(img, x, y, w, h, ys, lo, hi, name, value):
         text(img, value, min(pts[-1][0] + 4, x + w - 40), max(pts[-1][1] - 6, y + 12), 0.42, INK)
 
 
-def side_panel(p, teacher, mapview, info, label, tape, agree, frags):
+def side_panel(p, teacher, mapview, info, label, tape, agree, frags, core_name='GRU'):
     img = np.full((H, W - 860, 3), BG, np.uint8)
     img[10:270, 80:340] = cv2.resize(mapview.draw(p, teacher), (260, 260), interpolation=cv2.INTER_AREA)
     y0 = 300
@@ -80,7 +80,7 @@ def side_panel(p, teacher, mapview, info, label, tape, agree, frags):
         full = np.full((ras.shape[0], TAPE_STEPS, 3), (56, 56, 53), np.uint8)
         full[:, TAPE_STEPS - ras.shape[1]:] = ras
         img[525:585, 16:404] = cv2.resize(full, (388, 60), interpolation=cv2.INTER_AREA)
-        text(img, 'M1 memory, last 5 s (512 GRU units)', 16, 518, 0.4, MUTED)
+        text(img, f'M1 memory, last 5 s (512 {core_name} units)', 16, 518, 0.4, MUTED)
     run_chart(img, 16, 625, 180, 80, agree, 0, 1, 'move+turn = teacher',
               f'{agree[-1]:.0%}' if agree else '')
     run_chart(img, 224, 625, 180, 80, frags, min(min(frags, default=0), 0), max(max(frags, default=1), 1),
@@ -88,12 +88,15 @@ def side_panel(p, teacher, mapview, info, label, tape, agree, frags):
     return img
 
 
-def play(name, path, seed, seconds, sink, brain_sink, cfg, var):
+def play(name, path, seed, seconds, sink, brain_sink, cfg, var, no_memory=False):
     agent = None
+    core_name = 'GRU'
     if path is not None:
-        from doomagent.dm.agent import DMAgent
+        from doomagent.dm.agent import DMAgent, pick_device
         from doomagent.dm.model import load_model
-        agent = DMAgent(load_model(path, cfg))
+        m = load_model(path, cfg).to(pick_device())
+        core_name = m.rnn_kind.upper() if m.memory else 'M0'
+        agent = DMAgent(m, reset_every_step=no_memory)
     env, teacher, hud = DeathmatchEnv(cfg, var), DMTeacher(cfg), Hud()
     obs = env.reset(seed)
     mapview = MapView(env.sectors)
@@ -106,7 +109,9 @@ def play(name, path, seed, seconds, sink, brain_sink, cfg, var):
         info = None if agent is None else agent.explain(obs.frames, obs.vec, obs.first)
         action = label if info is None else info['action']
         if tape is not None and info is not None:
-            tape.push(info['h'], info['z'], events_from(prev, priv, obs.first, step == 0))
+            # Non-GRU cores (e.g. RGLRU) return z=None; keep gate trace zeroed for MemoryTape.
+            z_val = np.zeros(1, np.float32) if info['z'] is None else info['z']
+            tape.push(info['h'], z_val, events_from(prev, priv, obs.first, step == 0))
         if brain_sink is not None and tape is not None and info is not None and agent is not None:
             import torch
             from doomagent.dm.brain import render, trace
@@ -126,7 +131,7 @@ def play(name, path, seed, seconds, sink, brain_sink, cfg, var):
             frame = np.full((H, W, 3), BG, np.uint8)
             frame[:645, :860] = cv2.resize(game, (860, 645), interpolation=cv2.INTER_LINEAR)
             text(frame, f'{name}   seed {seed}   frags {p.frags:.0f}   deaths {p.deaths:.0f}', 16, 690, 0.65, INK)
-            frame[:, 860:] = side_panel(p, teacher, mapview, info, label, tape, agree, frags)
+            frame[:, 860:] = side_panel(p, teacher, mapview, info, label, tape, agree, frags, core_name)
             sink.write(frame)
 
         obs, _, done = env.step(action, on_tic=tic)
@@ -148,6 +153,9 @@ if __name__ == '__main__':
     ap.add_argument('--brain-out')
     ap.add_argument('--pwad', action='append', default=[], help='extra WAD file (repeatable)')
     ap.add_argument('--doom-map', default=None, help='MAP name, e.g. map03 (requires --pwad)')
+    ap.add_argument('--no-memory', action='store_true', help='reset model memory at every step')
+    ap.add_argument('--no-teacher', action='store_true', help='omit the leading teacher segment')
+    ap.add_argument('--label', default=None, help='optional override label for single-model clip')
     from doomagent.dm.model import load_model
     a = ap.parse_args()
     cfg = replace(DM, map=a.doom_map) if a.doom_map else DM
@@ -161,17 +169,24 @@ if __name__ == '__main__':
     sink = VideoSink(a.out, FPS, (W, H))
     brain_sink = None
     try:
-        players = [('teacher', None, 'privileged: map, positions, labels')]
+        players = [] if a.no_teacher else [('teacher', None, 'privileged: map, positions, labels')]
         for m in a.models:
-            kind = 'M1 (GRU memory)' if load_model(m, cfg).memory else 'M0 (no memory)'
-            players.append((os.path.basename(m).replace('.pt', ''), m, f'{kind}: frames + [health, rockets] only'))
+            mdl = load_model(m, cfg)
+            core = mdl.rnn_kind.upper() if mdl.memory else 'M0'
+            kind = f'M1 ({core} memory)' if mdl.memory else 'M0 (no memory)'
+            if a.no_memory and mdl.memory:
+                kind = f'M1 ({core}, NO MEMORY)'
+            base = a.label if (a.label and len(a.models) == 1) else os.path.basename(m).replace('.pt', '')
+            if a.no_memory and a.label is None:
+                base += '_nomem'
+            players.append((base, m, f'{kind}: frames + [health, rockets] only'))
         for name, path, sub in players:
             for _ in range(int(1.5 * FPS)):
                 sink.write(title(name, sub))
             bs = None
             if a.brain_out and path is not None and load_model(path, cfg).memory and brain_sink is None:
                 brain_sink = bs = VideoSink(a.brain_out, FPS, (1280, 900))
-            play(name, path, a.seed, a.seconds, sink, bs, cfg, variant)
+            play(name, path, a.seed, a.seconds, sink, bs, cfg, variant, no_memory=a.no_memory and path is not None)
     finally:
         sink.close()
         if brain_sink is not None:
