@@ -38,8 +38,14 @@ from doomagent.dm.spatial import spatial_targets
 from doomagent.evaluate import val_score
 from doomagent.variants import BASE, Variant, load_variants
 
-REWARD = dict(frag=1.0, death=-0.2, damage=0.005, item=0.02, weapon=0.1, stuck=-0.01, explore=0.0, linger=0.0,
-              territory=0.0, blind_fire=0.0, region=0.0, region_stay=0.0)
+REWARD = dict(
+    frag=1.0, death=-0.2, damage=0.005, item=0.02, weapon=0.1, stuck=-0.01, explore=0.0, linger=0.0,
+    territory=0.0, blind_fire=0.0, region=0.0, region_stay=0.0,
+    dmg_taken=0.0, weapon_switch=0.0, weak_weapon=0.0, medkit_low=0.0, medkit_mid=0.0,
+    medkit_search=0.0, medkit_high=0.0, medkit_approach=0.0, chase_find=0.0, chase_kill=0.0,
+    rapid_hit=0.0, rapid_kill=0.0, hesitate=0.0, osc=0.0, turn_smooth=0.0,
+    strong_hit=0.0, strong_kill=0.0,
+)
 
 
 @dataclass(frozen=True)
@@ -79,6 +85,21 @@ class PPOCfg:
     demo_end: float = 0.02       # ... to this by the end
     demo_windows: int = 8        # windows of seg_len steps per update minibatch
     no_map_pose: bool = False    # drop absolute map02 pos/heading aux losses and zero critic x,y
+    region_once: bool = False    # pay rare-region bonus at most once per match
+    weapon_switch_w: float = 0.0
+    weak_weapon_w: float = 0.0
+    medkit_low_w: float = 0.0
+    medkit_search_w: float = 0.0
+    medkit_high_pen: float = 0.0
+    chase_find_w: float = 0.0
+    chase_kill_w: float = 0.0
+    rapid_hit_w: float = 0.0
+    hesitate_w: float = 0.0
+    dmg_taken_w: float = 0.0
+    osc_w: float = 0.0
+    turn_smooth_w: float = 0.0
+    strong_hit_w: float = 0.0
+    strong_kill_w: float = 0.0
     seed: int = 0
 
 
@@ -178,10 +199,12 @@ def step_targets(rec):
 class ProcEnvs:
     # n Runner processes (dm.rlenv.worker); start() and step(actions) give one record per env. A process that
     # fails is started again with a new match (its record says done, the step's reward parts are lost).
-    def __init__(self, n, cfg, variants, seeds, seed, base_share, live=None, warp_p=0.0, map_pose=True):
+    def __init__(self, n, cfg, variants, seeds, seed, base_share, live=None, warp_p=0.0, map_pose=True,
+                 region_once=False, medkit_search_w=0.0):
         import multiprocessing as mp
         self.ctx, self.args = mp.get_context('spawn'), (cfg, list(variants), list(seeds), base_share)
         self.live, self.warp_p, self.map_pose = live, warp_p, map_pose
+        self.region_once, self.medkit_search_w = region_once, medkit_search_w
         self.seed, self.restarts = seed, 0
         self.procs, self.conns = [None] * n, [None] * n
         for i in range(n):
@@ -192,7 +215,8 @@ class ProcEnvs:
         cfg, variants, seeds, base_share = self.args
         a, b = self.ctx.Pipe()
         p = self.ctx.Process(target=worker, args=(b, cfg, variants, seeds, 1000 * self.seed + i + 97 * self.restarts,
-                                                  base_share, self.live, f'ppo{i + 1}', self.warp_p, self.map_pose),
+                                                  base_share, self.live, f'ppo{i + 1}', self.warp_p, self.map_pose,
+                                                  self.region_once, self.medkit_search_w),
                              daemon=True)
         p.start()
         self.procs[i], self.conns[i] = p, a
@@ -252,11 +276,33 @@ REC_KEYS = ('vec', 'first', 'label', 'mode', 'pose', 'bot_visible', 'enemy_x', '
             'map_ok', 'goal', 'critic')
 
 
+def sample_rollout_actions(logits, temp=1.0, need_switch=None, min_switch_p=0.0):
+    """Query: sample (N, 4) actions and exact behavior logp, enforcing min_switch_p for weapon=1 where needed."""
+    ds = head_dists(logits, temp)
+    actions = [d.sample() for d in ds]
+    if min_switch_p > 0.0 and need_switch is not None:
+        need = torch.as_tensor(need_switch, device=logits.device, dtype=torch.bool)
+        pw = ds[3].probs.clone()
+        low = need & (pw[:, 1] < min_switch_p)
+        if low.any():
+            pw[low, 1] = min_switch_p
+            pw[low, 0] = 1.0 - min_switch_p
+            dw = torch.distributions.Categorical(probs=pw)
+            actions[3] = torch.where(low, dw.sample(), actions[3])
+            lp_w = torch.where(low, dw.log_prob(actions[3]), ds[3].log_prob(actions[3]))
+            lp = sum(d.log_prob(a) for d, a in zip(ds[:3], actions[:3])) + lp_w
+            return torch.stack(actions, -1), lp
+    action = torch.stack(actions, -1)
+    lp, _ = log_prob_entropy(logits, action, temp)
+    return action, lp
+
+
 class Collector:
     # plays rollouts: the policy acts on every env at once on the device; keeps every env's frame stack and GRU
     # state across rollouts
-    def __init__(self, envs, n, cfg, dev, memory, temp=1.0):
+    def __init__(self, envs, n, cfg, dev, memory, temp=1.0, min_switch_p=0.0):
         self.envs, self.n, self.cfg, self.dev, self.memory, self.temp = envs, n, cfg, dev, memory, temp
+        self.min_switch_p = float(min_switch_p)
         self.recs = envs.start()
         f = self._frames(self.recs)
         self.stack = f[:, None].repeat(1, cfg.stack, 1, 1)
@@ -289,7 +335,7 @@ class Collector:
         model.eval()
         fbuf = torch.empty((N, S - 1 + T) + tuple(self.stack.shape[-2:]), dtype=torch.uint8, device=dev)
         fbuf[:, :S] = self.stack
-        rec = {k: [] for k in REC_KEYS + ('action', 'logp', 'value', 'reward', 'done', 'parts')}
+        rec = {k: [] for k in REC_KEYS + ('action', 'logp', 'policy_logp', 'value', 'reward', 'done', 'parts')}
         h0 = []
         w = np.array([weights[k] for k in PARTS], np.float32)
         for t in range(T):
@@ -300,13 +346,15 @@ class Collector:
             for k in REC_KEYS:
                 rec[k].append(np.stack([r[k] for r in self.recs]))
             logits, value, self.h = self._policy(model, critic, self.recs, self.h)
-            action = torch.stack([d.sample() for d in head_dists(logits, self.temp)], -1)
-            lp, _ = log_prob_entropy(logits, action, self.temp)
+            need_sw = [bool(r.get('need_weapon_switch', False)) for r in self.recs]
+            action, lp = sample_rollout_actions(logits, self.temp, need_sw, self.min_switch_p)
+            policy_lp, _ = log_prob_entropy(logits, action, self.temp)
             a = action.cpu().numpy()
             nxt = self.envs.step(a)
             parts = np.stack([r['parts'] for r in nxt])
             rec['action'].append(a)
             rec['logp'].append(lp.cpu().numpy())
+            rec['policy_logp'].append(policy_lp.cpu().numpy())
             rec['value'].append(value.cpu().numpy())
             rec['parts'].append(parts)
             rec['reward'].append(parts @ w)
@@ -335,6 +383,8 @@ def batch_tensors(roll, dev, L):
     for k, dt in (('vec', torch.float32), ('first', torch.bool), ('critic', torch.float32), ('label', torch.long),
                   ('action', torch.long), ('logp', torch.float32), ('fidx', torch.long)):
         out[k] = win(torch.as_tensor(roll[k]).to(dev, dt))
+    if 'policy_logp' in roll:
+        out['policy_logp'] = win(torch.as_tensor(roll['policy_logp']).to(dev, torch.float32))
     out['env'] = torch.arange(N, device=dev).repeat_interleave(K)
     out['aux_items_ok'] = torch.tensor([p[1] for p in per_env], device=dev).repeat_interleave(K)
     out['aux_depth_ok'] = torch.tensor([p[2] for p in per_env], device=dev).repeat_interleave(K)
@@ -349,10 +399,12 @@ def minibatch(b, idx, fbuf):
     return mb
 
 
-def prior_kl(logits, prior_logits, temp=1.0):
-    # KL(policy || start policy) per step, summed over the heads
+def prior_kl(logits, prior_logits, temp=1.0, skip_weapon=False):
+    # KL(policy || start policy) per step, summed over the heads (optionally skipping weapon head)
     kl = 0.0
-    for lg, lp in zip(split_logits(logits / temp), split_logits(prior_logits / temp)):
+    for i, (lg, lp) in enumerate(zip(split_logits(logits / temp), split_logits(prior_logits / temp))):
+        if skip_weapon and i == 3:
+            continue
         a, b = torch.log_softmax(lg, -1), torch.log_softmax(lp, -1)
         kl = kl + (a.exp() * (a - b)).sum(-1)
     return kl
@@ -431,7 +483,7 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
                     with torch.no_grad():
                         zp, _ = prior.trunk(mb['frames'], mb['vec'], h0, mb['first'])
                         pl = prior.head(zp)
-                    pk = prior_kl(logits, pl, pc.temp).mean()
+                    pk = prior_kl(logits, pl, pc.temp, skip_weapon=pc.weapon_switch_w > 0.0).mean()
                     loss = loss + prior_w * pk
                     parts['prior_kl'] = pk.item()
                 if demo is not None and demo_w > 0:
@@ -443,7 +495,8 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
                 nn.utils.clip_grad_norm_(model.parameters(), pc.max_grad)
                 opt_a.step()
                 with torch.no_grad():
-                    lr_ = lp - mb['logp']
+                    # Measure KL against the unmixed rollout policy (not behavior mix) for early_stop.
+                    lr_ = lp - mb.get('policy_logp', mb['logp'])
                     kl = ((torch.exp(lr_) - 1) - lr_).mean().item()
                 kls.append(kl)
                 parts.update(pg=pg.item(), kl=kl, clipfrac=((ratio - 1).abs() > pc.clip).float().mean().item(),
@@ -499,10 +552,25 @@ def _atomic_save(obj, path):
     os.replace(tmp, path)
 
 
+def _effective_reward(pc, reward):
+    """Query: merge base REWARD, behavioral weights from PPOCfg, and explicit reward overrides."""
+    shaping = dict(
+        dmg_taken=-pc.dmg_taken_w, weapon_switch=pc.weapon_switch_w, weak_weapon=-pc.weak_weapon_w,
+        medkit_low=pc.medkit_low_w, medkit_mid=0.08 if pc.medkit_low_w > 0.0 else 0.0,
+        medkit_search=pc.medkit_search_w, medkit_high=-pc.medkit_high_pen,
+        medkit_approach=-0.008 if pc.medkit_high_pen > 0.0 else 0.0,
+        chase_find=pc.chase_find_w, chase_kill=pc.chase_kill_w,
+        rapid_hit=pc.rapid_hit_w, rapid_kill=3.0 * pc.rapid_hit_w, hesitate=-pc.hesitate_w,
+        osc=-pc.osc_w, turn_smooth=-pc.turn_smooth_w,
+        strong_hit=pc.strong_hit_w, strong_kill=pc.strong_kill_w,
+    )
+    return {**REWARD, **shaping, **(reward or {})}
+
+
 def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, variants=None):
     # PPO from init (a save_model .pt; None: a fresh M1 with every head, PPO from scratch) into folder out;
     # restarts from out/state.pt if it is there. plan: the evaluation plan (val_plan; [] for none)
-    reward = dict(REWARD, **(reward or {}))
+    reward = _effective_reward(pc, reward)
     cfg = replace(cfg, depth=True)  # the coarse depth target
     os.makedirs(out, exist_ok=True)
     dev = pick_device()
@@ -573,8 +641,10 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         write_plan(f'{os.path.basename(os.path.normpath(out))} · обучение PPO', out,
                    (pc.steps - step) // match_steps(cfg), kind='ppo')
     envs = envs or ProcEnvs(pc.n_envs, replace(cfg, cheats=pc.warp_p > 0), variants, RL_SEEDS, pc.seed + step,
-                            pc.base_share, live, pc.warp_p, map_pose=not pc.no_map_pose)
-    col = Collector(envs, pc.n_envs, cfg, dev, model.memory, pc.temp)
+                            pc.base_share, live, pc.warp_p, map_pose=not pc.no_map_pose,
+                            region_once=pc.region_once, medkit_search_w=pc.medkit_search_w)
+    col = Collector(envs, pc.n_envs, cfg, dev, model.memory, pc.temp,
+                    min_switch_p=0.20 if pc.weapon_switch_w > 0.0 else 0.0)
     demo = demo_batches(list(pc.demo_dirs), cfg, pc.demo_windows, dev) if pc.demo_dirs else None
     t_start, s_start = time.time(), step
     try:

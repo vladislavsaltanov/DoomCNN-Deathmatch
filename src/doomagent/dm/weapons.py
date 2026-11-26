@@ -26,10 +26,13 @@ WEAPONS = {w.slot: w for w in (
 )}
 
 
+STRONGEST_ORDER = (7, 6, 5, 3, 4, 2, 1)
+
+
 def usable(owned, slot_ammo):
     # slots in hand's reach: owned with ammo for one shot; the fist always
     return [s for s, w in WEAPONS.items()
-            if s == 1 or (s < len(owned) and owned[s] and slot_ammo[s] >= w.cost)]
+            if s == 1 or (s < len(owned) and s < len(slot_ammo) and owned[s] and slot_ammo[s] >= w.cost)]
 
 
 def best_weapon(owned, slot_ammo, dist):
@@ -41,3 +44,16 @@ def best_weapon(owned, slot_ammo, dist):
         return max(fits, key=lambda s: WEAPONS[s].rank)
     safe = [s for s in ok if dist >= WEAPONS[s].lo]
     return max(safe, key=lambda s: WEAPONS[s].rank) if safe else 1
+
+
+def strongest_weapon(owned, slot_ammo, enemy_dist=None):
+    """Query: return highest-priority usable slot (7>6>5>3>4>2>1), skipping slot 5 below 160 units."""
+    ok = set(usable(owned, slot_ammo))
+    for s in STRONGEST_ORDER:
+        if s not in ok:
+            continue
+        # Guard: avoid rocket self-damage at point-blank range when enemy distance is known.
+        if s == 5 and enemy_dist is not None and enemy_dist < WEAPONS[5].lo:
+            continue
+        return s
+    return 1

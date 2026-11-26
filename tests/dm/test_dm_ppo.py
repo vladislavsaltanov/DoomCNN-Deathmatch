@@ -313,3 +313,254 @@ def test_ppo_collect_and_update_with_rg_lru_residual_and_no_map_pose():
     out = update(model, critic, *opts, roll, pc, 0.0, frozen=False, cfg=cfg, prior=prior, prior_w=0.1)
     assert all(math.isfinite(out[k]) for k in ('pg', 'aux', 'spatial', 'kl', 'prior_kl'))
     assert not torch.equal(alpha0, model.res_alpha) and not torch.equal(lam0, model.gru.lam)
+
+
+class _RichFakeEnv(FakeMatchEnv):
+    """FakeMatchEnv extension supporting inventory, attack_ready, damage, objects, and enemy coords."""
+
+    def _priv(self):
+        from doomagent.dm.env import MapObject
+        from doomagent.env import Label
+        r = self.rows[self.t]
+        ex, ey = r.get('enemy_pos', (500.0, 0.0))
+        labels = [Label(1, 7, 'DoomPlayer', DM.width / 2 - 20.0, 40.0, 40.0, 40.0, ex, ey)] if r['bot'] else []
+        objs = [MapObject(i + 1, name, x, y, 0.0) for i, (name, x, y) in enumerate(r.get('objects', ()))]
+        return DMPrivileged(
+            labels=labels, objects=objs, px=r['px'], py=r['py'], health=r['health'], ammo=r['ammo'],
+            attack_ready=r.get('attack_ready', True), frags=r['frags'], deaths=r['deaths'],
+            damage=r.get('damage', 0.0), hits=r['hits'], items=r['items'],
+            players=len(self.player_frags), player_frags=self.player_frags, tic=4 * self.t,
+            weapon=r['weapon'], weapon_ammo=r['ammo'],
+            slot_ammo=r.get('slot_ammo', ()), owned=r.get('owned', ()),
+        )
+
+
+def _rich_row(**kw):
+    base = row()
+    base.update(kw)
+    return base
+
+
+def test_weapon_switch_weak_weapon_prior_kl_and_rollout_mixing():
+    from doomagent.dm.actions import N_LOGITS
+    from doomagent.dm.ppo import head_dists, sample_rollout_actions
+
+    owned = (0, 1, 1, 1, 0, 0, 0, 0)
+    ammo = (0, 0, 50, 10, 0, 0, 0, 0)
+    rows = [_rich_row(first=(t == 0), weapon=2 if t < 6 else 3, owned=owned, slot_ammo=ammo) for t in range(8)]
+    r = Runner(DM, [BASE], (7,), 0, env_factory=lambda c, v: _RichFakeEnv(rows), teacher=StubTeacher((0, 0, 0, 0)))
+    r.start()
+    acts = [(0, 0, 0, 1)] + [(0, 0, 0, 0)] * 5 + [(0, 0, 0, 1)]
+    parts = np.stack([r.step(a)['parts'] for a in acts])
+    assert parts[0, PARTS.index('weapon_switch')] == pytest.approx(1.0)
+    assert parts[6, PARTS.index('weapon_switch')] == pytest.approx(-0.6)
+    weak = parts[:, PARTS.index('weak_weapon')]
+    assert not weak[:4].any() and weak[4] == 1.0 and weak[5] == 1.0 and weak[6] == 0.0
+
+    lg = torch.zeros(2, N_LOGITS)
+    lg_w = lg.clone()
+    lg_w[:, -2:] = torch.tensor([[5.0, -5.0], [5.0, -5.0]])
+    assert (prior_kl(lg_w, lg, skip_weapon=False) > 0).all()
+    assert torch.allclose(prior_kl(lg_w, lg, skip_weapon=True), torch.zeros(2))
+
+    torch.manual_seed(0)
+    logits = torch.zeros(2, N_LOGITS)
+    logits[:, -2:] = torch.tensor([[10.0, -10.0], [10.0, -10.0]])
+    n_sw = 0
+    for _ in range(400):
+        act, lp = sample_rollout_actions(logits, temp=1.0, need_switch=[True, False], min_switch_p=0.20)
+        n_sw += int(act[0, 3])
+        assert int(act[1, 3]) == 0
+        ds = head_dists(logits, 1.0)
+        want_w_lp = math.log(0.20 if int(act[0, 3]) == 1 else 0.80)
+        ref0 = sum(float(ds[k].log_prob(act[:, k])[0]) for k in range(3)) + want_w_lp
+        assert float(lp[0]) == pytest.approx(ref0, abs=1e-5)
+    assert 45 <= n_sw <= 120
+
+    # Cooldown (4 steps) and cap (<= 2 paid presses per switch sequence), plus no mixing during cooldown.
+    cd_rows = [_rich_row(first=(t == 0), weapon=2 if t < 13 else 3, owned=owned, slot_ammo=ammo) for t in range(16)]
+    r_cd = Runner(DM, [BASE], (7,), 0, env_factory=lambda c, v: _RichFakeEnv(cd_rows), teacher=StubTeacher((0, 0, 0, 0)))
+    rec0 = r_cd.start()
+    assert rec0['need_weapon_switch'] is True
+    rec1 = r_cd.step((0, 0, 0, 1))  # 1st paid (+1.0), cd -> 4
+    assert rec1['parts'][PARTS.index('weapon_switch')] == pytest.approx(1.0)
+    assert rec1['need_weapon_switch'] is False
+    rec2 = r_cd.step((0, 0, 0, 1))  # spam during cd -> -0.6, cd resets -> 4
+    assert rec2['parts'][PARTS.index('weapon_switch')] == pytest.approx(-0.6)
+    assert rec2['need_weapon_switch'] is False
+    for _ in range(3):
+        rec_wait = r_cd.step((0, 0, 0, 0))
+        assert rec_wait['need_weapon_switch'] is False
+    rec_ready = r_cd.step((0, 0, 0, 0))  # 4th wait step -> cd reaches 0
+    assert rec_ready['need_weapon_switch'] is True
+    rec_paid2 = r_cd.step((0, 0, 0, 1))  # 2nd paid (+1.0), cd -> 4
+    assert rec_paid2['parts'][PARTS.index('weapon_switch')] == pytest.approx(1.0)
+    for _ in range(4):
+        r_cd.step((0, 0, 0, 0))
+    rec_paid3 = r_cd.step((0, 0, 0, 1))  # 3rd press before reaching want -> 0.0 (capped at 2)
+    assert rec_paid3['parts'][PARTS.index('weapon_switch')] == pytest.approx(0.0)
+
+    # Rollout mixing with min_switch_p=0.20 must not mix during cooldown and must not trigger false KL early_stop.
+    torch.manual_seed(0)
+    cfg = replace(DM, seg_len=8)
+    mix_rows = [_rich_row(first=(t == 0), weapon=2, owned=owned, slot_ammo=ammo) for t in range(30)]
+    envs = local_envs(2, cfg, [BASE], (7,), env_factory=lambda c, v: _RichFakeEnv(mix_rows),
+                      teacher_factory=lambda: StubTeacher((0, 0, 0, 0)))
+    m = DMNet(cfg, memory=True, aux=True, spatial=True)
+    with torch.no_grad():
+        m.head.bias[-2:] = torch.tensor([15.0, -15.0])  # P(weapon=1) ~ 0 unless mixed
+    critic = Critic(m.head.in_features)
+    pc = replace(PPOCfg(), horizon=16, mb_windows=2, epochs=2, lr=1e-5, weapon_switch_w=0.03)
+    roll = Collector(envs, 2, cfg, 'cpu', True, min_switch_p=0.20).collect(m, critic, pc.horizon, REWARD)
+    sw_act = roll['action'][..., 3]
+    assert sw_act.sum() > 0
+    for e in range(2):
+        idxs = np.flatnonzero(sw_act[e])
+        assert all(b - a >= 5 for a, b in zip(idxs, idxs[1:]))  # 4-step cooldown blocks consecutive presses
+    opts = torch.optim.Adam(m.parameters(), 1e-5), torch.optim.Adam(critic.parameters(), 1e-4)
+    out = update(m, critic, *opts, roll, pc, 0.0, frozen=False, cfg=cfg)
+    assert out['early_stop'] is False and out['kl'] < pc.target_kl
+
+
+def test_strong_hit_and_strong_kill_rewards():
+    owned_ssg = (0, 1, 1, 1, 0, 0, 0, 0)
+    ammo_ssg = (0, 0, 50, 10, 0, 0, 0, 0)
+    owned_pistol = (0, 1, 1, 0, 0, 0, 0, 0)
+    ammo_pistol = (0, 0, 50, 0, 0, 0, 0, 0)
+    rows = [
+        _rich_row(first=True, weapon=3, owned=owned_ssg, slot_ammo=ammo_ssg, damage=0.0, frags=0.0),
+        _rich_row(weapon=3, owned=owned_ssg, slot_ammo=ammo_ssg, damage=40.0, frags=0.0),   # strong hit
+        _rich_row(weapon=3, owned=owned_ssg, slot_ammo=ammo_ssg, damage=40.0, frags=0.0),   # wall shot (dmg=0)
+        _rich_row(weapon=3, owned=owned_ssg, slot_ammo=ammo_ssg, damage=120.0, frags=1.0),  # strong hit + kill
+        _rich_row(weapon=2, owned=owned_pistol, slot_ammo=ammo_pistol, damage=120.0, frags=1.0),
+        _rich_row(weapon=2, owned=owned_pistol, slot_ammo=ammo_pistol, damage=135.0, frags=2.0),  # pistol hit+kill -> 0
+        _rich_row(weapon=1, owned=(0, 1, 0, 0, 0, 0, 0, 0), slot_ammo=(0,) * 8, damage=135.0, frags=2.0),
+        _rich_row(weapon=1, owned=(0, 1, 0, 0, 0, 0, 0, 0), slot_ammo=(0,) * 8, damage=150.0, frags=3.0),  # fist -> 0
+    ]
+    r = Runner(DM, [BASE], (7,), 0, env_factory=lambda c, v: _RichFakeEnv(rows), teacher=StubTeacher((0, 0, 0, 0)))
+    r.start()
+    parts = np.stack([r.step((0, 0, 1, 0))['parts'] for _ in range(len(rows) - 1)])
+    sh, sk = parts[:, PARTS.index('strong_hit')], parts[:, PARTS.index('strong_kill')]
+    assert sh.tolist() == [1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+    assert sk.tolist() == [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+
+
+def test_medkit_rewards_and_anti_exploit_guards():
+    objs = (('Medikit', 300.0, 0.0),)
+    rows = [
+        _rich_row(first=True, health=40.0, px=0.0, objects=objs),
+        _rich_row(health=40.0, px=50.0, objects=objs),
+        _rich_row(health=40.0, px=20.0, objects=objs),
+        _rich_row(health=40.0, px=40.0, objects=objs),
+        _rich_row(health=40.0, px=80.0, objects=objs),
+        _rich_row(health=40.0, px=295.0, objects=objs),
+        _rich_row(health=65.0, px=300.0, objects=()),
+        _rich_row(health=85.0, px=300.0, objects=()),
+        _rich_row(health=90.0, px=300.0, objects=()),
+        _rich_row(health=100.0, px=300.0, objects=()),
+        _rich_row(health=190.0, px=300.0, objects=()),
+    ]
+    r = Runner(DM, [BASE], (7,), 0, env_factory=lambda c, v: _RichFakeEnv(rows),
+               teacher=StubTeacher((0, 0, 0, 0)), medkit_search_w=0.0005)
+    r.start()
+    parts = np.stack([r.step((0, 0, 0, 0))['parts'] for _ in range(len(rows) - 1)])
+    ms = parts[:, PARTS.index('medkit_search')]
+    assert ms[0] == pytest.approx(50.0)
+    assert ms[1] == 0.0 and ms[2] == 0.0  # step back then forward cannot re-farm
+    assert ms[3] == pytest.approx(30.0)
+    assert ms.sum() * 0.0005 <= 0.15 + 1e-8  # capped at +0.15
+    assert parts[5, PARTS.index('medkit_low')] == 1.0
+    assert parts[6, PARTS.index('medkit_mid')] == 1.0
+    assert parts[8, PARTS.index('medkit_high')] == 1.0
+    assert parts[9, PARTS.index('medkit_high')] == 0.0  # Soulsphere >100 HP not penalized
+
+    med = (('Medikit', 100.0, 0.0),)
+    arows = [
+        _rich_row(first=True, health=90.0, px=0.0, bot=False, objects=med),
+        _rich_row(health=90.0, px=20.0, bot=False, objects=med),
+        _rich_row(health=90.0, px=40.0, bot=False, objects=med),
+        _rich_row(health=90.0, px=60.0, bot=True, objects=med),
+    ]
+    r2 = Runner(DM, [BASE], (7,), 0, env_factory=lambda c, v: _RichFakeEnv(arows), teacher=StubTeacher((0, 0, 0, 0)))
+    r2.start()
+    aparts = np.stack([r2.step((0, 0, 0, 0))['parts'] for _ in range(len(arows) - 1)])
+    assert aparts[1, PARTS.index('medkit_approach')] == 1.0
+    assert aparts[2, PARTS.index('medkit_approach')] == 0.0  # never penalize in combat
+
+
+def test_chase_find_kill_and_flicker_cooldown_guards():
+    rows = (
+        [_rich_row(first=True, bot=True, px=0.0, enemy_pos=(500.0, 0.0))]
+        + [_rich_row(bot=False, px=120.0) for _ in range(4)]  # 4 steps (< 6): flicker
+        + [_rich_row(bot=True, px=120.0, enemy_pos=(500.0, 0.0))]  # t=5: flicker ends
+        + [_rich_row(bot=False, px=120.0 + 20.0 * k) for k in range(1, 7)]  # t=6..11: 6 steps, moved 120 >= 96
+        + [_rich_row(bot=True, px=240.0, enemy_pos=(500.0, 0.0))]  # t=12: chase_find triggers
+        + [_rich_row(bot=True, px=240.0, frags=1.0)]  # t=13: chase_kill triggers
+        + [_rich_row(bot=False, px=260.0 + 20.0 * k, frags=1.0) for k in range(1, 8)]  # t=14..20: inside cooldown
+        + [_rich_row(bot=True, px=400.0, frags=1.0)]  # t=21: blocked by 40-step cooldown
+    )
+    r = Runner(DM, [BASE], (7,), 0, env_factory=lambda c, v: _RichFakeEnv(rows), teacher=StubTeacher((0, 0, 0, 0)))
+    r.start()
+    parts = np.stack([r.step((0, 0, 0, 0))['parts'] for _ in range(len(rows) - 1)])
+    cf, ck = parts[:, PARTS.index('chase_find')], parts[:, PARTS.index('chase_kill')]
+    assert cf[4] == 0.0  # < 6 steps flicker blocked
+    assert cf[11] == 1.0 and cf.sum() == 1.0  # triggers once, cooldown blocks t=21
+    assert ck[12] == 1.0 and ck.sum() == 1.0
+
+
+def test_rapid_hit_kill_and_hesitate_ssg_reload():
+    rows = [
+        _rich_row(first=True, bot=True, attack_ready=True, ammo=10.0, damage=0.0),
+        _rich_row(bot=True, attack_ready=False, ammo=8.0, damage=50.0),   # step 0: rapid shot hit -> streak 1
+        _rich_row(bot=True, attack_ready=False, ammo=8.0, damage=50.0),   # reload 1
+        _rich_row(bot=True, attack_ready=False, ammo=8.0, damage=50.0),   # reload 2
+        _rich_row(bot=True, attack_ready=True, ammo=8.0, damage=50.0),    # ready again
+        _rich_row(bot=True, attack_ready=True, ammo=6.0, damage=120.0, frags=1.0),  # rapid shot kill -> streak 2
+        _rich_row(bot=True, attack_ready=True, ammo=6.0, damage=120.0, frags=1.0),
+        _rich_row(bot=True, attack_ready=True, ammo=6.0, damage=120.0, frags=1.0),
+        _rich_row(bot=True, attack_ready=True, ammo=6.0, damage=120.0, frags=1.0),
+        _rich_row(bot=True, attack_ready=True, ammo=6.0, damage=120.0, frags=1.0),  # step 8: 4th idle_ready -> hesitate
+        _rich_row(bot=True, attack_ready=True, ammo=4.0, damage=160.0, frags=1.0),  # step 9: shot after idle=4 -> no rapid
+    ]
+    actions = [
+        (0, 0, 1, 0),  # step 0: fire
+        (0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0),  # steps 1..3: reload/wait
+        (0, 0, 1, 0),  # step 4: rapid fire
+        (0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0), (0, 0, 0, 0),  # steps 5..8: hesitate
+        (0, 0, 1, 0),  # step 9: delayed shot
+    ]
+    r = Runner(DM, [BASE], (7,), 0, env_factory=lambda c, v: _RichFakeEnv(rows), teacher=StubTeacher((0, 0, 0, 0)))
+    r.start()
+    parts = np.stack([r.step(a)['parts'] for a in actions])
+    assert parts[0, PARTS.index('rapid_hit')] == 1.0
+    assert not parts[1:4, PARTS.index('hesitate')].any()  # reload not penalized
+    assert parts[4, PARTS.index('rapid_hit')] == 2.0 and parts[4, PARTS.index('rapid_kill')] == 2.0
+    assert parts[8, PARTS.index('hesitate')] == 1.0
+    assert parts[9, PARTS.index('rapid_hit')] == 0.0
+
+
+def test_osc_turn_smooth_dmg_taken_and_region_once():
+    from doomagent.dm.actions import turn_index
+
+    xs = [0.0, 20.0, 40.0, 64.0, 80.0, 100.0, 120.0, 80.0, 20.0, 20.0]
+    rows = [_rich_row(first=(t == 0), px=x, bot=(t == 9), health=100.0 if t != 4 else 75.0) for t, x in enumerate(xs)]
+    r = Runner(DM, [BASE], (7,), 0, env_factory=lambda c, v: _RichFakeEnv(rows), teacher=StubTeacher((0, 0, 0, 0)))
+    r.start()
+    turns = [turn_index(20.0), turn_index(-20.0)] + [0] * (len(xs) - 3)
+    parts = np.stack([r.step((0, tn, 0, 0))['parts'] for tn in turns])
+    assert parts[1, PARTS.index('turn_smooth')] > 1.0
+    assert parts[3, PARTS.index('dmg_taken')] == pytest.approx(25.0)
+    assert parts[7, PARTS.index('osc')] == 1.0  # returned to cell 0 after span > 96 and lag >= 6
+    assert parts[8, PARTS.index('osc')] == 0.0 and parts[8, PARTS.index('turn_smooth')] == 0.0  # 0 in combat
+
+    g = Regions(once=True)
+    g.step(10, 10, True)
+    for _ in range(99):
+        g.step(20, 20, False)
+    assert g.step(REGION_SIZE + 10, 10, False)[0] == 1.0
+    g.step(10, 10, False)
+    g.t += REVISIT_STEPS + 1
+    assert g.step(REGION_SIZE + 10, 10, False)[0] == 0.0  # once=True never pays twice in same match
+    g.reset()
+    g.step(10, 10, True)
+    assert g.step(REGION_SIZE + 10, 10, False)[0] == 1.0

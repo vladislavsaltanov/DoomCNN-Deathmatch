@@ -18,6 +18,7 @@ if __name__ == '__main__':
                     help='weight of a reward part (dm.rlenv.PARTS: frag, death, damage, ..., region, region_stay)')
     ap.add_argument('--no-eval', action='store_true', help='no val matches (smoke runs)')
     ap.add_argument('--no-map-pose', action='store_true', help='drop absolute map02 pos/heading aux losses and zero critic x,y')
+    ap.add_argument('--region-once', action='store_true', help='pay rare-region exploration bonus at most once per match')
     ap.add_argument('--seg-len', type=int, help='override M1 training window length (burn-in = seg_len // 4)')
     ap.add_argument('--maps', nargs='+', help='train/val map mix (e.g. map02 map03 map04; map05 forbidden)')
     ap.add_argument('--pwad', help='extra WAD file for non-map02 maps in --maps')
@@ -27,7 +28,10 @@ if __name__ == '__main__':
     num = dict(steps=int, n_envs=int, horizon=int, warmup=int, lr=float, critic_lr=float, ks=float, ks_end=float,
                ks_steps=int, prior=float, prior_end=float, temp=float, warp_p=float, demo_end=float, ent=float,
                clip=float, epochs=int, mb_windows=int, eval_every=int, ckpt_every=int, eval_workers=int, base_share=float,
-               gamma=float, seed=int)
+               gamma=float, seed=int, weapon_switch_w=float, weak_weapon_w=float, medkit_low_w=float,
+               medkit_search_w=float, medkit_high_pen=float, chase_find_w=float, chase_kill_w=float,
+               rapid_hit_w=float, hesitate_w=float, dmg_taken_w=float, osc_w=float, turn_smooth_w=float,
+               strong_hit_w=float, strong_kill_w=float)
     for k, t in num.items():
         ap.add_argument('--' + k.replace('_', '-'), type=t)
     a = ap.parse_args()
@@ -37,15 +41,22 @@ if __name__ == '__main__':
 
     from doomagent.dm.config import DM, VAL_SEEDS
     from doomagent.dm.ppo import PPOCfg, map_variants, run
+    from doomagent.dm.rlenv import PARTS
     cfg = replace(DM, seg_len=a.seg_len, burn_in=a.seg_len // 4) if a.seg_len else DM
     pc = PPOCfg()
     if a.scratch:
         pc = replace(pc, ks=0.0, ks_end=0.0, prior=0.0, prior_end=0.0, warmup=0, lr=2.5e-4, lr_end=0.1)
     pc = replace(pc, **{k: getattr(a, k) for k in num if getattr(a, k) is not None},
-                 demo_dirs=tuple(a.demo), no_map_pose=a.no_map_pose)
+                 demo_dirs=tuple(a.demo), no_map_pose=a.no_map_pose, region_once=a.region_once)
     variants = map_variants(a.maps, a.pwad) if a.maps else None
     plan = [] if a.no_eval else ([(v, VAL_SEEDS[:a.val_matches]) for v in variants] if variants else None)
     if plan is not None:
         assert all(v.name != 'newmap_map05' for v, _ in plan), 'map05 is OOD and forbidden in E4 val_plan'
-    reward = {k: float(w) for k, w in (x.split('=') for x in a.reward)}
+    aliases = {'weapon_pickup': 'weapon'}
+    reward = {}
+    for x in a.reward:
+        k, w = x.split('=')
+        k = aliases.get(k, k)
+        assert k in PARTS, f'unknown reward part {k!r}'
+        reward[k] = float(w)
     print(run(a.out, None if a.scratch else a.init, pc, reward, cfg=cfg, plan=plan, variants=variants))
