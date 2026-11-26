@@ -1,0 +1,49 @@
+﻿2026-11-25T18:06:45 e4b_polish chain start (free 21.7 GB)
+2026-11-25T18:06:45 ppo e4b_polish 1M start
+2026-11-25T21:19:38 ok ppo e4b_polish 1M (free 20.5 GB)
+2026-11-25T21:19:38 copied best.pt and step_01001k.pt -> runs/dm/e9/ppo_e4_rglru_2m_polish_best.pt, runs/dm/e9/ppo_e4_rglru_2m_polish_final.pt
+2026-11-25T21:19:43 best == final weights: 1
+2026-11-25T21:19:43 eval map02 start
+ppo_e4_rglru_2m_polish_best frags 8.47
+ppo_e4_rglru_2m_polish_best_nomem frags 2.0
+ppo_e4_rglru_2m_polish_best frags 8.47 [7.60, 9.32] 
+ppo_e4_rglru_2m_polish_best_nomem frags 2.00 [1.45, 2.62] 
+2026-11-25T21:26:48 ok eval map02 (free 20.3 GB)
+2026-11-25T21:26:48 eval map03 start
+ppo_e4_rglru_2m_polish_best frags 11.03
+ppo_e4_rglru_2m_polish_best_nomem frags 2.67
+ppo_e4_rglru_2m_polish_best frags 11.03 [10.15, 11.88] 
+ppo_e4_rglru_2m_polish_best_nomem frags 2.67 [2.12, 3.27] 
+2026-11-25T21:34:11 ok eval map03 (free 20.1 GB)
+2026-11-25T21:34:11 eval map04 start
+ppo_e4_rglru_2m_polish_best frags 7.92
+ppo_e4_rglru_2m_polish_best_nomem frags 1.35
+ppo_e4_rglru_2m_polish_best frags 7.92 [6.95, 8.88] 
+ppo_e4_rglru_2m_polish_best_nomem frags 1.35 [0.93, 1.82] 
+2026-11-25T21:41:58 ok eval map04 (free 19.9 GB)
+2026-11-25T21:41:58 eval map05 start
+ppo_e4_rglru_2m_polish_best frags 4.12
+ppo_e4_rglru_2m_polish_best_nomem frags 1.12
+ppo_e4_rglru_2m_polish_best frags 4.12 [3.35, 4.93] 
+ppo_e4_rglru_2m_polish_best_nomem frags 1.12 [0.80, 1.48] 
+2026-11-25T21:49:01 ok eval map05 (free 19.9 GB)
+2026-11-25T21:49:01 eval reset map05 start
+ppo_e4_rglru_2m_polish_best frags 4.12
+ppo_e4_rglru_2m_polish_best_reset16 frags 3.8
+ppo_e4_rglru_2m_polish_best_reset32 frags 4.12
+ppo_e4_rglru_2m_polish_best frags 4.12 [3.35, 4.93] 
+ppo_e4_rglru_2m_polish_best_reset16 frags 3.80 [3.10, 4.50] 
+ppo_e4_rglru_2m_polish_best_reset32 frags 4.12 [3.50, 4.75] 
+2026-11-25T21:58:22 ok eval reset map05 (free 19.9 GB)
+2026-11-25T21:58:22 holdout start
+map02 40 matches
+map03 20 matches
+map04 20 matches
+map05 40 matches
+ppo_e4_rglru_2m_polish_best.pt map02 ce 3.074 acc 0.237
+ppo_e4_rglru_2m_polish_best.pt map03 ce 3.045 acc 0.251
+ppo_e4_rglru_2m_polish_best.pt map04 ce 3.401 acc 0.199
+ppo_e4_rglru_2m_polish_best.pt map05 ce 3.490 acc 0.179
+2026-11-25T21:59:10 ok holdout (free 19.9 GB)
+2026-11-25T21:59:10 deleted scheduled task DoomCNN_E4B_POLISH
+2026-11-25T21:59:10 e4b_polish chain finished OK
