@@ -11,8 +11,13 @@ def pick_device():
 
 class DMAgent:
     # what an agent sees: the frame stack, [health, rockets] and whether a life just started
-    def __init__(self, model, reset_every_step=False):
+    def __init__(self, model, reset_every_step=False, num_loops=None, zero_plan=False):
         self.model, self.reset_every_step = model.eval(), reset_every_step
+        self.num_loops, self.zero_plan = num_loops, zero_plan
+        if hasattr(model, 'num_loops_eval'):
+            model.num_loops_eval = num_loops
+        if hasattr(model, 'zero_plan'):
+            model.zero_plan = zero_plan
         self.dev = next(model.parameters()).device
         self.reset()
 
@@ -23,16 +28,30 @@ class DMAgent:
 
     def reset(self):
         self.h, self.since_reset = None, 0
+        self._match_start = True
+        self._prev_action = None
 
     @torch.no_grad()
     def _step(self, frames, vec, first):
         n = int(self.reset_every_step)  # True: every step; N: the memory is emptied after every N steps
-        if first or (n and self.since_reset >= n):
+        is_fastloop = getattr(self.model, 'arch', 'dmnet') == 'fastloop'
+        if (not is_fastloop and first) or (n and self.since_reset >= n):
             self.h, self.since_reset = None, 0  # a new life starts with an empty memory
+            self._match_start = True
+            self._prev_action = None
         self.since_reset += 1
         f = torch.from_numpy(np.ascontiguousarray(frames))[None, None].to(self.dev)
         v = torch.as_tensor(np.asarray(vec, np.float32))[None, None].to(self.dev)
         m = self.model
+        if is_fastloop:
+            first_t = torch.tensor([[bool(first)]], device=self.dev)
+            mfirst_t = torch.tensor([[bool(self._match_start or self.h is None)]], device=self.dev)
+            with torch.amp.autocast(device_type=self.dev.type, dtype=torch.bfloat16, enabled=self.dev.type == 'cuda'):
+                z_out, h_out = m.trunk(f, v, self.h, first=first_t, match_first=mfirst_t, prev_actions=self._prev_action)
+                logits = m.head(z_out)[0, 0].float()
+            self._match_start = False
+            self.h = h_out
+            return logits, z_out[0, 0, :m.hidden], z_out, None, None
         feat, hid, h_out = m.features(f, v, self.h)
         z = None
         if m.memory:
@@ -48,22 +67,30 @@ class DMAgent:
 
     def act(self, frames, vec, first):
         # (move, turn, fire, weapon): the most likely value of each head
-        return tuple(int(lg.argmax()) for lg in split_logits(self._step(frames, vec, first)[0]))
+        act = tuple(int(lg.argmax()) for lg in split_logits(self._step(frames, vec, first)[0]))
+        if getattr(self.model, 'arch', 'dmnet') == 'fastloop':
+            self._prev_action = torch.tensor([[act]], device=self.dev, dtype=torch.long)
+        return act
 
     def explain(self, frames, vec, first):
         logits, feat, hid, z, prev = self._step(frames, vec, first)
         probs = [torch.softmax(lg, 0).cpu().numpy() for lg in split_logits(logits)]
+        act = tuple(int(p.argmax()) for p in probs)
+        if getattr(self.model, 'arch', 'dmnet') == 'fastloop':
+            self._prev_action = torch.tensor([[act]], device=self.dev, dtype=torch.long)
         cpu = lambda t: None if t is None else t.reshape(-1).cpu().numpy()  # noqa: E731
-        return dict(action=tuple(int(p.argmax()) for p in probs), probs=probs, feat=cpu(feat), h=cpu(hid),
+        return dict(action=act, probs=probs, feat=cpu(feat), h=cpu(hid),
                     h_prev=cpu(prev), z=cpu(z))
 
 
 class DMChooser:
     # a picklable chooser(obs, priv) for worker processes: the weights travel, the model is built in
     # the worker on first use; reads obs.frames, obs.vec and obs.first only
-    def __init__(self, state, memory, cfg=DM, reset_every_step=False, keep_trace=False):
+    def __init__(self, state, memory, cfg=DM, reset_every_step=False, keep_trace=False,
+                 num_loops=None, zero_plan=False):
         self.state = {k: v.detach().cpu() for k, v in state.items()}
         self.memory, self.cfg, self.reset_every_step, self.keep_trace = memory, cfg, reset_every_step, keep_trace
+        self.num_loops, self.zero_plan = num_loops, zero_plan
         self.agent, self.steps, self._feat, self._h = None, 0, [], []
 
     def __getstate__(self):
@@ -79,7 +106,7 @@ class DMChooser:
             dev = pick_device()
             m = net_from_state(self.state, self.cfg, self.memory)
             m.load_state_dict(self.state)
-            self.agent = DMAgent(m.to(dev), self.reset_every_step)
+            self.agent = DMAgent(m.to(dev), self.reset_every_step, num_loops=self.num_loops, zero_plan=self.zero_plan)
         self.steps += 1
         if not self.keep_trace:
             return self.agent.act(obs.frames, obs.vec, obs.first)

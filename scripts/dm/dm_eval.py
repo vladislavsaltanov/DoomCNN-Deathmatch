@@ -53,6 +53,8 @@ if __name__ == '__main__':  # worker processes re-import this file
                     help='extra WAD file (repeatable); enables the newmap plan, --plan is ignored')
     ap.add_argument('--doom-map', default=None, help='MAP name, e.g. map03 (requires --pwad)')
     ap.add_argument('--seeds', default='50000:50040', help='lo:hi seed range for the newmap plan')
+    ap.add_argument('--num-loops', type=int, default=None, help='override LoopedFastWeightPlanner K on eval')
+    ap.add_argument('--zero-plan', action='store_true', help='zero plan_vec on eval (causal ablation)')
     a = ap.parse_args()
     from doomagent.dm.agent import DMChooser
     from doomagent.dm.config import test_plans
@@ -74,7 +76,9 @@ if __name__ == '__main__':  # worker processes re-import this file
         m = load_model(path, cfg)
         name = os.path.splitext(os.path.basename(path))[0]
         kinds[name] = 'm1' if m.memory else 'm0'
-        results[name] = evaluate_plan(plan, DMChooser(m.state_dict(), m.memory, cfg), cfg, workers=a.workers)
+        results[name] = evaluate_plan(plan, DMChooser(m.state_dict(), m.memory, cfg,
+                                                      num_loops=a.num_loops, zero_plan=a.zero_plan),
+                                      cfg, workers=a.workers)
         print(name, 'frags', round(summarize(results[name])['frags']['mean'], 2), flush=True)
     for path in a.no_memory:  # the memory question: the same network with its GRU state zeroed before every step
         m = load_model(path, cfg)

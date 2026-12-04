@@ -152,10 +152,18 @@ def _to_model(batch, memory, dev):
 @torch.no_grad()
 def holdout_metrics(model, ds, memory, dev, batch_size):
     model.eval()
+    is_fl = getattr(model, 'arch', 'dmnet') == 'fastloop'
     conf, ce_sum, n, all_ok, aux_sum = _confusions(), 0.0, 0, 0, {}
     for batch in DataLoader(ds, batch_size=batch_size, num_workers=0):
         f, v, a, m = _to_model(_device(batch, dev), memory, dev)
-        logits, _, aux = model.forward_aux(f, v, fut=_fut(model, batch, memory, dev))
+        pa = None
+        if is_fl:
+            pa = torch.zeros_like(a)
+            pa[:, 1:] = a[:, :-1]
+        with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev == 'cuda'):
+            logits, _, aux = (model.forward_aux(f, v, fut=_fut(model, batch, memory, dev), prev_actions=pa)
+                              if is_fl else model.forward_aux(f, v, fut=_fut(model, batch, memory, dev)))
+            logits = logits.float()
         _, ap = _extra_losses(model, aux, batch, m, dev, 1.0, 1.0, ego_w=1.0)
         for k, x in ap.items():
             aux_sum.setdefault(k, []).append(x)
@@ -179,24 +187,13 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
           val=None, init=None, conv_init=None, seed=0, workers=2, eval_workers=4, max_minutes=None,
           holdout=0.05, clip=1.0, cfg=DM, live_dir=None, aux_w=0.0, spatial_w=0.0, dir_weights=None,
           rnn='gru', hidden=512, rnn_residual=False, memory_dropout=0.0, no_map_pose=False, pool='flatten',
-          aug_shift=0, aug_jitter=0.0, ego_w=0.0):
-    # behavior cloning of the teacher's labels: M0 on single steps, M1 on windows inside lives;
-    # the checkpoint is chosen by frags on the val matches (val=[]: no games, the last one is kept);
-    # live_dir: a folder (dm.livetap.LIVE_DIR) where the val matches are shown on the dashboard;
-    # aux_w > 0: auxiliary heads (dm.auxtargets) with this weight on their loss; spatial_w > 0: the spatial
-    # heads and the forward model (dm.spatial) with this weight; dir_weights {folder: w}: windows of the matches in
-    # that folder are drawn w times as often (an epoch keeps its length); rnn_residual: the heads read LN(features) +
-    # alpha * LN(core output) (dm.model.DMNet), memory_dropout: the core branch is dropped for a window with this
-    # probability (needs rnn_residual); no_map_pose: no auxiliary loss on the absolute map cell and heading;
-    # pool: how the conv map becomes a vector (dm.model.POOLS); aug_shift: every window (or stack) is shifted by one
-    # random (dx, dy) up to this many pixels, aug_jitter: its brightness and contrast scaled by up to this share
-    # (dm.augment.window_shift, window_jitter); ego_w > 0: the egocentric memory heads (dm.spatial.ego_targets,
-    # M1 only) with this weight
+          aug_shift=0, aug_jitter=0.0, ego_w=0.0, arch='dmnet', fastloop_loops=4):
     assert kind in ('m0', 'm1')
     torch.manual_seed(seed)
     dev, memory = pick_device(), kind == 'm1'
     if init and memory:  # a start model brings its own recurrent core (kind, units): it wins over rnn/hidden
         ref = load_model(init, cfg)
+        arch = getattr(ref, 'arch', arch)
         if ref.memory:
             rnn, hidden, rnn_residual, pool = ref.rnn_kind, ref.hidden, ref.residual, ref.pool_kind
     torch.backends.cudnn.benchmark = True  # the frame shapes are fixed
@@ -215,9 +212,17 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
         raise ValueError('the egocentric targets are for M1 (windows)')
     if memory_dropout and not (rnn_residual and 0 < memory_dropout < 1):
         raise ValueError('memory_dropout is in (0, 1) and needs rnn_residual')
-    model = DMNet(cfg, memory, aux=aux_w > 0, spatial=spatial_w > 0, rnn=rnn, hidden=hidden,
-                  residual=rnn_residual, pool=pool, ego=ego_w > 0).to(dev)
-    model.memory_dropout = memory_dropout
+    if arch == 'fastloop':
+        from doomagent.dm.fastloop import FastLoopNet
+        if not memory:
+            raise ValueError('fastloop requires m1 (sequential windows)')
+        model = FastLoopNet(cfg, aux=aux_w > 0, spatial=spatial_w > 0, hidden=hidden,
+                            num_loops=fastloop_loops, pool=pool, ego=ego_w > 0).to(dev)
+    else:
+        model = DMNet(cfg, memory, aux=aux_w > 0, spatial=spatial_w > 0, rnn=rnn, hidden=hidden,
+                      residual=rnn_residual, pool=pool, ego=ego_w > 0).to(dev)
+        model.memory_dropout = memory_dropout
+    is_fl = arch == 'fastloop'
     if init:
         init_from(model, load_model(init, cfg).state_dict())  # a start without spatial heads gets fresh ones
     if conv_init:
@@ -225,16 +230,17 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, epochs * len(dl)))
     val = val_plan() if val is None else val
-    config = dict(kind=kind, dirs=list(dirs), epochs=epochs, lr=lr, batch_steps=batch_steps, hflip=hflip,
+    config = dict(kind=kind, arch=arch, dirs=list(dirs), epochs=epochs, lr=lr, batch_steps=batch_steps, hflip=hflip,
                   aug=aug, init=init, conv_init=conv_init, seed=seed, clip=clip, aux_w=aux_w, spatial_w=spatial_w,
                   dir_weights=dir_weights, rnn=rnn, hidden=hidden, seg_len=cfg.seg_len, burn_in=cfg.burn_in,
                   rnn_residual=rnn_residual, memory_dropout=memory_dropout, no_map_pose=no_map_pose, pool=pool,
-                  aug_shift=aug_shift, aug_jitter=aug_jitter, ego_w=ego_w,
+                  aug_shift=aug_shift, aug_jitter=aug_jitter, ego_w=ego_w, fastloop_loops=fastloop_loops,
                   val=[(v.name, len(s)) for v, s in val], train_files=train_files,
                   holdout_files=hold_files)
     live, log, best, t0, stop = Live(out, len(dl), epochs), [], -float('inf'), time.time(), False
     for epoch in range(1, epochs + 1):
         sums, n = dict(ce=0.0, acc=0.0, aux=0.0, spatial=0.0, ego=0.0), 0
+        fl_sums = dict(ttt_loss=0.0, w_norm=0.0, plan_std=0.0, grad_W0=0.0, grad_proj_k=0.0, grad_planner=0.0)
         for i, batch in enumerate(dl, 1):
             batch = _device(batch, dev)
             if hflip and torch.rand(()) < 0.5:
@@ -244,13 +250,31 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
             if aug:
                 batch = _augment(batch)
             f, v, a, m = _to_model(batch, memory, dev)
-            logits, _, aux = model.forward_aux(f, v, fut=_fut(model, batch, memory, dev))
-            loss, parts = bc_loss(logits, a, m)
-            le, ep = _extra_losses(model, aux, batch, m, dev, aux_w, spatial_w, no_map_pose, ego_w)
-            loss = loss + le
+            pa = None
+            if is_fl:
+                pa = torch.zeros_like(a)
+                pa[:, 1:] = a[:, :-1]
+            with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev == 'cuda'):
+                logits, _, aux = (model.forward_aux(f, v, fut=_fut(model, batch, memory, dev), prev_actions=pa)
+                                  if is_fl else model.forward_aux(f, v, fut=_fut(model, batch, memory, dev)))
+                logits = logits.float()
+                loss, parts = bc_loss(logits, a, m)
+                le, ep = _extra_losses(model, aux, batch, m, dev, aux_w, spatial_w, no_map_pose, ego_w)
+                loss = loss + le
             parts['aux'], parts['spatial'], parts['ego'] = ep.get('aux', 0.0), ep.get('spatial', 0.0), ep.get('ego', 0.0)
             opt.zero_grad()
             loss.backward()
+            if is_fl:
+                fl_sums['ttt_loss'] += model.last_diag.get('ttt_loss', 0.0)
+                fl_sums['w_norm'] += model.last_diag.get('w_norm', 0.0)
+                fl_sums['plan_std'] += model.last_diag.get('plan_std', 0.0)
+                if model.fast_mem.W0.grad is not None:
+                    fl_sums['grad_W0'] += float(model.fast_mem.W0.grad.norm().item())
+                if model.fast_mem.proj_k.weight.grad is not None:
+                    fl_sums['grad_proj_k'] += float(model.fast_mem.proj_k.weight.grad.norm().item())
+                p_grads = [p.grad.detach().float().pow(2).sum() for p in model.planner.parameters() if p.grad is not None]
+                if p_grads:
+                    fl_sums['grad_planner'] += float(torch.sqrt(sum(p_grads)).item())
             torch.nn.utils.clip_grad_norm_(model.parameters(), clip)
             opt.step()
             sched.step()
@@ -268,6 +292,8 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
                    lr=opt.param_groups[0]['lr'], train_ce=sums['ce'] / max(n, 1),
                    train_acc=sums['acc'] / max(n, 1), train_aux=sums['aux'] / max(n, 1),
                    train_spatial=sums['spatial'] / max(n, 1), train_ego=sums['ego'] / max(n, 1))
+        if is_fl and n > 0:
+            row.update({k: val / n for k, val in fl_sums.items()})
         if hold is not None:
             metrics, conf = holdout_metrics(model, hold, memory, dev, bs)
             row.update(metrics)
@@ -334,14 +360,18 @@ if __name__ == '__main__':  # loader and evaluation processes re-import this fil
     ap.add_argument('--no-map-pose', action='store_true',
                     help='no auxiliary loss on the absolute map cell and heading (on every map)')
     ap.add_argument('--seg-len', type=int, default=DM.seg_len, help='M1 training window; burn-in is a quarter of it')
+    ap.add_argument('--batch-steps', type=int, default=256, help='steps per optimizer batch')
+    ap.add_argument('--arch', choices=['dmnet', 'fastloop'], default='dmnet')
+    ap.add_argument('--fastloop-loops', type=int, default=4)
     a = ap.parse_args()
     cfg = replace(DM, seg_len=a.seg_len, burn_in=a.seg_len // 4) if a.seg_len != DM.seg_len else DM
     val = {'full': None, 'base': [(BASE, VAL_SEEDS)], 'base10': [(BASE, VAL_SEEDS[:10])], 'none': []}[a.val]
-    print('best val_score:', train(a.kind, a.dirs, a.out, a.epochs, a.lr, eval_every=a.eval_every,
+    print('best val_score:', train(a.kind, a.dirs, a.out, a.epochs, a.lr, batch_steps=a.batch_steps, eval_every=a.eval_every,
                                    val=val, init=a.init, conv_init=a.conv_init, seed=a.seed, cfg=cfg,
                                    rnn=a.rnn, hidden=a.hidden, rnn_residual=a.rnn_residual,
                                    memory_dropout=a.memory_dropout, no_map_pose=a.no_map_pose, pool=a.pool,
                                    aug_shift=a.aug_shift, aug_jitter=a.aug_jitter, ego_w=a.ego,
+                                   arch=a.arch, fastloop_loops=a.fastloop_loops,
                                    workers=a.workers, eval_workers=a.eval_workers,
                                    max_minutes=a.max_minutes, live_dir=None if a.no_live else 'runs/dm/live',
                                    aux_w=a.aux, spatial_w=a.spatial,

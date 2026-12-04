@@ -13,6 +13,7 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--init', help='start model (.pt of dm.train); omit with --scratch')
     ap.add_argument('--out', required=True)
+    ap.add_argument('--arch', choices=['dmnet', 'fastloop'], default='dmnet')
     ap.add_argument('--scratch', action='store_true', help='a fresh model, no anchor, no warm-up, lr 2.5e-4')
     ap.add_argument('--reward', action='append', default=[], metavar='PART=W',
                     help='weight of a reward part (dm.rlenv.PARTS: frag, death, damage, ..., region, region_stay)')
@@ -59,4 +60,4 @@ if __name__ == '__main__':
         k = aliases.get(k, k)
         assert k in PARTS, f'unknown reward part {k!r}'
         reward[k] = float(w)
-    print(run(a.out, None if a.scratch else a.init, pc, reward, cfg=cfg, plan=plan, variants=variants))
+    print(run(a.out, None if a.scratch else a.init, pc, reward, cfg=cfg, plan=plan, variants=variants, arch=a.arch))

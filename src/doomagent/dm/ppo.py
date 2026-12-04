@@ -307,6 +307,8 @@ class Collector:
         f = self._frames(self.recs)
         self.stack = f[:, None].repeat(1, cfg.stack, 1, 1)
         self.h = None
+        self.match_first = np.ones(n, dtype=bool)
+        self.prev_action = torch.zeros(n, 4, dtype=torch.long, device=dev)
         self.matches = []
 
     def _frames(self, recs):
@@ -325,6 +327,15 @@ class Collector:
     @torch.no_grad()
     def _policy(self, model, critic, recs, h):
         vec, first, priv = self._inputs(recs)
+        is_fl = getattr(model, 'arch', 'dmnet') == 'fastloop'
+        if is_fl:
+            mf = torch.from_numpy(self.match_first).to(self.dev)
+            with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=str(self.dev).startswith('cuda')):
+                z, h_out = model.trunk(self.stack[:, None], vec[:, None], h, first[:, None],
+                                       match_first=mf[:, None], prev_actions=self.prev_action[:, None])
+                z_f = z[:, 0].float()
+                logits = model.head(z[:, 0]).float()
+            return logits, critic(z_f, vec, priv), h_out
         z, h_out = model.trunk(self.stack[:, None], vec[:, None], h, first[:, None])
         logits = model.head(z[:, 0])
         return logits, critic(z[:, 0], vec, priv), h_out
@@ -335,16 +346,24 @@ class Collector:
         model.eval()
         fbuf = torch.empty((N, S - 1 + T) + tuple(self.stack.shape[-2:]), dtype=torch.uint8, device=dev)
         fbuf[:, :S] = self.stack
-        rec = {k: [] for k in REC_KEYS + ('action', 'logp', 'policy_logp', 'value', 'reward', 'done', 'parts')}
+        rec = {k: [] for k in REC_KEYS + ('match_first', 'prev_action', 'action', 'logp', 'policy_logp', 'value', 'reward', 'done', 'parts')}
         h0 = []
         w = np.array([weights[k] for k in PARTS], np.float32)
+        state_sz = getattr(model, 'state_size', None) or (model.gru.state_size if self.memory else 0)
         for t in range(T):
             if t:
                 fbuf[:, S - 1 + t] = self.stack[:, -1]
             if self.memory and t % self.cfg.seg_len == 0:  # the state before the window, zeroed at a life start
-                h0.append(self.h[0].clone() if self.h is not None else torch.zeros(N, model.gru.state_size, device=dev))
+                if self.h is not None:
+                    h0.append(self.h[0].clone())
+                elif hasattr(model, 'init_state'):
+                    h0.append(model.init_state(N, dev)[0])
+                else:
+                    h0.append(torch.zeros(N, state_sz, device=dev))
             for k in REC_KEYS:
                 rec[k].append(np.stack([r[k] for r in self.recs]))
+            rec['match_first'].append(self.match_first.copy())
+            rec['prev_action'].append(self.prev_action.cpu().numpy())
             logits, value, self.h = self._policy(model, critic, self.recs, self.h)
             need_sw = [bool(r.get('need_weapon_switch', False)) for r in self.recs]
             action, lp = sample_rollout_actions(logits, self.temp, need_sw, self.min_switch_p)
@@ -360,6 +379,8 @@ class Collector:
             rec['reward'].append(parts @ w)
             rec['done'].append(np.array([r['done'] for r in nxt], np.float32))
             self.matches += [r['match'] for r in nxt if r['match'] is not None]
+            self.prev_action = action.detach()
+            self.match_first = np.array([r['done'] for r in nxt], dtype=bool)
             self._push(nxt)
             self.recs = nxt
         _, last_value, _ = self._policy(model, critic, self.recs, self.h)
@@ -380,9 +401,11 @@ def batch_tensors(roll, dev, L):
     tg = {k: np.stack([p[0][k] for p in per_env]) for k in per_env[0][0]}
     win = lambda x: x.reshape(N * K, L, *x.shape[2:])  # noqa: E731
     out = {k: win(torch.as_tensor(v).to(dev)) for k, v in tg.items()}
-    for k, dt in (('vec', torch.float32), ('first', torch.bool), ('critic', torch.float32), ('label', torch.long),
+    for k, dt in (('vec', torch.float32), ('first', torch.bool), ('match_first', torch.bool),
+                  ('prev_action', torch.long), ('critic', torch.float32), ('label', torch.long),
                   ('action', torch.long), ('logp', torch.float32), ('fidx', torch.long)):
-        out[k] = win(torch.as_tensor(roll[k]).to(dev, dt))
+        if k in roll:
+            out[k] = win(torch.as_tensor(roll[k]).to(dev, dt))
     if 'policy_logp' in roll:
         out['policy_logp'] = win(torch.as_tensor(roll['policy_logp']).to(dev, torch.float32))
     out['env'] = torch.arange(N, device=dev).repeat_interleave(K)
@@ -430,7 +453,14 @@ def demo_loss(model, demo, temp, dev):
     if torch.rand(()) < 0.5:
         b = mirror_batch(b)
     f, v, a, m = _to_model(b, model.memory, dev)
-    logits, _ = model(f, v)
+    if getattr(model, 'arch', 'dmnet') == 'fastloop':
+        pa = torch.zeros_like(a)
+        pa[:, 1:] = a[:, :-1]
+        with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=str(dev).startswith('cuda')):
+            logits, _ = model(f, v, prev_actions=pa)
+            logits = logits.float()
+    else:
+        logits, _ = model(f, v)
     return bc_loss(logits / temp, a, m)
 
 
@@ -442,6 +472,7 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
     extra_losses = extra_losses or _extra_losses
     dev = roll['fbuf'].device
     L = cfg.seg_len
+    is_fl = getattr(model, 'arch', 'dmnet') == 'fastloop'
     rew, val = torch.as_tensor(roll['reward'], device=dev), torch.as_tensor(roll['value'], device=dev)
     done = torch.as_tensor(roll['done'], device=dev)
     adv, ret = gae(rew, val, done, roll['last_value'], pc.gamma, pc.lam)
@@ -456,9 +487,21 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
             mb = minibatch(b, idx, roll['fbuf'])
             h0 = mb['h0'][None].contiguous() if 'h0' in mb else None
             mask = torch.ones_like(mb['first'])
+            pa = None
+            if is_fl:
+                if 'prev_action' in mb:
+                    pa = mb['prev_action']
+                else:
+                    pa = torch.zeros_like(mb['action'])
+                    pa[:, 1:] = mb['action'][:, :-1]
             with torch.set_grad_enabled(not frozen):
-                z, _ = model.trunk(mb['frames'], mb['vec'], h0, mb['first'])
-            v = critic(z, mb['vec'], mb['critic'])
+                with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev.type == 'cuda'):
+                    z, _ = (model.trunk(mb['frames'], mb['vec'], h0, mb['first'],
+                                        match_first=mb.get('match_first'), prev_actions=pa)
+                            if is_fl else model.trunk(mb['frames'], mb['vec'], h0, mb['first']))
+                if is_fl and not frozen and z.requires_grad:
+                    z.retain_grad()
+            v = critic(z.float(), mb['vec'], mb['critic'])
             v_loss = 0.5 * ((v - mb['ret']) ** 2).mean()
             opt_c.zero_grad()
             v_loss.backward()
@@ -467,7 +510,9 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
             parts = dict(v_loss=v_loss.item())
             if not frozen:
                 fut = fut_input(mb['sp_fut_move'], mb['sp_fut_turn']) if model.spatial_on else None
-                logits, out = model.outputs(z, aux=True, fut=fut)
+                with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev.type == 'cuda'):
+                    logits, out = model.outputs(z, aux=True, fut=fut)
+                    logits = logits.float()
                 lp, ent = log_prob_entropy(logits, mb['action'], pc.temp)
                 ratio = torch.exp(lp - mb['logp'])
                 a = mb['adv']
@@ -481,8 +526,11 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
                 loss = pg - pc.ent * ent.sum(-1).mean() + ks_w * ks + ex
                 if prior is not None:
                     with torch.no_grad():
-                        zp, _ = prior.trunk(mb['frames'], mb['vec'], h0, mb['first'])
-                        pl = prior.head(zp)
+                        with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev.type == 'cuda'):
+                            zp, _ = (prior.trunk(mb['frames'], mb['vec'], h0, mb['first'],
+                                                 match_first=mb.get('match_first'), prev_actions=pa)
+                                     if is_fl else prior.trunk(mb['frames'], mb['vec'], h0, mb['first']))
+                            pl = prior.head(zp).float()
                     pk = prior_kl(logits, pl, pc.temp, skip_weapon=pc.weapon_switch_w > 0.0).mean()
                     loss = loss + prior_w * pk
                     parts['prior_kl'] = pk.item()
@@ -492,6 +540,14 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
                     parts.update(demo_ce=dp['ce'], demo_acc=dp['acc'])
                 opt_a.zero_grad()
                 loss.backward()
+                if is_fl:
+                    parts['ttt_loss'] = model.last_diag.get('ttt_loss', 0.0)
+                    parts['w_norm'] = model.last_diag.get('w_norm', 0.0)
+                    parts['plan_std'] = model.last_diag.get('plan_std', 0.0)
+                    if z.grad is not None:
+                        g_h = float(z.grad[..., :model.hidden].float().norm().item())
+                        g_p = float(z.grad[..., model.hidden:model.hidden + model.d_fast].float().norm().item())
+                        parts['grad_ratio'] = g_p / max(g_h, 1e-12)
                 nn.utils.clip_grad_norm_(model.parameters(), pc.max_grad)
                 opt_a.step()
                 with torch.no_grad():
@@ -567,7 +623,7 @@ def _effective_reward(pc, reward):
     return {**REWARD, **shaping, **(reward or {})}
 
 
-def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, variants=None):
+def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, variants=None, arch='dmnet'):
     # PPO from init (a save_model .pt; None: a fresh M1 with every head, PPO from scratch) into folder out;
     # restarts from out/state.pt if it is there. plan: the evaluation plan (val_plan; [] for none)
     reward = _effective_reward(pc, reward)
@@ -576,7 +632,16 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
     dev = pick_device()
     torch.manual_seed(pc.seed)
     torch.backends.cudnn.benchmark = True
-    model = (load_model(init, cfg) if init else DMNet(cfg, memory=True, aux=True, spatial=True)).to(dev)
+    if init:
+        model = load_model(init, cfg).to(dev)
+    elif arch == 'fastloop':
+        from doomagent.dm.fastloop import FastLoopNet
+        model = FastLoopNet(cfg, aux=True, spatial=True).to(dev)
+    else:
+        model = DMNet(cfg, memory=True, aux=True, spatial=True).to(dev)
+    # Disable modality dropout during PPO so rollout collection (eval) and update (train) match.
+    if hasattr(model, 'modality_dropout'):
+        model.modality_dropout = 0.0
     critic = Critic(model.head.in_features).to(dev)
     prior = None
     if init and pc.prior > 0:

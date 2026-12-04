@@ -350,7 +350,8 @@ def gru_gates(gru, x, h):
 
 
 def save_model(model, path):
-    torch.save(dict(state=model.state_dict(), memory=model.memory, aux=model.aux_on, spatial=model.spatial_on), path)
+    torch.save(dict(state=model.state_dict(), memory=model.memory, aux=model.aux_on, spatial=model.spatial_on,
+                    arch=getattr(model, 'arch', 'dmnet')), path)
 
 
 def init_from(model, state):
@@ -363,8 +364,15 @@ def init_from(model, state):
 
 
 def net_from_state(state, cfg=DM, memory=None):
-    # a DMNet shaped like a state dict: the recurrent core (kind, hidden) is read from its weights, aux and
-    # spatial heads from their presence; memory=None: M1 iff the state has a core (an M0 or an old file: GRU 512)
+    # a DMNet or FastLoopNet shaped like a state dict
+    if 'fast_mem.W0' in state:
+        from doomagent.dm.fastloop import FastLoopNet
+        hidden = state['gru.wr.weight'].shape[0]
+        d_fast = state['fast_mem.W0'].shape[-1]
+        n_branches = state['planner.branch_emb'].shape[1]
+        return FastLoopNet(cfg, aux='aux.weight' in state, spatial='spatial.weight' in state,
+                           hidden=hidden, d_fast=d_fast, n_branches=n_branches,
+                           pool=pool_from_state(state), ego='ego.weight' in state)
     has_core = 'gru.weight_ih_l0' in state or 'gru.lam' in state
     memory = has_core if memory is None else memory
     rnn, hidden = rnn_from_state(state) if memory else ('gru', 512)
