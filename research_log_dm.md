@@ -395,3 +395,21 @@
   - **PPO v2 (`40 960` шагов поверх `fastloop_bc_v2.pt`):** `python -u scripts/dm/dm_ppo.py --init runs/dm/fastloop_bc_v2.pt --out runs/dm/fastloop_ppo_v2 --maps map02 map03 map04 --pwad .../cig_with_unknown.wad --base-share 0.333 --val-matches 3 --steps 40960 --warmup 6144 --seg-len 32 --n-envs 8 --horizon 256 --mb-windows 8 --epochs 3 --lr 2e-5 --temp 0.7 --prior 0.1 --prior-end 0.02 --ent 0.001 --no-map-pose --eval-every 40960 --ckpt-every 40960 ...` → `fps 81.6–100.3`, **`clipfrac=0.028–0.175`** (0 `early_stop: true` после 14k), `kl=0.0007–0.0159`, **`w_norm=1.93–2.68`**, **`plan_std=0.59–0.81`**, **`grad_ratio=0.55–0.59`**, `ttt_loss=0.015–0.057`; на валидации (`0 → 40 960`) `path 14 464.8 → 19 175.6`, `stuck_share 0.257 → 0.056`.
   - **Eval `runs/dm/fastloop_ppo_v2/step_00040k.pt` (12 матчей):** `MAP02 (K=4)`: `frags=-0.167, kills=0.25, suicides=0.417, deaths=2.75, shots=19.33, hits/shot=0.189, items=3.42, path=15768.0, stuck=0.113`; OOD `MAP05 (K=4)`: `frags=0.00, deaths=5.00, shots=2.25, hits/shot=0.012, items=3.00, path=17762.8, stuck=0.066`.
 - **Вывод и следующий шаг:** подтверждён рабочий test-time scaling ($K=1 \to 4 \to 6$: `stuck_share` на OOD `MAP05` падает `44.6% → 10.4% → 2.9%`) и каузальная роль `plan_vec` (`--zero-plan` обрушивает фраги `0.17 → 0.00` и выстрелы `108.5 → 46.8`), срыв масштаба и `clipfrac` полностью устранены. Перед полноценным RL нужен докрученный BC (8–12 эпох до `holdout_ce <= 2.75`, `acc_turn >= 0.43`) + DAgger и ослабление штрафа `blind_fire` в PPO.
+
+## 2026-12-05, Фаза 1: полноценный BC v3 (`fastloop_bc_v3.pt`, 8 эпох) и спарринг 1-в-1 с `DMNet (g4a)`
+- **Команда BC:** `python -u -m doomagent.dm.train m1 data/dm/r0 data/dm/r1 data/dm/newmap_map02 data/dm/newmap_map03 data/dm/newmap_map04 --arch fastloop --out runs/dm/fastloop_bc_v3.pt --epochs 8 --batch-steps 512 --eval-every 1 --val none --aux 1.0 --spatial 1.0 --no-map-pose --no-live --workers 4 --max-minutes 65.0`
+- **Динамика BC v3 (полный cosine LR → 0, 54.24 мин, 13 248 батчей):**
+  - ep 1: `holdout_ce=3.229`, `acc=0.205` (`move=0.699`, `turn=0.303`, `fire=0.892`), `w_norm=2.226`, `plan_std=0.660`, `ttt_loss=0.0350`
+  - ep 4: `holdout_ce=2.683`, `acc=0.308` (`move=0.757`, `turn=0.433`, `fire=0.908`), `w_norm=3.255`, `plan_std=1.007`, `ttt_loss=0.0571`
+  - ep 8 (финал): `train_ce=2.658`, **`holdout_ce=2.549`**, **`acc=0.335`** (`move=0.773`, `turn=0.461`, `fire=0.915`, `weapon=0.962`), `aux_x_acc=0.757`, `sp_map_acc=0.791`, `sp_mode_acc=0.906`, **`w_norm=3.470`**, **`plan_std=1.086`**, `ttt_loss=0.0608`, `grad_W0=0.298`, `grad_proj_k=2.229`, `grad_planner=2.354` (для сравнения `DMNet g4a_rg_lru_h512_w128` на ep 8: `holdout_ce=2.769`, `acc=0.300`, `move=0.719`, `turn=0.447`, `fire=0.899`).
+- **Спарринг 1-в-1 (`dm_eval.py`, 12 матчей: `MAP02` `35000:35012`, OOD `MAP05` `50000:50012`):**
+
+| Модель / Карта / Режим | `frags` | `kills` | `deaths` | `kd_total` | `shots` | `hits/shot` | `items` | `path` | `stuck_share` |
+|---|---|---|---|---|---|---|---|---|---|
+| `fastloop_bc_v3` (`MAP02`, `K=4`) | `1.750` | `1.833` | `2.667` | `0.656` | `116.3` | **`0.367`** | **`8.17`** | `16 564` | `0.154` |
+| `DMNet g4a` (`MAP02`) | **`4.250`** | `4.417` | `2.917` | `1.457` | `160.6` | `0.263` | `6.83` | `17 854` | `0.139` |
+| `fastloop_bc_v3` (`MAP05`, `K=4`) | `1.417` | `1.417` | `5.083` | `0.279` | `46.6` | `0.367` | **`4.17`** | `21 337` | `0.050` |
+| `DMNet g4a` (`MAP05`) | **`1.750`** | `1.833` | `5.250` | `0.333` | `91.8` | `0.403` | `3.00` | `21 535` | `0.031` |
+| `fastloop_bc_v3` (`MAP05`, `K=6`) | `0.500` | `0.500` | `4.667` | `0.107` | `79.9` | `0.126` | `2.08` | `15 203` | **`0.031`** |
+
+- **Гейт 1 (ПРОЙДЕН):** `holdout_ce = 2.549 <= 2.80`, `acc_turn = 0.461 >= 0.40`, `w_norm/plan_std` стабильны, на live eval `shots >= 40` (`116.3 / 46.6`), `stuck_share = 0.050 <= 0.15` на `MAP05`, фраги `1.75` на `MAP02` и `1.42` на OOD `MAP05` (вплотную к `DMNet g4a` на OOD при лучшем сборе предметов и меткости на `MAP02`). Переходим к Фазе 2 (DAgger r1).
