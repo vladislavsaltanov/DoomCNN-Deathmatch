@@ -24,6 +24,7 @@ if __name__ == '__main__':
     ap.add_argument('--plan-gate', action='store_true', help='FastLoop v4: gated plan residual (gate starts near 0)')
     ap.add_argument('--maps', nargs='+', help='train/val map mix (e.g. map02 map03 map04; map05 forbidden)')
     ap.add_argument('--pwad', help='extra WAD file for non-map02 maps in --maps')
+    ap.add_argument('--maps-file', help='OBSIDIAN manifest (train maps + pwad + val_ood); overrides --maps/--pwad')
     ap.add_argument('--val-matches', type=int, default=10, help='val matches per map when --maps is set')
     ap.add_argument('--demo', action='append', default=[], metavar='DIR',
                     help="the teacher's recorded matches mixed into the updates as BC (repeatable)")
@@ -50,8 +51,23 @@ if __name__ == '__main__':
         pc = replace(pc, ks=0.0, ks_end=0.0, prior=0.0, prior_end=0.0, warmup=0, lr=2.5e-4, lr_end=0.1)
     pc = replace(pc, **{k: getattr(a, k) for k in num if getattr(a, k) is not None},
                  demo_dirs=tuple(a.demo), no_map_pose=a.no_map_pose, region_once=a.region_once)
-    variants = map_variants(a.maps, a.pwad) if a.maps else None
-    plan = [] if a.no_eval else ([(v, VAL_SEEDS[:a.val_matches]) for v in variants] if variants else None)
+    if a.maps_file:
+        import json
+
+        from doomagent.variants import Variant
+        md = json.load(open(a.maps_file))
+        wad = md['pwad']
+
+        def obs_variants(names):
+            return [Variant('obs_' + m.lower(), pwads=(wad,), split='train', kind='map', doom_map=m.lower())
+                    for m in names]
+
+        variants = obs_variants(md['maps']['train'])
+        plan_variants = obs_variants(md['maps']['val_ood'])
+    else:
+        variants = map_variants(a.maps, a.pwad) if a.maps else None
+        plan_variants = variants
+    plan = [] if a.no_eval else ([(v, VAL_SEEDS[:a.val_matches]) for v in plan_variants] if plan_variants else None)
     if plan is not None:
         assert all(v.name != 'newmap_map05' for v, _ in plan), 'map05 is OOD and forbidden in E4 val_plan'
     aliases = {'weapon_pickup': 'weapon'}

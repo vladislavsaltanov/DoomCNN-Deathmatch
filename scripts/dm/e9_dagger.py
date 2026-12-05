@@ -41,7 +41,14 @@ if __name__ == '__main__':
     ap.add_argument('--train-extra', default='', help='more arguments of dm.train in rounds, e.g. "--no-map-pose"')
     ap.add_argument('--base-matches', type=int, default=40, help='MAP02 matches per round')
     ap.add_argument('--map-matches', type=int, default=20, help='matches per round on each of MAP03 and MAP04')
+    ap.add_argument('--maps-file', help='OBSIDIAN manifest: use maps.train and its pwad instead of MAP03/MAP04')
     a = ap.parse_args()
+    if a.maps_file:
+        import json
+        md = json.load(open(a.maps_file))
+        wad, maps = md['pwad'], [m.lower() for m in md['maps']['train']]
+    else:
+        wad, maps = WAD, list(NEW_MAPS)
     py = [sys.executable, '-u']
     models, dirs, weights = [a.start], [], {}
     os.makedirs('runs/dm/e9', exist_ok=True)
@@ -54,17 +61,18 @@ if __name__ == '__main__':
                 d02 + '.out')
         dirs.append(d02)
         weights[d02] = 5.0
-        for m in NEW_MAPS:
+        for idx, m in enumerate(maps):
             dm = f'data/dm/e9_{a.tag}_r{r}_{m}'
-            lo = 22000 + 1000 * (r - 1) + (0 if m == 'map03' else 500)
+            lo = 22000 + 1000 * (r - 1) + (0 if m == 'map03' else 500) if not a.maps_file \
+                else 22000 + 1000 * (r - 1) + 10 * idx
             if not os.path.exists(os.path.join(dm, 'meta.json')):
                 run(py + ['-m', 'doomagent.dm.dagger', '--model', cur, '--out', dm, '--round', str(10 + r),
-                          '--beta', beta, '--workers', '8', '--no-live', '--pwad', WAD, '--doom-map', m,
+                          '--beta', beta, '--workers', '8', '--no-live', '--pwad', wad, '--doom-map', m,
                           '--seeds', f'{lo}:{lo + a.map_matches}'], dm + '.out')
             dirs.append(dm)
             weights[dm] = 10.0
         out = f'runs/dm/e9/e9_{a.tag}_r{r}.pt'
-        bc_new = [f'data/dm/newmap_{m}' for m in NEW_MAPS]
+        bc_new = [f'data/dm/newmap_{m}' for m in maps if os.path.isdir(f'data/dm/newmap_{m}')]
         if not finished(out, a.epochs):
             wargs = [x for d, w in {**{b: 6.0 for b in bc_new}, **weights}.items() for x in ('--weight', f'{d}={w}')]
             run(py + ['-m', 'doomagent.dm.train', 'm1', *R01, *bc_new, *dirs, '--out', out, '--epochs',
@@ -73,7 +81,9 @@ if __name__ == '__main__':
                 out[:-3] + '.out')
         models.append(out)
         hold = f'reports/dm/e9_memory/e9_{a.tag}_r{r}_holdout.json'
-        if not os.path.exists(hold):
+        if a.maps_file:
+            print('maps-file run: OBSIDIAN holdout is not a BC dataset, skipping', flush=True)
+        elif not os.path.exists(hold):
             run(py + ['scripts/dm/dm_holdout.py', '--models', out, '--data', *HOLD, '--out', hold],
                 f'runs/dm/e9/e9_{a.tag}_r{r}_holdout.out')
         print(time.strftime('%H:%M:%S'), f'round {r} done: {out}', flush=True)

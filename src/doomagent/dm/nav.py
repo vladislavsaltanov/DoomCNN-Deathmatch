@@ -111,7 +111,10 @@ class NavGrid:
         walk = ~np.isnan(floor) & (gap >= PLAYER_HEIGHT)
         if len(self.walls) and walk.any():
             idx = np.flatnonzero(walk)
-            near = _point_segment_dist(cx[idx], cy[idx], self.walls).min(axis=1) < clearance
+            near = np.zeros(len(idx), bool)  # chunk the cells x walls distance matrix (big maps OOM otherwise)
+            for lo in range(0, len(idx), 4096):
+                part = idx[lo:lo + 4096]
+                near[lo:lo + len(part)] = _point_segment_dist(cx[part], cy[part], self.walls).min(axis=1) < clearance
             walk[idx[near]] = False
         self.floor = floor.reshape(self.ny, self.nx).astype(np.float32)
         self.walk = walk.reshape(self.ny, self.nx)
