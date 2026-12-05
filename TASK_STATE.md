@@ -1,6 +1,6 @@
 # Task
 Goal: FastLoopNet v4 — убрать утечку рефлексов в `plan_vec`/`W_t` и расширить тренировочный пул до ~20–24 валидированных Deathmatch-карт OBSIDIAN. Длинное обучение (BC/DAgger/PPO) в этом этапе не запускать.
-Status: Step 0 DONE (audit closed, committed). Step 1 DONE — OBSIDIAN pack generated, validated (31/32) and split (23 train + 6 val_ood). Step 2 in progress.
+Status: Step 0 DONE. Step 1 DONE (OBSIDIAN pack 31/32, split 23+6). Step 2 DONE (`plan_drop`, gated residual, backward compatibility, tests). Step 3 in progress.
 
 Affected files and callers:
 - `research_log_dm.md` — Step 0 summary (5-model eval with damage, W_t ablation, thirds baseline vs frozen).
@@ -23,9 +23,10 @@ Open assumptions:
 Plan:
 - [x] Step 0: close v3b audit — 5-model eval with `damage`, `frozen W₀` thirds on MAP05, log, commit.
 - [x] Step 1: OBSIDIAN 32-map pack, post-processing, validation (31/32), manifest (23 train + 6 val_ood), log, commit.
-- [ ] Step 2: FastLoopNet v4 analysis + minimal `plan_drop`/gated residual changes + unit/smoke tests.
+- [x] Step 2: FastLoopNet v4 analysis + `plan_drop`/gated residual, backward-compatible loading, 61 tests, smoke eval.
 - [ ] Step 3: pipeline smoke tests (teacher/BC/DAgger/PPO on the 23-map train pool).
 
 Log:
 - Step 0 results: `v3b 225k` MAP02 `5.42` frags / `K/D 2.10` / `damage 666.6`; OOD MAP05 `1.33` / `0.208` / `247.5`. Paired vs g4a: MAP02 `+1.17 [-1.00; +3.25]` ns, MAP05 `-0.42 [-1.67; +0.83]` ns. W_t ablation: MAP02 frozen `2.00` (sig `-3.42`), zero-plan `0.08` (sig `-5.33`), reset-on-death `5.33` ns; MAP05 frozen `1.25` ns, reset `0.92` ns, zero `0.25` sig. Thirds: baseline late surge `0.33 → 0.25 → 0.75` frags and `9 → 24` shots disappears under frozen W₀ (`0.58 → 0.25 → 0.42`, `14 → 7`).
 - Step 1 results: 32 MAP01–MAP32 generated (55 s), post-processed to 12 NavGrid-spread DM starts + 12/12 ammo/health, 0 monsters. Validation: 31/32 pass (MAP20 rejected: match length 579); split 23 train + 6 val_ood, OBSIDIAN MAP02/MAP05 excluded from split as final-exam name clash.
+- Step 2 results: `plan_gate` (64-d, −4 init) and training-only `plan_drop` added; old v3b loads with `plan_gate_on=False`; 61 tests pass; MAP05 smoke: zero-plan 2.4% hits/shot, frozen TTT 0.6 hits/shot, both run clean. BC/DAgger `W_t` window reset documented as the next gap (sequential state carry deferred).

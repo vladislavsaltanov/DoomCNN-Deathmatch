@@ -187,7 +187,7 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
           val=None, init=None, conv_init=None, seed=0, workers=2, eval_workers=4, max_minutes=None,
           holdout=0.05, clip=1.0, cfg=DM, live_dir=None, aux_w=0.0, spatial_w=0.0, dir_weights=None,
           rnn='gru', hidden=512, rnn_residual=False, memory_dropout=0.0, no_map_pose=False, pool='flatten',
-          aug_shift=0, aug_jitter=0.0, ego_w=0.0, arch='dmnet', fastloop_loops=4):
+          aug_shift=0, aug_jitter=0.0, ego_w=0.0, arch='dmnet', fastloop_loops=4, plan_drop=0.0, plan_gate=False):
     assert kind in ('m0', 'm1')
     torch.manual_seed(seed)
     dev, memory = pick_device(), kind == 'm1'
@@ -217,12 +217,15 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
         if not memory:
             raise ValueError('fastloop requires m1 (sequential windows)')
         model = FastLoopNet(cfg, aux=aux_w > 0, spatial=spatial_w > 0, hidden=hidden,
-                            num_loops=fastloop_loops, pool=pool, ego=ego_w > 0).to(dev)
+                            num_loops=fastloop_loops, pool=pool, ego=ego_w > 0,
+                            plan_gate_on=plan_gate).to(dev)
     else:
         model = DMNet(cfg, memory, aux=aux_w > 0, spatial=spatial_w > 0, rnn=rnn, hidden=hidden,
                       residual=rnn_residual, pool=pool, ego=ego_w > 0).to(dev)
         model.memory_dropout = memory_dropout
     is_fl = arch == 'fastloop'
+    if is_fl:
+        model.plan_drop = plan_drop
     if init:
         init_from(model, load_model(init, cfg).state_dict())  # a start without spatial heads gets fresh ones
     if conv_init:
@@ -235,6 +238,7 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
                   dir_weights=dir_weights, rnn=rnn, hidden=hidden, seg_len=cfg.seg_len, burn_in=cfg.burn_in,
                   rnn_residual=rnn_residual, memory_dropout=memory_dropout, no_map_pose=no_map_pose, pool=pool,
                   aug_shift=aug_shift, aug_jitter=aug_jitter, ego_w=ego_w, fastloop_loops=fastloop_loops,
+                  plan_drop=plan_drop, plan_gate=plan_gate,
                   val=[(v.name, len(s)) for v, s in val], train_files=train_files,
                   holdout_files=hold_files)
     live, log, best, t0, stop = Live(out, len(dl), epochs), [], -float('inf'), time.time(), False
@@ -363,6 +367,10 @@ if __name__ == '__main__':  # loader and evaluation processes re-import this fil
     ap.add_argument('--batch-steps', type=int, default=256, help='steps per optimizer batch')
     ap.add_argument('--arch', choices=['dmnet', 'fastloop'], default='dmnet')
     ap.add_argument('--fastloop-loops', type=int, default=4)
+    ap.add_argument('--plan-drop', type=float, default=0.0,
+                    help='training only: chance to zero the FastLoop planner path for a whole window')
+    ap.add_argument('--plan-gate', action='store_true',
+                    help='FastLoop v4: gated plan residual (gate starts near zero)')
     a = ap.parse_args()
     cfg = replace(DM, seg_len=a.seg_len, burn_in=a.seg_len // 4) if a.seg_len != DM.seg_len else DM
     val = {'full': None, 'base': [(BASE, VAL_SEEDS)], 'base10': [(BASE, VAL_SEEDS[:10])], 'none': []}[a.val]
@@ -372,6 +380,7 @@ if __name__ == '__main__':  # loader and evaluation processes re-import this fil
                                    memory_dropout=a.memory_dropout, no_map_pose=a.no_map_pose, pool=a.pool,
                                    aug_shift=a.aug_shift, aug_jitter=a.aug_jitter, ego_w=a.ego,
                                    arch=a.arch, fastloop_loops=a.fastloop_loops,
+                                   plan_drop=a.plan_drop, plan_gate=a.plan_gate,
                                    workers=a.workers, eval_workers=a.eval_workers,
                                    max_minutes=a.max_minutes, live_dir=None if a.no_live else 'runs/dm/live',
                                    aux_w=a.aux, spatial_w=a.spatial,

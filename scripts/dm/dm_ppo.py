@@ -21,6 +21,7 @@ if __name__ == '__main__':
     ap.add_argument('--no-map-pose', action='store_true', help='drop absolute map02 pos/heading aux losses and zero critic x,y')
     ap.add_argument('--region-once', action='store_true', help='pay rare-region exploration bonus at most once per match')
     ap.add_argument('--seg-len', type=int, help='override M1 training window length (burn-in = seg_len // 4)')
+    ap.add_argument('--plan-gate', action='store_true', help='FastLoop v4: gated plan residual (gate starts near 0)')
     ap.add_argument('--maps', nargs='+', help='train/val map mix (e.g. map02 map03 map04; map05 forbidden)')
     ap.add_argument('--pwad', help='extra WAD file for non-map02 maps in --maps')
     ap.add_argument('--val-matches', type=int, default=10, help='val matches per map when --maps is set')
@@ -32,7 +33,7 @@ if __name__ == '__main__':
                gamma=float, seed=int, weapon_switch_w=float, weak_weapon_w=float, medkit_low_w=float,
                medkit_search_w=float, medkit_high_pen=float, chase_find_w=float, chase_kill_w=float,
                rapid_hit_w=float, hesitate_w=float, dmg_taken_w=float, osc_w=float, turn_smooth_w=float,
-               strong_hit_w=float, strong_kill_w=float)
+               strong_hit_w=float, plan_drop=float)
     for k, t in num.items():
         ap.add_argument('--' + k.replace('_', '-'), type=t)
     a = ap.parse_args()
@@ -60,4 +61,5 @@ if __name__ == '__main__':
         k = aliases.get(k, k)
         assert k in PARTS, f'unknown reward part {k!r}'
         reward[k] = float(w)
-    print(run(a.out, None if a.scratch else a.init, pc, reward, cfg=cfg, plan=plan, variants=variants, arch=a.arch))
+    print(run(a.out, None if a.scratch else a.init, pc, reward, cfg=cfg, plan=plan, variants=variants,
+              arch=a.arch, plan_gate=a.plan_gate))

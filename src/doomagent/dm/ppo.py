@@ -86,6 +86,8 @@ class PPOCfg:
     demo_windows: int = 8        # windows of seg_len steps per update minibatch
     no_map_pose: bool = False    # drop absolute map02 pos/heading aux losses and zero critic x,y
     region_once: bool = False    # pay rare-region bonus at most once per match
+    plan_drop: float = 0.0       # training only: chance to zero the FastLoop planner path for a whole window
+    plan_gate: bool = False      # FastLoop v4: gated plan residual, gate starts near zero
     weapon_switch_w: float = 0.0
     weak_weapon_w: float = 0.0
     medkit_low_w: float = 0.0
@@ -623,7 +625,8 @@ def _effective_reward(pc, reward):
     return {**REWARD, **shaping, **(reward or {})}
 
 
-def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, variants=None, arch='dmnet'):
+def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, variants=None, arch='dmnet',
+        plan_gate=False):
     # PPO from init (a save_model .pt; None: a fresh M1 with every head, PPO from scratch) into folder out;
     # restarts from out/state.pt if it is there. plan: the evaluation plan (val_plan; [] for none)
     reward = _effective_reward(pc, reward)
@@ -634,14 +637,22 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
     torch.backends.cudnn.benchmark = True
     if init:
         model = load_model(init, cfg).to(dev)
+        if arch == 'fastloop' and plan_gate and not getattr(model, 'plan_gate_on', False):
+            from doomagent.dm.fastloop import FastLoopNet
+            from doomagent.dm.model import init_from
+            gated = FastLoopNet(cfg, aux=True, spatial=True, plan_gate_on=True).to(dev)
+            init_from(gated, model.state_dict())  # old v3/v3b weights, fresh gate near zero
+            model = gated
     elif arch == 'fastloop':
         from doomagent.dm.fastloop import FastLoopNet
-        model = FastLoopNet(cfg, aux=True, spatial=True).to(dev)
+        model = FastLoopNet(cfg, aux=True, spatial=True, plan_gate_on=plan_gate).to(dev)
     else:
         model = DMNet(cfg, memory=True, aux=True, spatial=True).to(dev)
     # Disable modality dropout during PPO so rollout collection (eval) and update (train) match.
     if hasattr(model, 'modality_dropout'):
         model.modality_dropout = 0.0
+    if getattr(model, 'arch', '') == 'fastloop':
+        model.plan_drop = pc.plan_drop
     critic = Critic(model.head.in_features).to(dev)
     prior = None
     if init and pc.prior > 0:

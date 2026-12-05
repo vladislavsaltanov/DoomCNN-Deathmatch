@@ -202,6 +202,31 @@ def test_eval_ablations_freeze_memory_and_reset_on_death():
     assert torch.allclose(w, w0_2, atol=1e-6)
 
 
+def test_plan_gate_drop_and_old_checkpoint(tmp_path):
+    from doomagent.dm.model import load_model, save_model
+    old = FastLoopNet(DM).eval()
+    save_model(old, tmp_path / 'old.pt')
+    m_old = load_model(tmp_path / 'old.pt').eval()
+    assert not m_old.plan_gate_on  # v3/v3b checkpoints keep the old graph
+
+    m = FastLoopNet(DM, plan_gate_on=True)
+    assert m.plan_gate_on and m.plan_gate.shape == (m.d_fast,)
+    f, v, a = _rand_batch(8, 4)
+    m.train()
+    m.plan_drop = 0.35
+    logits, _ = m(f, v, prev_actions=a)
+    logits.float().sum().backward()
+    assert m.plan_gate.grad is not None and m.plan_gate.grad.abs().sum() > 0
+    assert m.fast_mem.W0.grad is not None and m.body[0].weight.grad is not None
+    m.zero_grad(set_to_none=True)
+    m.plan_drop = 0.0
+    logits2, _ = m(f, v, prev_actions=a)
+    assert torch.isfinite(logits2).all()
+    save_model(m, tmp_path / 'new.pt')
+    m2 = load_model(tmp_path / 'new.pt').eval()
+    assert m2.plan_gate_on and torch.allclose(m2.plan_gate, m.plan_gate)
+
+
 def test_long_horizon_scale_stability_with_respawns():
     torch.manual_seed(4)
     m = FastLoopNet(DM).eval()

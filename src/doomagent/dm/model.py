@@ -357,7 +357,8 @@ def save_model(model, path):
 def init_from(model, state):
     # the weights of state in model; heads model has and state lacks (auxiliary, spatial) keep their fresh init
     missing, unexpected = model.load_state_dict(state, strict=False)
-    bad = list(unexpected) + [k for k in missing if not k.startswith(('aux.', 'spatial.', 'fwd.', 'ego.'))]
+    bad = list(unexpected) + [k for k in missing
+                              if not k.startswith(('aux.', 'spatial.', 'fwd.', 'ego.', 'plan_gate'))]
     if bad:
         raise RuntimeError(f'init_from: keys do not match: {bad[:6]}')
     return model
@@ -372,7 +373,8 @@ def net_from_state(state, cfg=DM, memory=None):
         n_branches = state['planner.branch_emb'].shape[1]
         return FastLoopNet(cfg, aux='aux.weight' in state, spatial='spatial.weight' in state,
                            hidden=hidden, d_fast=d_fast, n_branches=n_branches,
-                           pool=pool_from_state(state), ego='ego.weight' in state)
+                           pool=pool_from_state(state), ego='ego.weight' in state,
+                           plan_gate_on='plan_gate' in state)
     has_core = 'gru.weight_ih_l0' in state or 'gru.lam' in state
     memory = has_core if memory is None else memory
     rnn, hidden = rnn_from_state(state) if memory else ('gru', 512)

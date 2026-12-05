@@ -229,7 +229,8 @@ class FastLoopNet(nn.Module):
 
     def __init__(self, cfg=DM, aux: bool = False, spatial: bool = False, hidden: int = 512,
                  d_fast: int = 64, n_branches: int = 8, n_heads: int = 4, num_loops: int = 4,
-                 pool: str = 'flatten', ego: bool = False, modality_dropout: float = 0.15):
+                 pool: str = 'flatten', ego: bool = False, modality_dropout: float = 0.15,
+                 plan_gate_on: bool = False):
         super().__init__()
         self.arch = 'fastloop'
         self.memory, self.aux_on, self.spatial_on, self.ego_on = True, aux, spatial, ego
@@ -239,6 +240,9 @@ class FastLoopNet(nn.Module):
         self.num_loops_eval = None
         self.zero_plan = False
         self.frozen_memory = False  # eval ablation: keep W_t = W0, no online TTT
+        self.plan_gate_on, self.plan_drop = plan_gate_on, 0.0
+        if plan_gate_on:  # gated residual: plan starts near zero, reflexes can lead
+            self.plan_gate = nn.Parameter(torch.full((d_fast,), -4.0))
         self.last_diag = {}
 
         self.body = nn.Sequential(
@@ -353,6 +357,12 @@ class FastLoopNet(nn.Module):
             surprise_all.reshape(BT, 1),
             num_loops=self.num_loops_eval,
         )
+        if self.training and self.plan_drop > 0.0:
+            # training only: drop the whole planner path for a window, so the CNN + 1D core learn the reflexes
+            keep = (torch.rand(B, 1, device=dev) >= self.plan_drop).to(plan_vec.dtype)
+            plan_vec = (plan_vec.view(B, T, -1) * keep[:, :, None]).view(BT, -1)
+        if self.plan_gate_on:
+            plan_vec = plan_vec * torch.sigmoid(self.plan_gate)
         if self.zero_plan:
             plan_vec = torch.zeros_like(plan_vec)
 
