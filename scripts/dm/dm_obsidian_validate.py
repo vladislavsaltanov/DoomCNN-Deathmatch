@@ -124,12 +124,16 @@ def main():
     ap.add_argument('--num-loops', type=int, default=4)
     ap.add_argument('--stuck-max', type=float, default=0.12)
     ap.add_argument('--maps', default=None, help='comma-separated subset, e.g. MAP01,MAP02')
+    ap.add_argument('--exclude', default='MAP02,MAP05',
+                    help='maps never put into train/val_ood (classic final-exam name clash)')
     ap.add_argument('--random', action='store_true', help='fast load/activity check: random player + bots')
     ap.add_argument('--train', type=int, default=20)
     ap.add_argument('--val', type=int, default=6)
     a = ap.parse_args()
     pack = json.load(open(a.pack_report))['maps']
+    exclude = {m.strip().upper() for m in a.exclude.split(',') if m.strip()}
     maps = sorted(pack) if not a.maps else [m.strip().upper() for m in a.maps.split(',')]
+    maps = [m for m in maps if m not in exclude]
     rows = {}
     for i, name in enumerate(maps):
         st = pack[name]
@@ -142,7 +146,10 @@ def main():
                 return False
             if a.random:  # load + bots fight; the random player's own aim/stuck is not a map property
                 return m['suicides'] <= 3
-            return m['damage'] > 0 and m['stuck_share'] < a.stuck_max and m['suicides'] <= 0.5
+            if a.model:
+                return m['damage'] > 0 and m['stuck_share'] < a.stuck_max and m['suicides'] <= 0.5
+            # the teacher: a rocket suicide in one match is normal play, the map threshold is stuck + damage
+            return m['damage'] > 0 and m['stuck_share'] < a.stuck_max
 
         tmp = f'runs/dm/_obs_val_{name.lower()}_tmp.json'
         fb = None
@@ -166,9 +173,12 @@ def main():
     val = sorted(passed[a.train:a.train + a.val])
     manifest = dict(pwad=a.wad, generator='OBSIDIAN 21 (2025.12.26)', generated='2026-12-05',
                     maps=dict(train=train, val_ood=val), passed=len(passed), total=len(maps),
-                    filter=dict(mode='random-bots' if a.random else 'agent', stuck_share_max=a.stuck_max,
-                                min_bot_best=0, max_suicides=3 if a.random else 0.5,
+                    filter=dict(mode='random-bots' if a.random else ('teacher' if not a.model else 'agent'),
+                                stuck_share_max=a.stuck_max,
+                                min_bot_best=0, max_suicides=3 if a.random else (0.5 if a.model else None),
                                 dm_starts_min=8, ammo_min=8, health_min=8, nav_reachable=True),
+                    excluded=dict(final_exam_name_clash=sorted(exclude),
+                                  failed=sorted(set(maps) - set(passed))),
                     final_exam=dict(MAP02='cig_with_unknown.wad', MAP05='cig_with_unknown.wad'))
     os.makedirs(os.path.dirname(a.out) or '.', exist_ok=True)
     os.makedirs(os.path.dirname(a.manifest) or '.', exist_ok=True)

@@ -42,6 +42,7 @@ if __name__ == '__main__':
     ap.add_argument('--base-matches', type=int, default=40, help='MAP02 matches per round')
     ap.add_argument('--map-matches', type=int, default=20, help='matches per round on each of MAP03 and MAP04')
     ap.add_argument('--maps-file', help='OBSIDIAN manifest: use maps.train and its pwad instead of MAP03/MAP04')
+    ap.add_argument('--workers', type=int, default=8, help='data-collection worker processes')
     a = ap.parse_args()
     if a.maps_file:
         import json
@@ -57,7 +58,7 @@ if __name__ == '__main__':
         d02 = f'data/dm/e9_{a.tag}_r{r}_map02'
         if not os.path.exists(os.path.join(d02, 'meta.json')):
             run(py + ['-m', 'doomagent.dm.dagger', '--model', cur, '--out', d02, '--round', str(10 + r),
-                      '--per-round', str(a.base_matches), '--beta', beta, '--workers', '8', '--no-live'],
+                      '--per-round', str(a.base_matches), '--beta', beta, '--workers', str(a.workers), '--no-live'],
                 d02 + '.out')
         dirs.append(d02)
         weights[d02] = 5.0
@@ -67,12 +68,13 @@ if __name__ == '__main__':
                 else 22000 + 1000 * (r - 1) + 10 * idx
             if not os.path.exists(os.path.join(dm, 'meta.json')):
                 run(py + ['-m', 'doomagent.dm.dagger', '--model', cur, '--out', dm, '--round', str(10 + r),
-                          '--beta', beta, '--workers', '8', '--no-live', '--pwad', wad, '--doom-map', m,
+                          '--beta', beta, '--workers', str(a.workers), '--no-live', '--pwad', wad, '--doom-map', m,
                           '--seeds', f'{lo}:{lo + a.map_matches}'], dm + '.out')
             dirs.append(dm)
             weights[dm] = 10.0
         out = f'runs/dm/e9/e9_{a.tag}_r{r}.pt'
-        bc_new = [f'data/dm/newmap_{m}' for m in maps if os.path.isdir(f'data/dm/newmap_{m}')]
+        # maps-file names (MAP03/MAP04) clash with the old cig newmap_* datasets: use only this round's data
+        bc_new = [] if a.maps_file else [f'data/dm/newmap_{m}' for m in maps if os.path.isdir(f'data/dm/newmap_{m}')]
         if not finished(out, a.epochs):
             wargs = [x for d, w in {**{b: 6.0 for b in bc_new}, **weights}.items() for x in ('--weight', f'{d}={w}')]
             run(py + ['-m', 'doomagent.dm.train', 'm1', *R01, *bc_new, *dirs, '--out', out, '--epochs',

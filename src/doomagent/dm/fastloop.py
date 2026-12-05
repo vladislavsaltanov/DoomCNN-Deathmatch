@@ -241,8 +241,8 @@ class FastLoopNet(nn.Module):
         self.zero_plan = False
         self.frozen_memory = False  # eval ablation: keep W_t = W0, no online TTT
         self.plan_gate_on, self.plan_drop = plan_gate_on, 0.0
-        if plan_gate_on:  # gated residual: plan starts near zero, reflexes can lead
-            self.plan_gate = nn.Parameter(torch.full((d_fast,), -4.0))
+        if plan_gate_on:  # gated residual: plan starts weak (sigmoid(-2) ≈ 0.12), reflexes can lead
+            self.plan_gate = nn.Parameter(torch.full((d_fast,), -2.0))
         self.last_diag = {}
 
         self.body = nn.Sequential(

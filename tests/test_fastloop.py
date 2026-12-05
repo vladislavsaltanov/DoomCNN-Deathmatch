@@ -211,6 +211,8 @@ def test_plan_gate_drop_and_old_checkpoint(tmp_path):
 
     m = FastLoopNet(DM, plan_gate_on=True)
     assert m.plan_gate_on and m.plan_gate.shape == (m.d_fast,)
+    assert torch.allclose(m.plan_gate, torch.full((m.d_fast,), -2.0))
+    assert 0.11 < torch.sigmoid(m.plan_gate).mean().item() < 0.13
     f, v, a = _rand_batch(8, 4)
     m.train()
     m.plan_drop = 0.35

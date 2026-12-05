@@ -84,6 +84,15 @@ def test_patrol_ring_is_walkable_spread_and_deterministic():
     assert all(g.walk[g.cell_of(x, y)] for x, y in ring)
 
 
+def test_patrol_ring_uses_only_the_largest_component():
+    big = sector([(0, 0), (512, 0), (512, 512), (0, 512)])
+    small = sector([(1024, 0), (1152, 0), (1152, 128), (1024, 128)])
+    g = NavGrid([big, small])
+    ring = g.patrol_ring(4)
+    assert all(x < 512 for x, _ in ring)  # no points from the isolated 128x128 box
+    assert all(g.path(ring[0], p) for p in ring[1:])
+
+
 @pytest.mark.vizdoom
 def test_cig_grid_and_paths():
     from dataclasses import replace

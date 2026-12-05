@@ -1,13 +1,5 @@
 {
- "dagger": {
-  "maps": [
-   "map03",
-   "map04"
-  ],
-  "matches_per_map": 2,
-  "beta": 0.3,
-  "teacher": "fastloop_ppo_v3b/best.pt"
- },
+ "pack": "obsidian_dm_v1 compact: float_size 16, theme bit_mixed, doors/lifts/exits force-opened, solid decor stripped",
  "ppo": {
   "steps": 2048,
   "updates": 4,
@@ -15,28 +7,27 @@
   "horizon": 128,
   "plan_drop": 0.35,
   "plan_gate": true,
-  "clipfrac": 0.12760416666666666,
-  "early_stop": false,
-  "ent_turn": 2.173954099416733,
-  "w_norm": 3.3605788946151733,
-  "plan_std": 0.015306519499669472,
-  "ttt_loss": 0.045993086881935596,
-  "prior_kl": 5.091962854067485,
-  "explained_var": 0.2467496395111084,
-  "fps": 25.768407901343984,
-  "gate_sigmoid_mean": 0.017987925559282303,
+  "gate_init": -2.0,
+  "gate_sigmoid_mean": 0.11920841783285141,
+  "clipfrac": 0.255859375,
+  "early_stop_last": true,
+  "ent_turn": 2.110667378421607,
+  "w_norm": 3.4381930232048035,
+  "plan_std": 0.0888555683195591,
+  "ttt_loss": 0.04936394048854709,
+  "prior_kl": 3.616779863834381,
+  "explained_var": 0.3433132767677307,
+  "fps_first": 42.356900839817015,
+  "fps_last": 41.12277516791649,
+  "fps_min": 40.34467385192462,
   "no_oom": true
  },
- "eval": {
-  "map": "MAP01",
-  "seeds": "76100:76101",
-  "frags": 0.0,
-  "damage": 14.0,
-  "shots": 45.0,
-  "hits_per_shot": 0.044444444444444446,
-  "stuck_share": 0.02666666666666667
- },
  "navgrid": {
-  "note": "chunked cells x walls distance matrix; MAP06 peak 2.4 GiB -> ~0.13 GiB, 18.8 s build"
+  "note": "PPO does not build NavGrid; map switches are env resets. Collect stayed 9.3-10.7 s per 512 steps with no stall."
+ },
+ "previous_smoke": {
+  "fps": 25.768407901343984,
+  "plan_std": 0.015306519499669472,
+  "gate_sigmoid_mean": 0.017987925559282303
  }
 }

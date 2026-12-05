@@ -102,11 +102,17 @@ class NavGrid:
         gap = np.zeros(cx.shape)
         for f, c, lines in sectors:
             inside = np.zeros(cx.shape, bool)
+            xmin, ymin, xmax, ymax = np.inf, np.inf, -np.inf, -np.inf
             for x1, y1, x2, y2, _ in lines:
+                xmin, xmax = min(xmin, x1, x2), max(xmax, x1, x2)
+                ymin, ymax = min(ymin, y1, y2), max(ymax, y1, y2)
                 if y1 == y2:
                     continue
                 cross = ((y1 > cy) != (y2 > cy)) & (cx < (x2 - x1) * (cy - y1) / (y2 - y1) + x1)
                 inside ^= cross
+            # clip to the sector bbox: a self-referencing line (present once in ViZDoom's sector.lines, twice
+            # in a WAD parse) breaks the parity test for far-away cells
+            inside &= (cx >= xmin) & (cx <= xmax) & (cy >= ymin) & (cy <= ymax)
             floor[inside], gap[inside] = f, c - f
         walk = ~np.isnan(floor) & (gap >= PLAYER_HEIGHT)
         if len(self.walls) and walk.any():
@@ -182,8 +188,39 @@ class NavGrid:
         stop = (self.shot_lo > rz) | (self.shot_hi < rz + MISSILE_H)
         return _ray(self.shot_lines[stop], x, y, angle_deg, max_d)
 
+    def walk_components(self):
+        # connected walkable floor components (same 8-neighbour/step rule as path())
+        comp = -np.ones(self.walk.shape, np.int32)
+        sizes = {}
+        for a, b in zip(*np.nonzero(self.walk)):
+            if comp[a, b] >= 0:
+                continue
+            cid, stack, n = len(sizes), [(a, b)], 0
+            comp[a, b] = cid
+            while stack:
+                c, d = stack.pop()
+                n += 1
+                for dc in (-1, 0, 1):
+                    for dd in (-1, 0, 1):
+                        e, h = c + dc, d + dd
+                        if (not dc and not dd) or not (0 <= e < self.ny and 0 <= h < self.nx) \
+                                or not self.walk[e, h] or comp[e, h] >= 0 \
+                                or abs(self.floor[e, h] - self.floor[c, d]) > STEP_HEIGHT \
+                                or (dc and dd and not (self.walk[c + dc, d] and self.walk[c, d + dd])):
+                            continue
+                        comp[e, h] = cid
+                        stack.append((e, h))
+            sizes[cid] = n
+        return comp, sizes
+
+    def largest_component(self):
+        comp, sizes = self.walk_components()
+        return comp == max(sizes, key=sizes.get) if sizes else np.zeros_like(self.walk)
+
     def patrol_ring(self, k=8, seed=0):
-        ii, jj = np.nonzero(self.walk)
+        # largest component only: DM starts live there, and a ring point in another component would make
+        # the teacher stand still forever (no path)
+        ii, jj = np.nonzero(self.largest_component())
         pts = np.stack([self.x0 + (jj + 0.5) * self.cell, self.y0 + (ii + 0.5) * self.cell], 1)
         rng = np.random.default_rng(seed)
         centers = [pts[rng.integers(len(pts))]]

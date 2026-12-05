@@ -1,6 +1,6 @@
 {
  "pwad": "data/dm/obsidian_dm_v1.wad",
- "generator": "OBSIDIAN 21 \"Tabs of Terror\" build 2025.12.26",
+ "generator": "OBSIDIAN 21 (2025.12.26)",
  "generated": "2026-12-05",
  "maps": {
   "train": [
@@ -9,60 +9,57 @@
    "MAP06",
    "MAP07",
    "MAP08",
-   "MAP09",
    "MAP10",
    "MAP11",
    "MAP12",
    "MAP13",
+   "MAP14",
    "MAP15",
    "MAP16",
-   "MAP17",
    "MAP18",
    "MAP19",
+   "MAP20",
+   "MAP21",
    "MAP22",
-   "MAP23",
    "MAP24",
+   "MAP25",
    "MAP26",
-   "MAP27",
+   "MAP28",
    "MAP29",
-   "MAP30",
-   "MAP31"
+   "MAP30"
   ],
   "val_ood": [
    "MAP01",
-   "MAP14",
-   "MAP21",
-   "MAP25",
-   "MAP28",
-   "MAP32"
+   "MAP17",
+   "MAP23",
+   "MAP27",
+   "MAP31"
   ]
  },
- "passed": 31,
- "total": 32,
+ "passed": 28,
+ "total": 30,
  "filter": {
-  "mode": "random-bots",
-  "stuck_share_max": 0.6,
+  "mode": "teacher",
+  "stuck_share_max": 0.15,
   "min_bot_best": 0,
-  "max_suicides": 3,
+  "max_suicides": null,
   "dm_starts_min": 8,
   "ammo_min": 8,
   "health_min": 8,
   "nav_reachable": true
  },
- "final_exam": {
-  "MAP02": "cig_with_unknown.wad",
-  "MAP05": "cig_with_unknown.wad"
- },
  "excluded": {
-  "failed": [
-   "MAP20"
-  ],
   "final_exam_name_clash": [
    "MAP02",
    "MAP05"
+  ],
+  "failed": [
+   "MAP09",
+   "MAP32"
   ]
  },
- "gen_config": "configs/dm/obsidian_gen_v1.cfg",
- "source_zip": "runs/dm/obsidian_dm_v1.zip",
- "note": "OBSIDIAN does not place DM starts; dm_obsidian_pack.py strips monsters, adds 12 NavGrid-spread DM starts and a 12/12 ammo/health floor. Validation is random-player+bots load/activity on a NavGrid-connected pack; teacher/v3b are OOD and camp on new layouts."
+ "final_exam": {
+  "MAP02": "cig_with_unknown.wad",
+  "MAP05": "cig_with_unknown.wad"
+ }
 }
