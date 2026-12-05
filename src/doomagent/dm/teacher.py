@@ -10,8 +10,8 @@ import math
 from collections import deque
 from dataclasses import dataclass
 
-from doomagent.dm.actions import (BACK_LEFT, BACK_RIGHT, FORWARD, FORWARD_LEFT, FORWARD_RIGHT, STAY, STRAFE_LEFT,
-                                  STRAFE_RIGHT, TURN_DEG)
+from doomagent.dm.actions import (BACK, BACK_LEFT, BACK_RIGHT, FORWARD, FORWARD_LEFT, FORWARD_RIGHT, STAY,
+                                  STRAFE_LEFT, STRAFE_RIGHT, TURN_DEG)
 from doomagent.dm.aim import dodge_move, half_width_deg, lead_point, pick_turn, target_angle
 from doomagent.dm.config import (AMMO_ITEMS, BARREL, BOT, DM, DMCfg, ITEM_KIND, MODES, PROJECTILES, TIC_RATE,
                                  WEAPON_ITEMS)
@@ -24,6 +24,11 @@ ITEM_BACK = 30 * TIC_RATE
 REPLAN_STEPS = 8
 STUCK_STEPS = 8       # moving less than STUCK_MOVE over this many navigation steps is stuck
 STUCK_MOVE = 16.0
+UNSTICK_BACK = 6      # FSM phase 1: steps backwards to leave a wall, door frame or ledge
+UNSTICK_TURN = 90.0   # FSM phase 2: turn this far towards the more open side
+UNSTICK_REPEAT = 135.0  # stuck again at the same spot: turn further, the other way
+UNSTICK_PROBE = 6     # FSM phase 3: steps forward/sideways to test the new direction
+UNSTICK_SAME_R = 64.0  # a new stuck this close to the last one is the same spot
 NAV_TOL = 3.0         # degrees: no turn while walking if the path point is this close to straight ahead
 WALK_MAX = 45.0       # degrees: turn in place first when the path point is farther off
 SWITCH_STEPS = 3      # a weapon change takes about 3 steps; no new press before
@@ -99,7 +104,9 @@ class DMTeacher:
         self.tracks, self.shots, self.lock, self.target, self.aim, self.last_seen = {}, {}, None, None, None, None
         self.lead = None  # version 1.1 viewers read it
         self.path, self._path_goal, self._path_age = [], None, 0
-        self.unstick, self.unstick_side = 0, STRAFE_LEFT
+        # stuck-exit FSM: 0 idle, 1 back off, 2 turn, 3 probe; stuck_at/stuck_n find a repeated trap
+        self.unstick_phase, self.unstick_left, self.unstick_turn = 0, 0, 0.0
+        self.turn_side, self.stuck_at, self.stuck_n = 1, None, 0
         self.side, self.side_n = 1, 0
         self.fired_last, self.since_switch = False, SWITCH_STEPS
         self.skip = set()  # item spots without a path, this life
@@ -288,11 +295,50 @@ class DMTeacher:
             self.side, self.side_n = -self.side, 1
         return self.side
 
+    def _begin_unstick(self, me):
+        # FSM phase 1 starts here; stuck_n counts repeats at the same spot for the phase-3 escalation
+        same = self.stuck_at is not None and math.hypot(me[0] - self.stuck_at[0], me[1] - self.stuck_at[1]) < UNSTICK_SAME_R
+        self.stuck_n = self.stuck_n + 1 if same else 1
+        self.stuck_at = me
+        self.unstick_phase, self.unstick_left = 1, UNSTICK_BACK
+        self._path_age = REPLAN_STEPS
+
+    def _unstick_action(self, priv, me):
+        # Phase 1 backs off, phase 2 turns to the open side, phase 3 probes; a repeated trap turns further the
+        # other way and drops the patrol goal. Combat never reaches this FSM (_decide picks combat first).
+        if self.unstick_phase == 1:
+            if self.unstick_left > 0:
+                self.unstick_left -= 1
+                return BACK, 0
+            left = self.nav.wall_dist(priv.px, priv.py, priv.angle + 90.0)
+            right = self.nav.wall_dist(priv.px, priv.py, priv.angle - 90.0)
+            side = 1 if left >= right else -1
+            repeat = self.stuck_n > 1
+            if repeat:  # the open side did not work last time: reverse the turn
+                side = -self.turn_side
+            self.turn_side = side
+            self.unstick_turn = side * (UNSTICK_REPEAT if repeat else UNSTICK_TURN)
+            self.unstick_phase = 2
+        if self.unstick_phase == 2:
+            turn = pick_turn(self.unstick_turn, 1.0)
+            self.unstick_turn -= TURN_DEG[turn]
+            if abs(self.unstick_turn) < 1.0:
+                self.unstick_phase, self.unstick_left = 3, UNSTICK_PROBE
+                self.unstick_turn = 0.0
+            return STAY, turn
+        self.unstick_left -= 1
+        move = FORWARD if self.unstick_left % 2 else (FORWARD_LEFT if self.turn_side > 0 else FORWARD_RIGHT)
+        if self.unstick_left <= 0:
+            self.unstick_phase = 0
+            self.path, self._path_goal, self._path_age = [], None, 0
+            if self.stuck_n > 1 and self.mode == 'patrol':
+                self.ring_i = (self.ring_i + 1) % len(self.ring)  # repeated trap: pick the next ring point
+        return move, 0
+
     def _navigate(self, priv, me):
         # (move, turn) one step along the A* path to self.goal; None when there is no path
-        if self.unstick > 0:
-            self.unstick -= 1
-            return self.unstick_side, 0
+        if self.unstick_phase:
+            return self._unstick_action(priv, me)
         off_path = (not self.path or
                     min(math.hypot(x - me[0], y - me[1]) for x, y in self.path) > ARRIVE_R)
         if self.goal != self._path_goal or self._path_age >= REPLAN_STEPS or off_path:
@@ -304,10 +350,8 @@ class DMTeacher:
         if len(self.moves) == self.moves.maxlen and math.hypot(
                 self.moves[-1][0] - self.moves[0][0], self.moves[-1][1] - self.moves[0][1]) < STUCK_MOVE:
             self.moves.clear()
-            self.unstick = 1
-            self.unstick_side = STRAFE_RIGHT if self.unstick_side == STRAFE_LEFT else STRAFE_LEFT
-            self._path_age = REPLAN_STEPS
-            return self.unstick_side, 0
+            self._begin_unstick(me)
+            return self._unstick_action(priv, me)
         x, y = lookahead(self.path, me[0], me[1])
         rel = target_angle(priv.px, priv.py, priv.angle, x, y)
         return (FORWARD if abs(rel) < WALK_MAX else STAY), pick_turn(rel, NAV_TOL)

@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 
 from dmfiles import Poison
-from doomagent.dm.actions import (BACK, BACK_LEFT, BACK_RIGHT, FORWARD, FORWARD_LEFT, FORWARD_RIGHT, STRAFE_LEFT,
-                                  STRAFE_RIGHT, TURN_DEG, VEC_DIM)
+from doomagent.dm.actions import (BACK, BACK_LEFT, BACK_RIGHT, FORWARD, FORWARD_LEFT, FORWARD_RIGHT, STAY,
+                                  STRAFE_LEFT, STRAFE_RIGHT, TURN_DEG, VEC_DIM)
 from doomagent.dm.config import DM
 from doomagent.dm.env import DMObs, DMPrivileged, MapObject
 from doomagent.dm.teacher import DMTeacher
@@ -316,3 +316,70 @@ def test_reset_rebuilds_nav_for_new_map_sectors():
     assert t.nav is None and t.ring == []
     t(obs(first=True), priv(px=2256.0, py=2512.0, sectors=other_map))
     assert t.nav is not nav1 and t.nav.x0 == 2000.0
+
+
+def _feed(t, p, n, first=False):
+    # n calls without moving: the 9-step movement window trips the stuck FSM on the 9th
+    return [t(obs(first=first and i == 0), p) for i in range(n)]
+
+
+def test_unstick_fsm_backs_off_turns_to_the_open_side_and_probes():
+    t = DMTeacher(DM)
+    p = priv(px=256.0, py=250.0)  # the south wall is 250 away, north is open
+    acts = _feed(t, p, 9, first=True)
+    assert acts[-1][0] == BACK and t.unstick_phase == 1
+    back = [t(obs(), p) for _ in range(5)]  # five more; the trip step already counted one
+    assert all(a[0] == BACK and TURN_DEG[a[1]] == 0.0 for a in back)
+    turns = []
+    while t.unstick_phase != 3:  # the first call ends phase 1; the last one ends phase 2
+        turns.append(t(obs(), p))
+    assert all(a[0] == STAY for a in turns)
+    assert sum(TURN_DEG[a[1]] for a in turns) == 90.0  # the open (north) side
+    probe = [t(obs(), p) for _ in range(6)]
+    assert all(a[0] in (FORWARD, FORWARD_LEFT) and a[1] == 0 for a in probe)
+    assert t.unstick_phase == 0
+
+
+def test_unstick_fsm_picks_the_other_side_near_the_opposite_wall():
+    t = DMTeacher(DM)
+    p = priv(px=256.0, py=774.0)  # the north wall is close, south is open
+    _feed(t, p, 9, first=True)
+    turns = []
+    while t.unstick_phase != 3:
+        turns.append(t(obs(), p))
+    assert sum(TURN_DEG[a[1]] for a in turns) == -90.0
+
+
+def test_unstick_fsm_repeat_turns_further_back_and_drops_the_patrol_goal():
+    t = DMTeacher(DM)
+    p = priv(px=256.0, py=250.0)
+    _feed(t, p, 9, first=True)
+    while t.unstick_phase:
+        t(obs(), p)
+    ring0 = t.ring_i
+    _feed(t, p, 9)
+    assert t.stuck_n == 2
+    turns = []
+    while t.unstick_phase != 3:
+        turns.append(t(obs(), p))
+    assert sum(TURN_DEG[a[1]] for a in turns) == -135.0  # the first attempt turned left, now right
+    while t.unstick_phase:
+        t(obs(), p)
+    assert t.ring_i == (ring0 + 1) % len(t.ring)
+
+
+def test_unstick_fsm_yields_to_combat():
+    t = DMTeacher(DM)
+    p = priv(px=256.0, py=250.0)
+    _feed(t, p, 9, first=True)  # phase 1, first BACK step
+    a = t(obs(), priv(px=256.0, py=250.0, labels=[bot(1, 0.0, 600, me=(256.0, 250.0))]))
+    assert t.mode == 'combat' and a[2] == 1 and a[0] in SIDE_MOVES
+    move, turn, _, _ = t(obs(), p)  # the fight is over: the FSM resumes where it stopped
+    assert move == BACK and TURN_DEG[turn] == 0.0 and t.unstick_phase == 1
+
+
+def test_no_unstick_fsm_while_moving():
+    t = DMTeacher(DM)
+    for i in range(9):
+        t(obs(first=i == 0), priv(px=256.0 + 20.0 * i, py=250.0))
+    assert t.unstick_phase == 0
