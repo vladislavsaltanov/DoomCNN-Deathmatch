@@ -6,7 +6,7 @@ Status: Steps 0–3 done. Long BC/DAgger/PPO not launched. Follow-up (2026-12-06
 Follow-up progress:
 - [x] Fix TTT target collapse: `proj_v` frozen for v5, layer-norm before the projection; test added (`ttt_loss 0.00218 → 4.36e-4` in 20 steps, `v_all` cosine 0.982 → 0.895).
 - [x] 1-epoch BC v5 check on the full balanced dataset (v3 init, `d_fast=128`, `lr=1e-4`): 2508 batches / 17.14 min / 3.406 GB, `ttt_loss 0.00488`, `w_norm 2.78`, gate 0.121; live MAP03 4 matches: frags 0.5, shots 54, damage 122.5, stuck 0.336 — alive, not forward-only. Temp checkpoint deleted.
-- [ ] Full BC v5 (8 epochs, running) and `v5_gate_check.cmd` (MAP01/MAP03/cig MAP02); DAgger/PPO intentionally not run.
+- [ ] Full BC v5 (8 epochs) — **interrupted by the harness at epoch 4 due to low system memory** (not a training failure); checkpoint on disk is epoch 2. `v5_gate_check.cmd` not run. DAgger/PPO intentionally not run.
 
 Progress:
 - [x] Step 0: read-only диагностика паралича BC v4 на OBSIDIAN; отчёт и коммит.
@@ -32,6 +32,7 @@ Verified APIs (source or run checked):
 - BC v5 smoke (23 OBSIDIAN matches, `d_fast=128`, seq, 66 batches): VRAM **3.41 GB**, `ttt_loss 5.8e-5`, `w_norm 1.65` (pre-`proj_v` fix).
 - TTT target fix: `proj_v` frozen, layer-normed targets; `v_all` off-diagonal cosine 0.982 → 0.895; `ttt_loss 0.00218 → 4.36e-4` in 20 steps; `proj_v.grad is None`.
 - 1-epoch BC v5 (full data, v3 init, `d_fast=128`, `lr=1e-4`): 2508 batches / 17.14 min / 3.406 GB; `ttt_loss 0.00488`, `w_norm 2.78`, `plan_std 0.097`, holdout move 0.704 / fire 0.894; live MAP03 4 matches: frags 0.5, shots 54, damage 122.5, stuck 0.336, gate 0.121.
+- Full BC v5 partial (stopped at epoch 4 ~1900/2508): epoch 2 logged `train_ce 2.656`, `holdout_ce 2.837`, move 0.712 / fire 0.897, `ttt_loss 0.00447`, `w_norm 2.392`, `plan_std 0.104`, gate 0.123; epoch-4 first CE 2.280, move 0.818. Checkpoint `runs/dm/fastloop_bc_v5.pt` is epoch 2, not final.
 - PPO v5 smoke (2048 steps, 4 updates, `d_fast=128`, K=4, `ttt_w=0.05`): FPS **50.5/46.3/47.0/46.7**, VRAM **1.13→1.54 GB**, `kl 0.0011/0.0005/0.0003`, `clipfrac 0.040/0.015/0.002`, `w_norm 2.16/1.87/1.64`, `ttt_loss ~2e-6`, no early stop.
 - OBSIDIAN dataset: 1,518 demo chunks of 17,754 (8.55%) unweighted; `--weight 11` → 50.7%, `--weight 16` → 59.9%.
 
@@ -51,7 +52,7 @@ Log:
 - Step 3 addendum: pure v5 conversion of BC v4 plays MAP03 (baseline 3 frags/160 shots/stuck 0.023; zero-plan 1 frag/50 shots/stuck 0.013). A 66-batch seq-BC fine-tune drifted to 0 shots/stuck 0.921 with good offline acc — live gate check is mandatory. Videos: `artifacts/dm/v5/bc_v5_from_v4_obs_map03.mp4` (2 frags/1 death in 40 s) and `bc_v5_warmstart_obs_map03.mp4` (inert negative).
 
 Next commands (prepared, not run; wrap ViZDoom runs in `scripts/dm/run_hidden.py`):
-1. `runs\dm\v5_bc.cmd` — BC v5 from dagger_v3, `d_fast=128`, `lr=1e-4`, seq matches, demo weight 16, 8 epochs / 240 min (running).
-2. `runs\dm\v5_gate_check.cmd` — MAP01/MAP03/cig MAP02: baseline/zero-plan/freeze-memory at K=4 and baseline at K=6.
+1. `runs\dm\v5_bc.cmd` — BC v5 from dagger_v3, `d_fast=128`, `lr=1e-4`, seq matches, demo weight 16, 8 epochs / 240 min (**interrupted by the harness at epoch 4; checkpoint = epoch 2**). Restart only after the user decides between a fresh 8-epoch run and a 6-epoch warm restart from the epoch-2 checkpoint.
+2. `runs\dm\v5_gate_check.cmd` — MAP01/MAP03/cig MAP02: baseline/zero-plan/freeze-memory at K=4 and baseline at K=6 (not run; the epoch-2 checkpoint is not the final model).
 3. `runs\dm\v5_dagger.cmd` — 2 rounds on the 23-map manifest (intentionally not run this session).
 4. `runs\dm\v5_ppo.cmd` — 500k steps, `plan_drop=0`, `ttt_w=0.05`, K=4 (intentionally not run this session).
