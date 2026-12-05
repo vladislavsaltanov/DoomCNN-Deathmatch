@@ -1,6 +1,6 @@
 # Task
 Goal: FastLoopNet v4 — убрать утечку рефлексов в `plan_vec`/`W_t` и расширить тренировочный пул до ~20–24 валидированных Deathmatch-карт OBSIDIAN. Длинное обучение (BC/DAgger/PPO) в этом этапе не запускать.
-Status: Step 0 DONE (audit closed, committed). Step 1 BLOCKED — OBSIDIAN map generator is not installed.
+Status: Step 0 DONE (audit closed, committed). Step 1 BLOCKED — OBSIDIAN map generator is not installed; per user decision we are waiting for OBSIDIAN. Steps 2–3 not started.
 
 Affected files and callers:
 - `research_log_dm.md` — Step 0 summary (5-model eval with damage, W_t ablation, thirds baseline vs frozen).
@@ -27,4 +27,4 @@ Plan:
 
 Log:
 - Step 0 results: `v3b 225k` MAP02 `5.42` frags / `K/D 2.10` / `damage 666.6`; OOD MAP05 `1.33` / `0.208` / `247.5`. Paired vs g4a: MAP02 `+1.17 [-1.00; +3.25]` ns, MAP05 `-0.42 [-1.67; +0.83]` ns. W_t ablation: MAP02 frozen `2.00` (sig `-3.42`), zero-plan `0.08` (sig `-5.33`), reset-on-death `5.33` ns; MAP05 frozen `1.25` ns, reset `0.92` ns, zero `0.25` sig. Thirds: baseline late surge `0.33 → 0.25 → 0.75` frags and `9 → 24` shots disappears under frozen W₀ (`0.58 → 0.25 → 0.42`, `14 → 7`).
-- Step 1 check: no `OBSIDIAN.exe`/CLI/Python package; registry only shows the Obsidian notes app; `grep -ri obsidian` in repo is empty.
+- Step 1 check: no `OBSIDIAN.exe`/CLI/Python package; registry only shows the Obsidian notes app; `grep -ri obsidian` in repo is empty. User chose to wait for OBSIDIAN; Steps 2–3 paused.
