@@ -3,7 +3,7 @@ import os
 
 import numpy as np
 import torch
-from torch.utils.data import Dataset
+from torch.utils.data import Dataset, default_collate
 
 from doomagent.dm.actions import MOVE_MIRROR, TURN_MIRROR
 from doomagent.dm.auxtargets import (AUX_SIZES, DEPTH_SHAPE, ENEMY_X_BINS, ITEM_KINDS, heading_bin,
@@ -149,6 +149,10 @@ class MatchSegments(_Matches):
 
     def __getitem__(self, k):
         i, s, e, lf = self.index[k]
+        return self.sample(i, s, e, lf)
+
+    def sample(self, i, s, e, lf):
+        # one chunk [s, e) of match i; lf is the first supervised step (a window's burn-in ends there)
         ep, fr, L = self.eps[i], self._frames(i), self.seg_len
         out = self._compact(fr, ep['starts'][s], s, e) if self.compact else \
             dict(frames=torch.from_numpy(self._stacked(fr, ep['starts'], s, e)))
@@ -158,8 +162,15 @@ class MatchSegments(_Matches):
         action[:e - s] = ep['actions'][s:e]
         valid = np.arange(L) < e - s
         loss = valid & (np.arange(L) >= lf - s)
+        first = np.zeros(L, bool)
+        first[:e - s] = ep['first'][s:e]
+        prev = np.zeros((L, ep['actions'].shape[1]), np.int64)
+        if s > 0:
+            prev[0] = ep['actions'][s - 1]  # the real action before the chunk, for W_t's k_prev
+        prev[1:e - s] = ep['actions'][s:e - 1]
         out.update(vec=torch.from_numpy(vec), action=torch.from_numpy(action), loss=torch.from_numpy(loss),
-                   valid=torch.from_numpy(valid), aux_items_ok=ep['items_ok'], aux_depth_ok=ep['depth_ok'])
+                   valid=torch.from_numpy(valid), first=torch.from_numpy(first),
+                   prev_action=torch.from_numpy(prev), aux_items_ok=ep['items_ok'], aux_depth_ok=ep['depth_ok'])
         for k in AUX_STEP + ('aux_depth',):
             src = ep[k][s:e]
             pad = np.full((L,) + src.shape[1:], -1 if src.dtype == np.int64 else 0, src.dtype)
@@ -203,6 +214,86 @@ def dir_weights(ds, weights):
     return torch.tensor([per_file[it[0]] for it in ds.index], dtype=torch.double)
 
 
+class SequentialMatchLoader(MatchSegments):
+    """v5 BC/DAgger: whole matches in order, seg_len chunks, h carried by the training loop.
+
+    A fixed weighted schedule is split into groups of `bs` lanes; every lane plays one match from chunk 0
+    to the end, so W_t and the RGLRU state live across chunks and only match_first=1 resets them. The flip
+    is chosen per match, never per chunk, so a mirrored match stays mirrored for its whole length. The loop
+    gets h_out.detach() between chunks; a group starts from the model's init state.
+    """
+
+    def __init__(self, files, seg_len=DM.seg_len, stack=DM.stack, bs=16, dir_weights=None, seed=0, compact=True):
+        super().__init__(files, seg_len, 0, stack, compact=compact)
+        self.bs = bs
+        self.schedule = self._schedule(dir_weights, seed)
+        self.groups = [self.schedule[i:i + bs] for i in range(0, len(self.schedule), bs)]
+        self.n_batches = sum(max(self._n_chunks(m) for m in g) for g in self.groups)
+
+    def _schedule(self, weights, seed):
+        # largest-remainder allocation: a dir weight W gives its matches W occurrences per epoch
+        w = {os.path.normpath(d): float(x) for d, x in (weights or {}).items()}
+        raw = np.array([w.get(os.path.normpath(os.path.dirname(p)), 1.0) for p in self.files], np.float64)
+        target = max(1, int(round(raw.sum())))
+        alloc = raw / raw.sum() * target
+        count = np.floor(alloc).astype(np.int64)
+        rest = target - int(count.sum())
+        if rest:
+            count[np.argsort(-(alloc - count))[:rest]] += 1
+        sched = np.repeat(np.arange(len(self.files)), count)
+        np.random.default_rng(seed).shuffle(sched)
+        return sched.tolist()
+
+    def _n_chunks(self, i):
+        return max(1, -(-len(self.eps[i]['actions']) // self.seg_len))
+
+    def _chunk(self, i, c, flip):
+        s = c * self.seg_len
+        e = min(s + self.seg_len, len(self.eps[i]['actions']))
+        out = self.sample(i, s, e, s)
+        first = torch.zeros(self.seg_len, dtype=torch.bool)
+        first[0] = c == 0  # only the match's first step resets W_t
+        out['match_first'] = first
+        if flip:  # one decision per match, applied to every chunk of it
+            b = {k: (v[None] if torch.is_tensor(v) else torch.tensor([v])) for k, v in out.items()}
+            out = {k: v[0] for k, v in mirror_batch(b).items()}
+        return out
+
+    @staticmethod
+    def _sample(chunk):
+        # one sample as tensors (Python bools become 0-dim tensors) so default_collate can stack it
+        return {k: (v if torch.is_tensor(v) else torch.tensor(v)) for k, v in chunk.items()}
+
+    @staticmethod
+    def _flip_sample(chunk):
+        b = {k: (v[None] if torch.is_tensor(v) else torch.tensor([v])) for k, v in chunk.items()}
+        return {k: v[0] for k, v in mirror_batch(b).items()}
+
+    def epoch(self, seed):
+        rng = np.random.default_rng(seed)
+        for g in self.groups:
+            flips = [bool(rng.random() < 0.5) for _ in g]
+            n = max(self._n_chunks(m) for m in g)
+            last = [self._chunk(m, self._n_chunks(m) - 1, False) for m in g]
+            for c in range(n):
+                lanes = []
+                for j, (m, flip) in enumerate(zip(g, flips)):
+                    if c < self._n_chunks(m):
+                        z = self._chunk(m, c, False)
+                        if flip:  # one decision per match, applied to every chunk of it
+                            z = self._flip_sample(z)
+                    else:  # this lane's match ended: keep the batch shape, supervise nothing
+                        z = dict(last[j])
+                        if flip:
+                            z = self._flip_sample(z)
+                        z['loss'] = torch.zeros_like(z['loss'])
+                        z['valid'] = torch.zeros_like(z['valid'])
+                        z['first'] = torch.zeros_like(z['first'])
+                        z['match_first'] = torch.zeros_like(z['match_first'])
+                    lanes.append(self._sample(z))
+                yield default_collate(lanes)
+
+
 def expand_frames(b):
     # the (B, L, stack, H, W) frames of a batch, gathered from a compact one's uframes by fidx
     if 'uframes' not in b:
@@ -220,6 +311,11 @@ def mirror_batch(b):
     a[..., 0] = MOVE_T.to(a.device)[a[..., 0]]
     a[..., 1] = TURN_T.to(a.device)[a[..., 1]]
     out['action'] = a
+    if 'prev_action' in b:  # v5 sequential chunks carry the action across the chunk boundary
+        p = b['prev_action'].clone()
+        p[..., 0] = MOVE_T.to(p.device)[p[..., 0]]
+        p[..., 1] = TURN_T.to(p.device)[p[..., 1]]
+        out['prev_action'] = p
     if 'aux_x' in b:  # the enemy column flips; the map cell and heading of a mirrored world do not exist
         out['aux_x'] = torch.where(b['aux_x'] >= 0, ENEMY_X_BINS - 1 - b['aux_x'], b['aux_x'])
         out['aux_pos'] = torch.full_like(b['aux_pos'], -1)

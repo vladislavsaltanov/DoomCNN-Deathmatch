@@ -8,6 +8,7 @@ Replaces metric 2D grids/odometry with:
 3. FastLoopNet: drop-in recurrent architecture reusing DMNet's 3-layer CNN and 1D RGLRUCore.
 """
 import math
+from contextlib import nullcontext
 
 import torch
 import torch.nn as nn
@@ -52,7 +53,8 @@ class FastWeightMemory(nn.Module):
     - match_first resets W_t -> W0; respawn (first=1, match_first=0) preserves W_t and skips TTT on that tick.
     """
 
-    def __init__(self, d_vis: int = 512, d_fast: int = 64, action_dim: int = N_LOGITS, eta_max: float = 0.5):
+    def __init__(self, d_vis: int = 512, d_fast: int = 64, action_dim: int = N_LOGITS, eta_max: float = 0.5,
+                 gate_alpha_bias: float = 4.6):
         super().__init__()
         self.d_vis, self.d_fast, self.action_dim, self.eta_max = d_vis, d_fast, action_dim, eta_max
         self.W0 = nn.Parameter(0.02 * torch.randn(1, d_fast, d_fast))
@@ -60,8 +62,9 @@ class FastWeightMemory(nn.Module):
         self.proj_v = nn.Linear(d_vis, d_fast)
         self.gate_alpha = nn.Linear(d_vis + 1, 1)
         self.gate_eta = nn.Linear(d_vis + 1, 1)
-        # Slow decay (alpha ~ 0.99) preserves arena memory over 300-1000 step matches.
-        nn.init.constant_(self.gate_alpha.bias, 4.6)
+        # Slow decay (alpha ~ 0.99) preserves arena memory over 300-1000 step matches; v5 uses 6.0
+        # (alpha ~ 0.9975, half-life ~277 steps) so W_t holds the map for a third of a match.
+        nn.init.constant_(self.gate_alpha.bias, gate_alpha_bias)
         nn.init.constant_(self.gate_eta.bias, -1.0)
         self.eta_max = 0.5
 
@@ -106,13 +109,19 @@ class FastWeightMemory(nn.Module):
         return W_new, surprise, ttt_loss
 
     def forward_seq(self, z_seq: torch.Tensor, a_prev_seq: torch.Tensor, first_seq: torch.Tensor,
-                    match_first_seq: torch.Tensor = None, state=None, frozen: bool = False):
-        """[Query] Vectorize key/value projections over (B, T) and run lightweight FP32 recurrence over T."""
+                    match_first_seq: torch.Tensor = None, state=None, frozen: bool = False,
+                    detach_input: bool = False, detach_ttt: bool = False):
+        """[Query] Vectorize key/value projections over (B, T) and run lightweight FP32 recurrence over T.
+
+        detach_input (v5): the CNN feature is already detached in FastLoopNet.trunk; this makes the memory
+        module's own boundary explicit, so ttt_loss can train W0/proj_k/gates but never the visual body.
+        detach_ttt (v3/v4): keep only the scalar loss, not its per-step graph, to save VRAM.
+        """
         B, T, _ = z_seq.shape
         if match_first_seq is None:
             match_first_seq = first_seq
         with torch.amp.autocast(device_type=z_seq.device.type, enabled=False):
-            z_f = z_seq.float()
+            z_f = z_seq.float().detach() if detach_input else z_seq.float()
             a_f = a_prev_seq.float()
             first_f = first_seq.float()
             mfirst_f = match_first_seq.float()
@@ -144,24 +153,28 @@ class FastWeightMemory(nn.Module):
                     )
                 Ws.append(W_t)
                 surprises.append(s_t)
-                err_sum = err_sum + err_sq
+                err_sum = err_sum + (err_sq.detach() if detach_ttt else err_sq)
                 cnt_sum = cnt_sum + cnt
 
             W_all = torch.stack(Ws, dim=1)
             surprise_all = torch.stack(surprises, dim=1)
-            ttt_loss = (err_sum / (cnt_sum.clamp_min(1.0) * self.d_fast)).detach()
+            # v5 trains this loss (ttt_w); keeping the graph lets it shape W0/proj_k/gates while v_all and
+            # z_f stay detached, so the CNN never sees it.
+            ttt_loss = err_sum / (cnt_sum.clamp_min(1.0) * self.d_fast)
         return W_all, surprise_all, (W_t, z_f[:, -1]), ttt_loss
 
 
 class LoopedFastWeightPlanner(nn.Module):
     """Inner-loop planner executing K shared Transformer iterations over frozen W_t."""
 
-    def __init__(self, d_fast: int = 64, n_branches: int = 8, n_heads: int = 4, num_loops: int = 4):
+    def __init__(self, d_fast: int = 64, n_branches: int = 8, n_heads: int = 4, num_loops: int = 4,
+                 stable_loops: bool = False, loop_trunc: int = 0):
         super().__init__()
         if d_fast % n_heads != 0:
             raise ValueError(f'd_fast ({d_fast}) must be divisible by n_heads ({n_heads})')
         self.d_fast, self.n_branches, self.n_heads, self.num_loops = d_fast, n_branches, n_heads, num_loops
         self.head_dim = d_fast // n_heads
+        self.stable_loops, self.loop_trunc = stable_loops, loop_trunc  # v5: fixed-point stability, TBPTT depth
 
         self.branch_emb = nn.Parameter(0.02 * torch.randn(1, n_branches, d_fast))
         self.surprise_proj = nn.Linear(1, d_fast)
@@ -187,6 +200,8 @@ class LoopedFastWeightPlanner(nn.Module):
 
         self.readout_proj = nn.Linear(2 * d_fast, d_fast)
         self.norm_plan = RMSNorm(d_fast)
+        if stable_loops:  # v5: normalize the iteration output so K=2..8 stays at the same scale
+            self.norm_loop = RMSNorm(d_fast)
 
     def forward(self, z_fast: torch.Tensor, W_all: torch.Tensor, surprise: torch.Tensor,
                 num_loops: int = None) -> torch.Tensor:
@@ -202,20 +217,25 @@ class LoopedFastWeightPlanner(nn.Module):
         w_rms = w_f.flatten(1).pow(2).mean(dim=-1, keepdim=True).sqrt().clamp_min(1e-4).view(BT, 1, 1)
         W_eff = w_f / (w_rms * math.sqrt(self.d_fast))
 
-        for _ in range(K):
-            h = self.norm_inj(self.inj_proj(torch.cat([H, X0], dim=-1)))
-            q = F.normalize(self.proj_q(h), dim=-1, eps=1e-6)
-            imagined = torch.bmm(q, W_eff.transpose(1, 2))
-            u = h + torch.sigmoid(self.gate_w(h)) * imagined
+        for it in range(K):
+            # v5: only the last loop_trunc iterations keep the graph; earlier ones are a fixed-point warm-up.
+            ctx = torch.no_grad() if (self.training and self.loop_trunc and it < K - self.loop_trunc) else nullcontext()
+            with ctx:
+                h = self.norm_inj(self.inj_proj(torch.cat([H, X0], dim=-1)))
+                q = F.normalize(self.proj_q(h), dim=-1, eps=1e-6)
+                imagined = torch.bmm(q, W_eff.transpose(1, 2))
+                u = h + torch.sigmoid(self.gate_w(h)) * imagined
 
-            Q = self.norm_q(self.attn_q(u).view(BT, N, H_n, D_h)).transpose(1, 2)
-            K_t = self.norm_k(self.attn_k(u).view(BT, N, H_n, D_h)).transpose(1, 2)
-            V = self.attn_v(u).view(BT, N, H_n, D_h).transpose(1, 2)
-            attn_out = F.scaled_dot_product_attention(Q, K_t, V).transpose(1, 2).reshape(BT, N, self.d_fast)
-            u_bar = u + self.proj_o(attn_out)
+                Q = self.norm_q(self.attn_q(u).view(BT, N, H_n, D_h)).transpose(1, 2)
+                K_t = self.norm_k(self.attn_k(u).view(BT, N, H_n, D_h)).transpose(1, 2)
+                V = self.attn_v(u).view(BT, N, H_n, D_h).transpose(1, 2)
+                attn_out = F.scaled_dot_product_attention(Q, K_t, V).transpose(1, 2).reshape(BT, N, self.d_fast)
+                u_bar = u + self.proj_o(attn_out)
 
-            g_p = torch.sigmoid(self.prog_gate(self.norm_prog(u_bar)))
-            H = H + g_p * (u_bar - H)
+                g_p = torch.sigmoid(self.prog_gate(self.norm_prog(u_bar)))
+                H = H + g_p * (u_bar - H)
+                if self.stable_loops:
+                    H = self.norm_loop(H)
 
         return self.norm_plan(self.readout_proj(torch.cat([H.mean(dim=1), H.max(dim=1).values], dim=-1)))
 
@@ -230,18 +250,22 @@ class FastLoopNet(nn.Module):
     def __init__(self, cfg=DM, aux: bool = False, spatial: bool = False, hidden: int = 512,
                  d_fast: int = 64, n_branches: int = 8, n_heads: int = 4, num_loops: int = 4,
                  pool: str = 'flatten', ego: bool = False, modality_dropout: float = 0.15,
-                 plan_gate_on: bool = False):
+                 plan_gate_on: bool = False, decoupled_plan: bool = False):
         super().__init__()
         self.arch = 'fastloop'
         self.memory, self.aux_on, self.spatial_on, self.ego_on = True, aux, spatial, ego
         self.rnn_kind, self.hidden, self.pool_kind, self.residual = 'rg_lru', hidden, pool, False
         self.d_vis, self.d_fast = 512, d_fast
-        self.modality_dropout = modality_dropout
+        self.decoupled_plan = decoupled_plan  # v5: reflexes own all four heads; the loop only shifts move/turn
+        # v5 keeps the fast trunk available on every BC/DAgger batch; the plan gate is part of the split.
+        self.modality_dropout = 0.0 if decoupled_plan else modality_dropout
         self.num_loops_eval = None
+        self.random_loops = False  # v5 BC/DAgger: K in {2,3,4,5} per batch; PPO keeps K=4
         self.zero_plan = False
         self.frozen_memory = False  # eval ablation: keep W_t = W0, no online TTT
-        self.plan_gate_on, self.plan_drop = plan_gate_on, 0.0
-        if plan_gate_on:  # gated residual: plan starts weak (sigmoid(-2) ≈ 0.12), reflexes can lead
+        self.plan_gate_on, self.plan_drop = plan_gate_on or decoupled_plan, 0.0
+        self.last_ttt_loss, self.last_logits_reflex = None, None
+        if self.plan_gate_on:  # gated residual: plan starts weak (sigmoid(-2) ≈ 0.12), reflexes can lead
             self.plan_gate = nn.Parameter(torch.full((d_fast,), -2.0))
         self.last_diag = {}
 
@@ -258,19 +282,28 @@ class FastLoopNet(nn.Module):
 
         self.gru = make_rnn('rg_lru', self.d_vis + VEC_DIM, hidden)
         self.proj_z = nn.Linear(self.d_vis, d_fast)
-        self.fast_mem = FastWeightMemory(d_vis=self.d_vis, d_fast=d_fast, action_dim=N_LOGITS)
+        self.fast_mem = FastWeightMemory(d_vis=self.d_vis, d_fast=d_fast, action_dim=N_LOGITS,
+                                         gate_alpha_bias=6.0 if decoupled_plan else 4.6)
         self.planner = LoopedFastWeightPlanner(d_fast=d_fast, n_branches=n_branches, n_heads=n_heads,
-                                               num_loops=num_loops)
+                                               num_loops=num_loops, stable_loops=decoupled_plan,
+                                               loop_trunc=2 if decoupled_plan else 0)
 
-        actor_in = hidden + d_fast + 1
+        actor_in = hidden if decoupled_plan else hidden + d_fast + 1
         self.head = nn.Linear(actor_in, N_LOGITS)
+        if decoupled_plan:  # v5: the loop adds a residual to move/turn only; fire/weapon stay reflex-only
+            self.plan_nav_head = nn.Linear(d_fast, HEAD_SIZES[0] + HEAD_SIZES[1])
+            nn.init.normal_(self.plan_nav_head.weight, std=0.01)
+            nn.init.zeros_(self.plan_nav_head.bias)
+        aux_in = hidden if decoupled_plan else actor_in
+        spatial_in = hidden + d_fast if decoupled_plan else actor_in
         if aux:
-            self.aux = nn.Linear(actor_in, sum(AUX_SIZES.values()))
+            self.aux = nn.Linear(aux_in, sum(AUX_SIZES.values()))
         if spatial:
-            self.spatial = nn.Linear(actor_in, sum(SPATIAL_SIZES.values()))
-            self.fwd = nn.Sequential(nn.Linear(actor_in + FUT_IN, 256), nn.ReLU(), nn.Linear(256, FUT_OUT))
+            self.spatial = nn.Linear(spatial_in, sum(SPATIAL_SIZES.values()))
+            self.fwd = nn.Sequential(nn.Linear(spatial_in + FUT_IN, 256), nn.ReLU(), nn.Linear(256, FUT_OUT))
         if ego:
-            self.ego = nn.Linear(actor_in, EGO_OUT)
+            self.ego = nn.Linear(aux_in, EGO_OUT)
+        self.z_dim = hidden + d_fast + (0 if decoupled_plan else 1)
 
     @property
     def state_size(self) -> int:
@@ -344,18 +377,25 @@ class FastLoopNet(nn.Module):
             # Zero out prev_action on reset ticks so stale actions never enter k_prev.
             a_prev_seq = a_prev_seq.masked_fill((first_b | mfirst_b).unsqueeze(-1), 0.0)
 
+        feat_mem = feat.detach() if self.decoupled_plan else feat  # v5: System 2 cannot pull the visual CNN
         W_all, surprise_all, (W_last, z_last), ttt_loss = self.fast_mem.forward_seq(
-            feat, a_prev_seq, first_b, mfirst_b, state=(w_0, zp_0), frozen=self.frozen_memory
+            feat_mem, a_prev_seq, first_b, mfirst_b, state=(w_0, zp_0), frozen=self.frozen_memory,
+            detach_input=self.decoupled_plan, detach_ttt=not self.decoupled_plan
         )
+        self.last_ttt_loss = ttt_loss
 
         # Bottleneck fix: flatten (B, T) once and execute LoopedFastWeightPlanner in a single batch.
         BT = B * T
-        z_fast = self.proj_z(feat).reshape(BT, self.d_fast)
+        z_fast = self.proj_z(feat_mem).reshape(BT, self.d_fast)
+        surprise_in = torch.log1p(surprise_all.clamp_min(0.0)) if self.decoupled_plan else surprise_all
+        k = self.num_loops_eval
+        if self.random_loops and self.training:  # v5 BC/DAgger: random depth, PPO keeps K=4 for logp parity
+            k = int(torch.randint(2, 6, (1,), device=dev).item())
         plan_vec = self.planner(
             z_fast,
             W_all.reshape(BT, self.d_fast, self.d_fast),
-            surprise_all.reshape(BT, 1),
-            num_loops=self.num_loops_eval,
+            surprise_in.reshape(BT, 1),
+            num_loops=k,
         )
         if self.training and self.plan_drop > 0.0:
             # training only: drop the whole planner path for a window, so the CNN + 1D core learn the reflexes
@@ -372,8 +412,11 @@ class FastLoopNet(nn.Module):
             mask = (torch.rand(BT, 1, device=dev) >= self.modality_dropout).to(h_actor.dtype) / keep_p
             h_actor = h_actor * mask
 
-        z_out = torch.cat([h_actor, plan_vec.to(h_actor.dtype), surprise_all.reshape(BT, 1).to(h_actor.dtype)], dim=-1)
-        z_out = z_out.view(B, T, -1)
+        if self.decoupled_plan:  # v5: no raw surprise in the head; the plan only reaches move/turn logits
+            z_out = torch.cat([h_actor, plan_vec.to(h_actor.dtype)], dim=-1).view(B, T, -1)
+        else:
+            z_out = torch.cat([h_actor, plan_vec.to(h_actor.dtype), surprise_all.reshape(BT, 1).to(h_actor.dtype)],
+                              dim=-1).view(B, T, -1)
 
         with torch.no_grad():
             w_norms = W_all.flatten(2).norm(dim=-1).mean()
@@ -389,18 +432,34 @@ class FastLoopNet(nn.Module):
         a_last = a_prev_seq[:, -1]
         return z_out, self._pack_state(h1d_last, W_last, z_last, a_last)
 
+    def policy_logits(self, z: torch.Tensor) -> torch.Tensor:
+        """[Query] Action logits from the actor vector; v5 adds the loop's residual to move/turn only."""
+        if not self.decoupled_plan:
+            return self.head(z)
+        h, plan = z[..., :self.hidden], z[..., self.hidden:]
+        reflex = self.head(h)
+        self.last_logits_reflex = reflex
+        m, t = HEAD_SIZES[0], HEAD_SIZES[1]
+        delta = self.plan_nav_head(plan)
+        return torch.cat([reflex[..., :m + t] + delta, reflex[..., m + t:]], dim=-1)
+
+    def reflex_logits(self, z: torch.Tensor) -> torch.Tensor:
+        """[Query] The pure reflex logits (v5) or the only logits (v3/v4)."""
+        return self.head(z[..., :self.hidden]) if self.decoupled_plan else self.head(z)
+
     def outputs(self, z: torch.Tensor, aux: bool = True, fut: torch.Tensor = None):
         """[Query] Compute action logits and optional aux/spatial/ego head outputs."""
         out = {}
+        h = z[..., :self.hidden] if self.decoupled_plan else z
         if aux and self.aux_on:
-            out.update(zip(AUX_SIZES, torch.split(self.aux(z), list(AUX_SIZES.values()), dim=-1)))
+            out.update(zip(AUX_SIZES, torch.split(self.aux(h), list(AUX_SIZES.values()), dim=-1)))
         if aux and self.spatial_on:
             out.update(zip(SPATIAL_SIZES, torch.split(self.spatial(z), list(SPATIAL_SIZES.values()), dim=-1)))
             if fut is not None:
                 out['fwd'] = self.fwd(torch.cat([z, fut.to(z.dtype)], -1))
         if aux and self.ego_on:
-            out['ego_visited'], out['ego_path'] = torch.split(self.ego(z), [EGO_VISITED, EGO_OUT - EGO_VISITED], dim=-1)
-        return self.head(z), out or None
+            out['ego_visited'], out['ego_path'] = torch.split(self.ego(h), [EGO_VISITED, EGO_OUT - EGO_VISITED], dim=-1)
+        return self.policy_logits(z), out or None
 
     def forward(self, frames: torch.Tensor, vec: torch.Tensor, h: torch.Tensor = None,
                 first: torch.Tensor = None, match_first: torch.Tensor = None,

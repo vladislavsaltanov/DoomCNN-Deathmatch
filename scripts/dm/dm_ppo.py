@@ -22,6 +22,9 @@ if __name__ == '__main__':
     ap.add_argument('--region-once', action='store_true', help='pay rare-region exploration bonus at most once per match')
     ap.add_argument('--seg-len', type=int, help='override M1 training window length (burn-in = seg_len // 4)')
     ap.add_argument('--plan-gate', action='store_true', help='FastLoop v4: gated plan residual (gate starts near 0)')
+    ap.add_argument('--decoupled-plan', action='store_true',
+                    help='FastLoop v5: reflex heads + loop residual only on move/turn, stop-grad to the CNN')
+    ap.add_argument('--d-fast', type=int, default=None, help='FastLoop memory width (default: from --init or 64)')
     ap.add_argument('--maps', nargs='+', help='train/val map mix (e.g. map02 map03 map04; map05 forbidden)')
     ap.add_argument('--pwad', help='extra WAD file for non-map02 maps in --maps')
     ap.add_argument('--maps-file', help='OBSIDIAN manifest (train maps + pwad + val_ood); overrides --maps/--pwad')
@@ -34,7 +37,7 @@ if __name__ == '__main__':
                gamma=float, seed=int, weapon_switch_w=float, weak_weapon_w=float, medkit_low_w=float,
                medkit_search_w=float, medkit_high_pen=float, chase_find_w=float, chase_kill_w=float,
                rapid_hit_w=float, hesitate_w=float, dmg_taken_w=float, osc_w=float, turn_smooth_w=float,
-               strong_hit_w=float, plan_drop=float)
+               strong_hit_w=float, plan_drop=float, ttt_w=float)
     for k, t in num.items():
         ap.add_argument('--' + k.replace('_', '-'), type=t)
     a = ap.parse_args()
@@ -46,6 +49,8 @@ if __name__ == '__main__':
     from doomagent.dm.ppo import PPOCfg, map_variants, run
     from doomagent.dm.rlenv import PARTS
     cfg = replace(DM, seg_len=a.seg_len, burn_in=a.seg_len // 4) if a.seg_len else DM
+    if a.ttt_w is None and a.decoupled_plan:
+        a.ttt_w = 0.05
     pc = PPOCfg()
     if a.scratch:
         pc = replace(pc, ks=0.0, ks_end=0.0, prior=0.0, prior_end=0.0, warmup=0, lr=2.5e-4, lr_end=0.1)
@@ -78,4 +83,4 @@ if __name__ == '__main__':
         assert k in PARTS, f'unknown reward part {k!r}'
         reward[k] = float(w)
     print(run(a.out, None if a.scratch else a.init, pc, reward, cfg=cfg, plan=plan, variants=variants,
-              arch=a.arch, plan_gate=a.plan_gate))
+              arch=a.arch, plan_gate=a.plan_gate, decoupled_plan=a.decoupled_plan, d_fast=a.d_fast))

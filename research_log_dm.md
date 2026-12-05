@@ -644,3 +644,23 @@
   - `path` валидатор не сохраняет (в его `eval_map` нет этого поля), поэтому сравнение `path` до/после по этому прогону недоступно; на 23 train-картах демо v4 имели `path 26 620` при `stuck 0.37%`, и FSM там почти не срабатывает.
 - **Сплит.** `configs/dm/obsidian_dm_v1.json` не менял: 23 train + 5 val_ood, чтобы сравнение v4/v5 шло на одном пуле. MAP09 теперь проходит teacher-gate и может быть добавлен в train после сбора 2–4 демо на нём; это отдельное решение перед длинным прогоном.
 - **Файлы:** `src/doomagent/dm/teacher.py`, `tests/dm/test_dm_teacher.py`, `reports/dm/s1_teacher_validation.json`.
+
+## 2026-12-05, FastLoopNet v5, Шаг 2: разделение рефлексов и памяти, честная `W_t`, стабильная петля
+- **2.1. Жёсткое разделение System 1 / System 2 (`fastloop.py`).**
+  - `FastLoopNet(..., decoupled_plan=True)` — режим v5; старые чекпоинты без `plan_nav_head.weight` грузятся как v3/v4 (`decoupled_plan=False`).
+  - `modality_dropout` принудительно `0.0`: быстрый ствол `CNN -> RGLRUCore` доступен на каждом батче.
+  - `feat.detach()` уходит в `fast_mem.forward_seq(..., detach_input=True)` и в `proj_z`; внутри памяти `z_f` тоже detached. TTT и петля не могут тянуть градиент в CNN.
+  - `head` читает только `h_actor` и выдаёт все 4 головы (`logits_reflex`). `aux`/`ego` читают `h_actor`, `spatial`/`fwd` — `[h_actor, plan_vec_gated]`.
+  - `plan_nav_head: Linear(d_fast, MOVE+TURN)` (std 0.01, bias 0) прибавляет residual только к move/turn: `logits = cat([reflex[:M+T] + delta, reflex[M+T:]])`. Fire/weapon архитектурно не видят петлю. При `zero_plan` `plan_vec=0` → `delta = bias = 0`, остаётся чистая RGLRU-политика.
+  - Сырой `surprise` больше не конкатенируется в `z_out`; в планировщик идёт `torch.log1p(surprise.clamp_min(0))`.
+  - В BC/DAgger добавлен `--reflex-w` (по умолчанию 0.3 при `--decoupled-plan`): `loss += reflex_w * bc_loss(logits_reflex, a, m)`. `--plan-drop` работает как раньше.
+- **2.2. Настоящее обучение `W_t`.**
+  - `ttt_loss` в `forward_seq` больше не detached; `v_all` остаётся detached-целью, `k_all` считается от detached `z`. `--ttt-w` (0.2 BC/DAgger, 0.05 PPO) добавляет его в лосс; градиент доходит до `W0`, `proj_k`, `gate_alpha`, `gate_eta`, но не до CNN.
+  - `gate_alpha.bias` для v5 инициализируется `6.0` (alpha ≈ 0.9975, полураспад ~277 шагов) вместо 4.6.
+  - `SequentialMatchLoader` (`data.py`): фиксированное расписание матчей с весами каталогов (largest-remainder), группы по `bs` «полос», каждый матч играется от чанка 0 до конца; `h = h_out.detach()` переносится между 32-шаговыми чанками, в батч идут реальные `first` (респавны), `match_first` (только шаг 0 матча) и `prev_action` через границу. `hflip` выбирается на матч и применяется ко всем его чанкам. `--seq-matches` включает режим; `W_t` живёт весь матч, TBPTT остаётся 32 шага.
+  - `--d-fast` проброшен в `dm.train` и `dm_ppo.py` (по умолчанию 64 или из `--init`); в v5 smoke проверено 128.
+- **2.3. Стабилизация петли.**
+  - v5-планировщик получает `norm_loop` (RMSNorm на выходе итерации `H = H + g_p*(u_bar-H)`), input injection `X0` сохранён на каждом шаге.
+  - В обучении `K` случайно из `{2,3,4,5}` (флаг `random_loops`, только v5); первые `K-2` итерации идут под `torch.no_grad()` (`loop_trunc=2`), градиент — только через последние 2. В eval `K=4` по умолчанию, `--num-loops` переопределяет. PPO принудительно `random_loops=False`, `K=4` в collect и update.
+- **Обратная совместимость.** `net_from_state` строит v5 только при наличии `plan_nav_head.weight`; v3b/bc_v4 грузятся без изменений. `init_from` для v5 срезает у v3/v4-голов первые `hidden` столбцов (`head`, `aux`, `ego`) и первые `hidden+d_fast` (`spatial`, `fwd`), отбрасывая старый столбец surprise; новые `plan_nav_head`/`norm_loop`/`plan_gate` остаются свежими. Для v3/v4 `forward_seq(..., detach_ttt=True)` сохраняет старое потребление VRAM (иначе тест бюджета 3 ГБ падал на 3.4 ГБ).
+- **Файлы:** `src/doomagent/dm/fastloop.py`, `model.py`, `train.py`, `ppo.py`, `agent.py`, `data.py`, `scripts/dm/dm_ppo.py`. Тесты и smoke — в Шаге 3.

@@ -88,6 +88,7 @@ class PPOCfg:
     region_once: bool = False    # pay rare-region bonus at most once per match
     plan_drop: float = 0.0       # training only: chance to zero the FastLoop planner path for a whole window
     plan_gate: bool = False      # FastLoop v4: gated plan residual, gate starts near zero
+    ttt_w: float = 0.0           # v5: weight of the TTT next-state loss (trains W0/proj_k/gates)
     weapon_switch_w: float = 0.0
     weak_weapon_w: float = 0.0
     medkit_low_w: float = 0.0
@@ -336,7 +337,7 @@ class Collector:
                 z, h_out = model.trunk(self.stack[:, None], vec[:, None], h, first[:, None],
                                        match_first=mf[:, None], prev_actions=self.prev_action[:, None])
                 z_f = z[:, 0].float()
-                logits = model.head(z[:, 0]).float()
+                logits = model.policy_logits(z[:, 0]).float()
             return logits, critic(z_f, vec, priv), h_out
         z, h_out = model.trunk(self.stack[:, None], vec[:, None], h, first[:, None])
         logits = model.head(z[:, 0])
@@ -526,13 +527,15 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
                 else:
                     ex, ep = extra_losses(model, out, mb, mask, dev, pc.aux_w, pc.spatial_w)
                 loss = pg - pc.ent * ent.sum(-1).mean() + ks_w * ks + ex
+                if pc.ttt_w > 0 and getattr(model, 'last_ttt_loss', None) is not None:
+                    loss = loss + pc.ttt_w * model.last_ttt_loss
                 if prior is not None:
                     with torch.no_grad():
                         with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev.type == 'cuda'):
                             zp, _ = (prior.trunk(mb['frames'], mb['vec'], h0, mb['first'],
                                                  match_first=mb.get('match_first'), prev_actions=pa)
                                      if is_fl else prior.trunk(mb['frames'], mb['vec'], h0, mb['first']))
-                            pl = prior.head(zp).float()
+                            pl = prior.policy_logits(zp).float()
                     pk = prior_kl(logits, pl, pc.temp, skip_weapon=pc.weapon_switch_w > 0.0).mean()
                     loss = loss + prior_w * pk
                     parts['prior_kl'] = pk.item()
@@ -626,7 +629,7 @@ def _effective_reward(pc, reward):
 
 
 def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, variants=None, arch='dmnet',
-        plan_gate=False):
+        plan_gate=False, decoupled_plan=False, d_fast=None):
     # PPO from init (a save_model .pt; None: a fresh M1 with every head, PPO from scratch) into folder out;
     # restarts from out/state.pt if it is there. plan: the evaluation plan (val_plan; [] for none)
     reward = _effective_reward(pc, reward)
@@ -635,7 +638,18 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
     dev = pick_device()
     torch.manual_seed(pc.seed)
     torch.backends.cudnn.benchmark = True
-    if init:
+    if decoupled_plan:
+        from doomagent.dm.fastloop import FastLoopNet
+        from doomagent.dm.model import init_from
+        ref = load_model(init, cfg) if init else None
+        model = FastLoopNet(cfg, aux=True, spatial=True, hidden=ref.hidden if ref else 512,
+                            d_fast=d_fast or (ref.d_fast if ref else 64),
+                            n_branches=ref.planner.n_branches if ref else 8,
+                            pool=ref.pool_kind if ref else 'flatten',
+                            plan_gate_on=True, decoupled_plan=True).to(dev)
+        if ref is not None:
+            init_from(model, ref.state_dict())
+    elif init:
         model = load_model(init, cfg).to(dev)
         if arch == 'fastloop' and plan_gate and not getattr(model, 'plan_gate_on', False):
             from doomagent.dm.fastloop import FastLoopNet
@@ -653,7 +667,8 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         model.modality_dropout = 0.0
     if getattr(model, 'arch', '') == 'fastloop':
         model.plan_drop = pc.plan_drop
-    critic = Critic(model.head.in_features).to(dev)
+        model.random_loops = False  # v5 PPO: K=4 in collect() and update(), so old/new logp match
+    critic = Critic(getattr(model, 'z_dim', model.head.in_features)).to(dev)
     prior = None
     if init and pc.prior > 0:
         prior = load_model(init, cfg).to(dev).eval()
@@ -676,6 +691,7 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
     with open(os.path.join(out, 'config.json'), 'w') as fh:
         json.dump(dict(init=init, ppo=asdict(pc), reward=reward, parts=PARTS, memory=model.memory,
                        aux=model.aux_on, spatial=model.spatial_on, seg_len=cfg.seg_len,
+                       decoupled_plan=getattr(model, 'decoupled_plan', False), d_fast=getattr(model, 'd_fast', None),
                        variants=[v.name for v in variants]), fh, indent=1)
     plan = val_plan() if plan is None else plan
     log_path = os.path.join(out, 'log.jsonl')
@@ -740,6 +756,7 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
                        demo_w=demo_w if demo is not None else 0.0,
                        collect_s=t1 - t0, update_s=time.time() - t1,
                        fps=(step - s_start) / (time.time() - t_start), reward=float(roll['reward'].mean()),
+                       vram_gb=torch.cuda.max_memory_allocated() / 1e9 if str(dev).startswith('cuda') else 0.0,
                        **{'step_' + k: float(x) for k, x in zip(PARTS, parts)}, **u, **match_numbers(col.matches))
             col.matches = []
             log(row)

@@ -171,7 +171,10 @@ class DMNet(nn.Module):
                 out['fwd'] = self.fwd(torch.cat([z, fut.to(z.dtype)], -1))
         if aux and self.ego_on:
             out['ego_visited'], out['ego_path'] = torch.split(self.ego(z), [EGO_VISITED, EGO_OUT - EGO_VISITED], dim=-1)
-        return self.head(z), out or None
+        return self.policy_logits(z), out or None
+
+    def policy_logits(self, z):
+        return self.head(z)
 
     def forward(self, frames, vec, h=None):
         logits, h_out, _ = self.forward_aux(frames, vec, h, aux=False)
@@ -355,10 +358,20 @@ def save_model(model, path):
 
 
 def init_from(model, state):
-    # the weights of state in model; heads model has and state lacks (auxiliary, spatial) keep their fresh init
-    missing, unexpected = model.load_state_dict(state, strict=False)
+    # the weights of state in model; heads model has and state lacks (auxiliary, spatial) keep their fresh init.
+    # v5 takes the h_actor (and h_actor + plan) columns of a v3/v4 head and drops the old surprise column.
+    target = model.state_dict()
+    fit = {}
+    for k, v in state.items():
+        t = target.get(k)
+        if t is None or v.shape == t.shape:
+            fit[k] = v
+        elif v.dim() == t.dim() and v.shape[0] == t.shape[0] and v.shape[1] > t.shape[1]:
+            fit[k] = v[:, :t.shape[1]].contiguous()
+    missing, unexpected = model.load_state_dict(fit, strict=False)
     bad = list(unexpected) + [k for k in missing
-                              if not k.startswith(('aux.', 'spatial.', 'fwd.', 'ego.', 'plan_gate'))]
+                              if not k.startswith(('aux.', 'spatial.', 'fwd.', 'ego.', 'plan_gate',
+                                                   'plan_nav_head.', 'norm_loop.', 'planner.norm_loop.'))]
     if bad:
         raise RuntimeError(f'init_from: keys do not match: {bad[:6]}')
     return model
@@ -374,7 +387,8 @@ def net_from_state(state, cfg=DM, memory=None):
         return FastLoopNet(cfg, aux='aux.weight' in state, spatial='spatial.weight' in state,
                            hidden=hidden, d_fast=d_fast, n_branches=n_branches,
                            pool=pool_from_state(state), ego='ego.weight' in state,
-                           plan_gate_on='plan_gate' in state)
+                           plan_gate_on='plan_gate' in state,
+                           decoupled_plan='plan_nav_head.weight' in state)
     has_core = 'gru.weight_ih_l0' in state or 'gru.lam' in state
     memory = has_core if memory is None else memory
     rnn, hidden = rnn_from_state(state) if memory else ('gru', 512)

@@ -56,7 +56,7 @@ class DMAgent:
             mfirst_t = torch.tensor([[bool(self._match_start or self.h is None)]], device=self.dev)
             with torch.amp.autocast(device_type=self.dev.type, dtype=torch.bfloat16, enabled=self.dev.type == 'cuda'):
                 z_out, h_out = m.trunk(f, v, self.h, first=first_t, match_first=mfirst_t, prev_actions=self._prev_action)
-                logits = m.head(z_out)[0, 0].float()
+                logits = m.policy_logits(z_out)[0, 0].float()
             self._match_start = False
             self.h = h_out
             return logits, z_out[0, 0, :m.hidden], z_out, None, None

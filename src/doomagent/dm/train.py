@@ -187,15 +187,21 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
           val=None, init=None, conv_init=None, seed=0, workers=2, eval_workers=4, max_minutes=None,
           holdout=0.05, clip=1.0, cfg=DM, live_dir=None, aux_w=0.0, spatial_w=0.0, dir_weights=None,
           rnn='gru', hidden=512, rnn_residual=False, memory_dropout=0.0, no_map_pose=False, pool='flatten',
-          aug_shift=0, aug_jitter=0.0, ego_w=0.0, arch='dmnet', fastloop_loops=4, plan_drop=0.0, plan_gate=False):
+          aug_shift=0, aug_jitter=0.0, ego_w=0.0, arch='dmnet', fastloop_loops=4, plan_drop=0.0, plan_gate=False,
+          decoupled_plan=False, reflex_w=0.0, ttt_w=0.0, d_fast=None, seq_matches=False):
     assert kind in ('m0', 'm1')
     torch.manual_seed(seed)
     dev, memory = pick_device(), kind == 'm1'
+    ref = None
     if init and memory:  # a start model brings its own recurrent core (kind, units): it wins over rnn/hidden
         ref = load_model(init, cfg)
         arch = getattr(ref, 'arch', arch)
         if ref.memory:
             rnn, hidden, rnn_residual, pool = ref.rnn_kind, ref.hidden, ref.residual, ref.pool_kind
+        if getattr(ref, 'arch', '') == 'fastloop':
+            decoupled_plan = decoupled_plan or getattr(ref, 'decoupled_plan', False)
+            d_fast = d_fast or ref.d_fast
+    d_fast = d_fast or 64
     torch.backends.cudnn.benchmark = True  # the frame shapes are fixed
     train_files, hold_files = split_holdout(dirs, holdout)
     make = (lambda fs: MatchSegments(fs, cfg.seg_len, cfg.burn_in, cfg.stack, compact=True, ego=ego_w > 0)) if memory else \
@@ -203,10 +209,20 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
     bs = max(1, batch_steps // cfg.seg_len) if memory else batch_steps
     # workers live through all epochs: on Windows each new one would re-import and get the labels again
     ds = make(train_files)
-    sampler = WeightedRandomSampler(dir_weights_of(ds, dir_weights), len(ds)) if dir_weights else None
-    dl = DataLoader(ds, batch_size=bs, shuffle=sampler is None, sampler=sampler, num_workers=workers,
-                    pin_memory=dev == 'cuda', persistent_workers=workers > 0,
-                    prefetch_factor=4 if workers else None)
+    seq = None
+    if seq_matches:
+        if not memory:
+            raise ValueError('--seq-matches is for M1 windows')
+        from doomagent.dm.data import SequentialMatchLoader
+        seq = SequentialMatchLoader(train_files, cfg.seg_len, cfg.stack, bs=bs, dir_weights=dir_weights, seed=seed)
+        n_batches = seq.n_batches
+        dl = None
+    else:
+        sampler = WeightedRandomSampler(dir_weights_of(ds, dir_weights), len(ds)) if dir_weights else None
+        dl = DataLoader(ds, batch_size=bs, shuffle=sampler is None, sampler=sampler, num_workers=workers,
+                        pin_memory=dev == 'cuda', persistent_workers=workers > 0,
+                        prefetch_factor=4 if workers else None)
+        n_batches = len(dl)
     hold = make(hold_files) if hold_files else None
     if ego_w > 0 and not memory:
         raise ValueError('the egocentric targets are for M1 (windows)')
@@ -217,8 +233,9 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
         if not memory:
             raise ValueError('fastloop requires m1 (sequential windows)')
         model = FastLoopNet(cfg, aux=aux_w > 0, spatial=spatial_w > 0, hidden=hidden,
+                            d_fast=d_fast, n_branches=ref.planner.n_branches if ref is not None else 8,
                             num_loops=fastloop_loops, pool=pool, ego=ego_w > 0,
-                            plan_gate_on=plan_gate).to(dev)
+                            plan_gate_on=plan_gate, decoupled_plan=decoupled_plan).to(dev)
     else:
         model = DMNet(cfg, memory, aux=aux_w > 0, spatial=spatial_w > 0, rnn=rnn, hidden=hidden,
                       residual=rnn_residual, pool=pool, ego=ego_w > 0).to(dev)
@@ -226,45 +243,63 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
     is_fl = arch == 'fastloop'
     if is_fl:
         model.plan_drop = plan_drop
+        model.random_loops = decoupled_plan  # v5 BC/DAgger: K in {2,3,4,5}; PPO switches this off
     if init:
         init_from(model, load_model(init, cfg).state_dict())  # a start without spatial heads gets fresh ones
     if conv_init:
         load_conv(model, conv_init)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, epochs * len(dl)))
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, epochs * n_batches))
     val = val_plan() if val is None else val
     config = dict(kind=kind, arch=arch, dirs=list(dirs), epochs=epochs, lr=lr, batch_steps=batch_steps, hflip=hflip,
                   aug=aug, init=init, conv_init=conv_init, seed=seed, clip=clip, aux_w=aux_w, spatial_w=spatial_w,
                   dir_weights=dir_weights, rnn=rnn, hidden=hidden, seg_len=cfg.seg_len, burn_in=cfg.burn_in,
                   rnn_residual=rnn_residual, memory_dropout=memory_dropout, no_map_pose=no_map_pose, pool=pool,
                   aug_shift=aug_shift, aug_jitter=aug_jitter, ego_w=ego_w, fastloop_loops=fastloop_loops,
-                  plan_drop=plan_drop, plan_gate=plan_gate,
+                  plan_drop=plan_drop, plan_gate=plan_gate, decoupled_plan=decoupled_plan, reflex_w=reflex_w,
+                  ttt_w=ttt_w, d_fast=d_fast, seq_matches=seq_matches,
                   val=[(v.name, len(s)) for v, s in val], train_files=train_files,
                   holdout_files=hold_files)
-    live, log, best, t0, stop = Live(out, len(dl), epochs), [], -float('inf'), time.time(), False
+    live, log, best, t0, stop = Live(out, n_batches, epochs), [], -float('inf'), time.time(), False
     for epoch in range(1, epochs + 1):
         sums, n = dict(ce=0.0, acc=0.0, aux=0.0, spatial=0.0, ego=0.0), 0
         fl_sums = dict(ttt_loss=0.0, w_norm=0.0, plan_std=0.0, grad_W0=0.0, grad_proj_k=0.0, grad_planner=0.0)
-        for i, batch in enumerate(dl, 1):
+        h_seq = None
+        it = seq.epoch(seed + epoch) if seq is not None else dl
+        for i, batch in enumerate(it, 1):
             batch = _device(batch, dev)
-            if hflip and torch.rand(()) < 0.5:
+            if seq is None and hflip and torch.rand(()) < 0.5:
                 batch = mirror_batch(batch)
             if aug_shift or aug_jitter:
                 batch = _window_aug(batch, aug_shift, aug_jitter)
             if aug:
                 batch = _augment(batch)
             f, v, a, m = _to_model(batch, memory, dev)
-            pa = None
+            pa, first_b, mfirst_b, h_in = None, None, None, None
             if is_fl:
-                pa = torch.zeros_like(a)
-                pa[:, 1:] = a[:, :-1]
+                if seq is not None:
+                    pa, first_b, mfirst_b = batch['prev_action'].to(dev), batch['first'].to(dev), batch['match_first'].to(dev)
+                    if h_seq is not None and (h_seq.shape[1] != f.shape[0] or bool(mfirst_b[:, 0].all())):
+                        h_seq = None
+                    h_in = h_seq
+                else:
+                    pa = torch.zeros_like(a)
+                    pa[:, 1:] = a[:, :-1]
             with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev == 'cuda'):
-                logits, _, aux = (model.forward_aux(f, v, fut=_fut(model, batch, memory, dev), prev_actions=pa)
-                                  if is_fl else model.forward_aux(f, v, fut=_fut(model, batch, memory, dev)))
+                logits, h_out, aux = (model.forward_aux(f, v, h_in, fut=_fut(model, batch, memory, dev),
+                                                        first=first_b, match_first=mfirst_b, prev_actions=pa)
+                                      if is_fl else model.forward_aux(f, v, fut=_fut(model, batch, memory, dev)))
                 logits = logits.float()
                 loss, parts = bc_loss(logits, a, m)
+                if reflex_w > 0 and getattr(model, 'decoupled_plan', False):
+                    lr_loss, _ = bc_loss(model.last_logits_reflex, a, m)  # v5: the reflex head on every step
+                    loss = loss + reflex_w * lr_loss
+                if ttt_w > 0 and model.last_ttt_loss is not None:
+                    loss = loss + ttt_w * model.last_ttt_loss  # v5: W0/proj_k/gates learn transitions
                 le, ep = _extra_losses(model, aux, batch, m, dev, aux_w, spatial_w, no_map_pose, ego_w)
                 loss = loss + le
+            if seq is not None:
+                h_seq = h_out.detach()
             parts['aux'], parts['spatial'], parts['ego'] = ep.get('aux', 0.0), ep.get('spatial', 0.0), ep.get('ego', 0.0)
             opt.zero_grad()
             loss.backward()
@@ -298,6 +333,8 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
                    train_spatial=sums['spatial'] / max(n, 1), train_ego=sums['ego'] / max(n, 1))
         if is_fl and n > 0:
             row.update({k: val / n for k, val in fl_sums.items()})
+        if is_fl and dev == 'cuda':
+            row['vram_gb'] = torch.cuda.max_memory_allocated() / 1e9
         if hold is not None:
             metrics, conf = holdout_metrics(model, hold, memory, dev, bs)
             row.update(metrics)
@@ -371,7 +408,20 @@ if __name__ == '__main__':  # loader and evaluation processes re-import this fil
                     help='training only: chance to zero the FastLoop planner path for a whole window')
     ap.add_argument('--plan-gate', action='store_true',
                     help='FastLoop v4: gated plan residual (gate starts near zero)')
+    ap.add_argument('--decoupled-plan', action='store_true',
+                    help='FastLoop v5: reflex heads + loop residual only on move/turn, stop-grad to the CNN')
+    ap.add_argument('--seq-matches', action='store_true',
+                    help='v5: whole matches in order, carrying h/W_t across seg_len chunks')
+    ap.add_argument('--reflex-w', type=float, default=None,
+                    help='v5: BC weight of the pure reflex logits (default 0.3 with --decoupled-plan)')
+    ap.add_argument('--ttt-w', type=float, default=None,
+                    help='v5: weight of the TTT next-state loss (default 0.2 with --decoupled-plan)')
+    ap.add_argument('--d-fast', type=int, default=None, help='FastLoop memory width (default 64)')
     a = ap.parse_args()
+    if a.reflex_w is None:
+        a.reflex_w = 0.3 if a.decoupled_plan else 0.0
+    if a.ttt_w is None:
+        a.ttt_w = 0.2 if a.decoupled_plan else 0.0
     cfg = replace(DM, seg_len=a.seg_len, burn_in=a.seg_len // 4) if a.seg_len != DM.seg_len else DM
     val = {'full': None, 'base': [(BASE, VAL_SEEDS)], 'base10': [(BASE, VAL_SEEDS[:10])], 'none': []}[a.val]
     print('best val_score:', train(a.kind, a.dirs, a.out, a.epochs, a.lr, batch_steps=a.batch_steps, eval_every=a.eval_every,
@@ -381,6 +431,8 @@ if __name__ == '__main__':  # loader and evaluation processes re-import this fil
                                    aug_shift=a.aug_shift, aug_jitter=a.aug_jitter, ego_w=a.ego,
                                    arch=a.arch, fastloop_loops=a.fastloop_loops,
                                    plan_drop=a.plan_drop, plan_gate=a.plan_gate,
+                                   decoupled_plan=a.decoupled_plan, reflex_w=a.reflex_w, ttt_w=a.ttt_w,
+                                   d_fast=a.d_fast, seq_matches=a.seq_matches,
                                    workers=a.workers, eval_workers=a.eval_workers,
                                    max_minutes=a.max_minutes, live_dir=None if a.no_live else 'runs/dm/live',
                                    aux_w=a.aux, spatial_w=a.spatial,
