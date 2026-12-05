@@ -202,6 +202,10 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
             decoupled_plan = decoupled_plan or getattr(ref, 'decoupled_plan', False)
             d_fast = d_fast or ref.d_fast
     d_fast = d_fast or 64
+    if decoupled_plan and arch != 'fastloop':
+        raise ValueError('--decoupled-plan needs --arch fastloop (or a fastloop --init)')
+    if seq_matches and ego_w > 0:
+        raise ValueError('--seq-matches does not build ego targets')
     torch.backends.cudnn.benchmark = True  # the frame shapes are fixed
     train_files, hold_files = split_holdout(dirs, holdout)
     make = (lambda fs: MatchSegments(fs, cfg.seg_len, cfg.burn_in, cfg.stack, compact=True, ego=ego_w > 0)) if memory else \
