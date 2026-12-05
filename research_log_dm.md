@@ -527,3 +527,21 @@
   - `grep -ri obsidian` по репозиторию (py/md/json/yaml/yml) не находит ни скриптов, ни конфигов генератора.
 - **Итог:** карт сгенерировано `0`, фильтр не запускался, `train`/`val_ood` не сформированы, `configs/dm/obsidian_dm_v1.json` не создан. Обходные генераторы не использовались — по правилу задачи Шаг 1 остановлен.
 - **Решение:** ждать установки OBSIDIAN или его точного пути; Шаги 2–3 не запускались. Анализ `FastLoopNet` для Шага 2 выполнен read-only и зафиксирован в `TASK_STATE.md`/сессии, но правки v4 не вносились.
+
+## 2026-12-05, Шаг 1: OBSIDIAN-пак `obsidian_dm_v1` — 32 карты, пост-обработка, валидация и сплит
+- **OBSIDIAN:** `E:\PortablePrograms\obsidian-v21-win64-20251226\obsidian.exe`, версия 21 «Tabs of Terror», build 2025.12.26. Batch-режим: `obsidian.exe -b <out> -l <cfg> -v --log <log>`; на выходе zip с одним PWAD.
+- **Генерация (`configs/dm/obsidian_gen_v1.cfg`):** `engine=idtech_1`, `game=doom2`, `port=boom`, `length=game` (32 карты `MAP01–MAP32`), `theme=epi`, `level_size_mode=mixed` (16–26), без bosses/traps/cages/barrels/outdoors/caves/liquids/teleporters/doors/keys/switches, `health/ammo=heaps`, `weapons=very_soon`, `float_mons=1.0`, seed `20261205`. Сырой zip: `runs/dm/obsidian_dm_v1.zip` (gitignored).
+- **Ключевые ограничения OBSIDIAN 21 (найдены на тестовых картах):**
+  - DM-старты (thing type 11) OBSIDIAN **не ставит**: `dm_player` объявлен в `games/doom/entities.lua`, но нигде не используется; генерируются только co-op `player1–4`.
+  - Player start — крошечный пэд 32×64 (`content_start_pad`), в котором агент душится; для DM его нельзя использовать.
+  - Количество health/ammo считается симуляцией боя с монстрами (`Item_simulate_battle`): при `float_mons=0` патронов и аптечек нет вообще. Поэтому карты генерируются с монстрами, а монстры вырезаются после.
+- **Пост-обработка (`scripts/dm/dm_obsidian_pack.py`):**
+  - вырезает всех монстров (18 thing-id из `games/doom/monsters.lua`);
+  - гарантирует пол патронов/аптечек (12/12 на карту), размещая их в достижимых точках;
+  - строит `NavGrid` по WAD и выбирает **12 DM-стартов farthest-point sampling только в крупнейшей связной компоненте пола**; в стартовом пэде спавнов нет;
+  - пишет отчёт `reports/dm/obsidian_dm_v1_pack.json`.
+- **Валидация (`scripts/dm/dm_obsidian_validate.py`):** для каждой карты — статические проверки (12 DM-стартов, ≥3 оружия, ≥12 патронов/аптечек, 0 монстров, `nav_ok`) и короткий headless-матч ViZDoom с 7 ботами и random-player (`--workers 4`, по 1 матчу, seeds `74000+10*i`), критерии: загрузка, `bot_best > 0`, `suicides ≤ 3`, `length ≥ 900`.
+  - **Результат: 31/32 карт прошли; `MAP20` отбракован** (`length = 579` — матч завершился досрочно, битая арена).
+  - Учитель и `v3b` на OBSIDIAN OOD-картах часто «застревают» (38–50%), даже когда боты дерутся (`bot_best` 4–14) и карта связна по NavGrid; поэтому `stuck_share` этих агентов не используется как жёсткий фильтр — это OOD-политика, а не свойство арены. `stuck_share` random-player остаётся низким (0.02–0.14) и записан в отчёт.
+- **Сплит (`configs/dm/obsidian_dm_v1.json`):** `train` — 23 карты, `val_ood` — 6 карт (фиксированный shuffle seed `20261205`); OBSIDIAN `MAP02`/`MAP05` исключены из сплита из-за совпадения имён с классическим финальным экзаменом (`cig_with_unknown.wad`), `MAP20` — по фильтру. PWAD: `data/dm/obsidian_dm_v1.wad` (gitignored).
+- **Артефакты:** `reports/dm/obsidian_dm_v1_pack.json`, `reports/dm/obsidian_dm_v1_validation.json`, `configs/dm/obsidian_dm_v1.json`, `configs/dm/obsidian_gen_v1.cfg`; WAD и zip не коммитятся (в `.gitignore`).

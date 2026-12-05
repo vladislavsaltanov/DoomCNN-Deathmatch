@@ -1,0 +1,294 @@
+{
+ "source": "zip:obsidian_dm_v1.wad",
+ "output": "data/dm/obsidian_dm_v1.wad",
+ "maps": {
+  "MAP01": {
+   "dm_starts": 12,
+   "weapons": 4,
+   "ammo": 12,
+   "health": 42,
+   "monsters": 0,
+   "things": 138,
+   "nav_ok": true
+  },
+  "MAP02": {
+   "dm_starts": 12,
+   "weapons": 3,
+   "ammo": 12,
+   "health": 25,
+   "monsters": 0,
+   "things": 63,
+   "nav_ok": true
+  },
+  "MAP03": {
+   "dm_starts": 12,
+   "weapons": 3,
+   "ammo": 12,
+   "health": 12,
+   "monsters": 0,
+   "things": 54,
+   "nav_ok": true
+  },
+  "MAP04": {
+   "dm_starts": 12,
+   "weapons": 4,
+   "ammo": 22,
+   "health": 12,
+   "monsters": 0,
+   "things": 309,
+   "nav_ok": true
+  },
+  "MAP05": {
+   "dm_starts": 12,
+   "weapons": 4,
+   "ammo": 12,
+   "health": 12,
+   "monsters": 0,
+   "things": 69,
+   "nav_ok": true
+  },
+  "MAP06": {
+   "dm_starts": 12,
+   "weapons": 3,
+   "ammo": 19,
+   "health": 19,
+   "monsters": 0,
+   "things": 324,
+   "nav_ok": true
+  },
+  "MAP07": {
+   "dm_starts": 12,
+   "weapons": 4,
+   "ammo": 12,
+   "health": 15,
+   "monsters": 0,
+   "things": 111,
+   "nav_ok": true
+  },
+  "MAP08": {
+   "dm_starts": 12,
+   "weapons": 4,
+   "ammo": 15,
+   "health": 25,
+   "monsters": 0,
+   "things": 82,
+   "nav_ok": true
+  },
+  "MAP09": {
+   "dm_starts": 12,
+   "weapons": 5,
+   "ammo": 18,
+   "health": 13,
+   "monsters": 0,
+   "things": 66,
+   "nav_ok": true
+  },
+  "MAP10": {
+   "dm_starts": 12,
+   "weapons": 3,
+   "ammo": 15,
+   "health": 30,
+   "monsters": 0,
+   "things": 74,
+   "nav_ok": true
+  },
+  "MAP11": {
+   "dm_starts": 12,
+   "weapons": 6,
+   "ammo": 27,
+   "health": 12,
+   "monsters": 0,
+   "things": 154,
+   "nav_ok": true
+  },
+  "MAP12": {
+   "dm_starts": 12,
+   "weapons": 7,
+   "ammo": 24,
+   "health": 26,
+   "monsters": 0,
+   "things": 126,
+   "nav_ok": true
+  },
+  "MAP13": {
+   "dm_starts": 12,
+   "weapons": 4,
+   "ammo": 44,
+   "health": 16,
+   "monsters": 0,
+   "things": 115,
+   "nav_ok": true
+  },
+  "MAP14": {
+   "dm_starts": 12,
+   "weapons": 3,
+   "ammo": 12,
+   "health": 27,
+   "monsters": 0,
+   "things": 116,
+   "nav_ok": true
+  },
+  "MAP15": {
+   "dm_starts": 12,
+   "weapons": 4,
+   "ammo": 21,
+   "health": 26,
+   "monsters": 0,
+   "things": 214,
+   "nav_ok": true
+  },
+  "MAP16": {
+   "dm_starts": 12,
+   "weapons": 5,
+   "ammo": 16,
+   "health": 60,
+   "monsters": 0,
+   "things": 213,
+   "nav_ok": true
+  },
+  "MAP17": {
+   "dm_starts": 12,
+   "weapons": 3,
+   "ammo": 20,
+   "health": 19,
+   "monsters": 0,
+   "things": 82,
+   "nav_ok": true
+  },
+  "MAP18": {
+   "dm_starts": 12,
+   "weapons": 4,
+   "ammo": 12,
+   "health": 32,
+   "monsters": 0,
+   "things": 120,
+   "nav_ok": true
+  },
+  "MAP19": {
+   "dm_starts": 12,
+   "weapons": 3,
+   "ammo": 21,
+   "health": 57,
+   "monsters": 0,
+   "things": 165,
+   "nav_ok": true
+  },
+  "MAP20": {
+   "dm_starts": 12,
+   "weapons": 4,
+   "ammo": 28,
+   "health": 30,
+   "monsters": 0,
+   "things": 151,
+   "nav_ok": true
+  },
+  "MAP21": {
+   "dm_starts": 12,
+   "weapons": 3,
+   "ammo": 51,
+   "health": 36,
+   "monsters": 0,
+   "things": 274,
+   "nav_ok": true
+  },
+  "MAP22": {
+   "dm_starts": 12,
+   "weapons": 5,
+   "ammo": 15,
+   "health": 21,
+   "monsters": 0,
+   "things": 265,
+   "nav_ok": true
+  },
+  "MAP23": {
+   "dm_starts": 12,
+   "weapons": 4,
+   "ammo": 29,
+   "health": 74,
+   "monsters": 0,
+   "things": 164,
+   "nav_ok": true
+  },
+  "MAP24": {
+   "dm_starts": 12,
+   "weapons": 4,
+   "ammo": 22,
+   "health": 31,
+   "monsters": 0,
+   "things": 90,
+   "nav_ok": true
+  },
+  "MAP25": {
+   "dm_starts": 12,
+   "weapons": 5,
+   "ammo": 30,
+   "health": 14,
+   "monsters": 0,
+   "things": 72,
+   "nav_ok": true
+  },
+  "MAP26": {
+   "dm_starts": 12,
+   "weapons": 4,
+   "ammo": 20,
+   "health": 12,
+   "monsters": 0,
+   "things": 74,
+   "nav_ok": true
+  },
+  "MAP27": {
+   "dm_starts": 12,
+   "weapons": 3,
+   "ammo": 12,
+   "health": 12,
+   "monsters": 0,
+   "things": 153,
+   "nav_ok": true
+  },
+  "MAP28": {
+   "dm_starts": 12,
+   "weapons": 4,
+   "ammo": 14,
+   "health": 13,
+   "monsters": 0,
+   "things": 69,
+   "nav_ok": true
+  },
+  "MAP29": {
+   "dm_starts": 12,
+   "weapons": 4,
+   "ammo": 62,
+   "health": 78,
+   "monsters": 0,
+   "things": 207,
+   "nav_ok": true
+  },
+  "MAP30": {
+   "dm_starts": 12,
+   "weapons": 4,
+   "ammo": 40,
+   "health": 84,
+   "monsters": 0,
+   "things": 416,
+   "nav_ok": true
+  },
+  "MAP31": {
+   "dm_starts": 12,
+   "weapons": 5,
+   "ammo": 32,
+   "health": 48,
+   "monsters": 0,
+   "things": 134,
+   "nav_ok": true
+  },
+  "MAP32": {
+   "dm_starts": 12,
+   "weapons": 4,
+   "ammo": 12,
+   "health": 26,
+   "monsters": 0,
+   "things": 172,
+   "nav_ok": true
+  }
+ }
+}
