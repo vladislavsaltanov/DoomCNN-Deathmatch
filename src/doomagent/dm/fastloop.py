@@ -106,7 +106,7 @@ class FastWeightMemory(nn.Module):
         return W_new, surprise, ttt_loss
 
     def forward_seq(self, z_seq: torch.Tensor, a_prev_seq: torch.Tensor, first_seq: torch.Tensor,
-                    match_first_seq: torch.Tensor = None, state=None):
+                    match_first_seq: torch.Tensor = None, state=None, frozen: bool = False):
         """[Query] Vectorize key/value projections over (B, T) and run lightweight FP32 recurrence over T."""
         B, T, _ = z_seq.shape
         if match_first_seq is None:
@@ -133,9 +133,15 @@ class FastWeightMemory(nn.Module):
             err_sum = z_f.new_zeros(())
             cnt_sum = z_f.new_zeros(())
             for t in range(T):
-                W_t, s_t, err_sq, cnt = self._delta_step(
-                    W_t, k_all[:, t], v_all[:, t], z_f[:, t], mfirst_f[:, t], skip_f[:, t]
-                )
+                if frozen:  # eval ablation: W_t stays W0, surprise is W0's prediction error
+                    active = 1.0 - skip_f[:, t]
+                    err = v_all[:, t] - torch.bmm(W_t, k_all[:, t].unsqueeze(-1)).squeeze(-1)
+                    s_t = active.unsqueeze(-1) * err.norm(dim=-1, keepdim=True)
+                    err_sq, cnt = (active * err.pow(2)).sum(), active.sum()
+                else:
+                    W_t, s_t, err_sq, cnt = self._delta_step(
+                        W_t, k_all[:, t], v_all[:, t], z_f[:, t], mfirst_f[:, t], skip_f[:, t]
+                    )
                 Ws.append(W_t)
                 surprises.append(s_t)
                 err_sum = err_sum + err_sq
@@ -232,6 +238,7 @@ class FastLoopNet(nn.Module):
         self.modality_dropout = modality_dropout
         self.num_loops_eval = None
         self.zero_plan = False
+        self.frozen_memory = False  # eval ablation: keep W_t = W0, no online TTT
         self.last_diag = {}
 
         self.body = nn.Sequential(
@@ -334,7 +341,7 @@ class FastLoopNet(nn.Module):
             a_prev_seq = a_prev_seq.masked_fill((first_b | mfirst_b).unsqueeze(-1), 0.0)
 
         W_all, surprise_all, (W_last, z_last), ttt_loss = self.fast_mem.forward_seq(
-            feat, a_prev_seq, first_b, mfirst_b, state=(w_0, zp_0)
+            feat, a_prev_seq, first_b, mfirst_b, state=(w_0, zp_0), frozen=self.frozen_memory
         )
 
         # Bottleneck fix: flatten (B, T) once and execute LoopedFastWeightPlanner in a single batch.
@@ -364,7 +371,8 @@ class FastLoopNet(nn.Module):
                 'ttt_loss': float(ttt_loss.item()),
                 'w_norm': float(w_norms.item()),
                 'surprise': float(surprise_all.mean().item()),
-                'plan_std': float(plan_vec.float().std(dim=0).mean().item()) if BT > 1 else 0.0,
+                'plan_std': float(plan_vec.float().std(dim=0).mean().item()) if BT > 1
+                else float(plan_vec.float().std().item()),  # eval: spread over the 64 plan dims
                 'h1d_slice': h_actor.detach(),
                 'plan_slice': plan_vec.detach(),
             }

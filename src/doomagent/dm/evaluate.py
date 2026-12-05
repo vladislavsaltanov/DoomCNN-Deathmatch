@@ -10,8 +10,8 @@ STUCK_STEPS = 17   # 2 s of agent steps
 STUCK_DIST = 32.0  # map units: moving less than this over STUCK_STEPS with no bot around is stuck
 TRACE_KEYS = ('px', 'py', 'angle', 'action', 'first', 'enemy', 'enemy_x', 'enemy_wx', 'enemy_wy',
               'health', 'ammo', 'frags', 'items', 'weapon')
-SUMMARY_KEYS = ('frags', 'deaths', 'kills', 'suicides', 'kd', 'hits_per_shot', 'items', 'path',
-                'stuck_share', 'enemy_share', 'bot_median', 'bot_best')
+SUMMARY_KEYS = ('frags', 'deaths', 'kills', 'suicides', 'kd', 'hits', 'hits_per_shot', 'damage', 'items',
+                'path', 'stuck_share', 'enemy_share', 'bot_median', 'bot_best')
 FIRE_P, WEAPON_P = 0.3, 0.05  # random player: fire and next-weapon press probabilities
 
 
@@ -65,7 +65,7 @@ def run_match(env, chooser, seed, trace=False, tap=None):
     obs = env.reset(seed)
     rows = {k: [] for k in TRACE_KEYS}
     pos, enemy, first = [], [], []
-    shots, suicides, pickups, path, length, done = 0, 0, 0, 0.0, 0, False
+    shots, suicides, pickups, path, damage, length, done = 0, 0, 0, 0.0, 0.0, 0, False
     weapon_steps = np.zeros(N_WEAPON_SLOTS + 1)
     while not done:
         p = env.privileged()
@@ -87,6 +87,7 @@ def run_match(env, chooser, seed, trace=False, tap=None):
                 rows[k].append(v)
         obs, r, done = env.step(action)
         q = env.privileged()
+        damage += max(float(q.damage - p.damage), 0.0)  # same rule as rlenv; DAMAGECOUNT may reset on respawn
         suicides += r < 0  # only a suicide lowers the frag count
         if not obs.first:  # a respawn resets the weapons and moves the player: not a shot, no path
             same = q.weapon == p.weapon  # a switch changes the ammo shown, it is not a shot or a pickup
@@ -102,7 +103,7 @@ def run_match(env, chooser, seed, trace=False, tap=None):
     out = dict(reward=float(end.frags), frags=float(end.frags), deaths=float(end.deaths),
                suicides=int(suicides), kills=float(end.frags) + suicides,
                kd=float(end.frags) / max(float(end.deaths), 1.0), shots=shots,
-               hits=float(end.hits), hits_per_shot=float(end.hits) / max(shots, 1),
+               hits=float(end.hits), hits_per_shot=float(end.hits) / max(shots, 1), damage=damage,
                items=float(pickups), path=path, stuck_steps=stuck,
                stuck_share=stuck / max(length, 1), enemy_steps=int(sum(enemy)),
                enemy_share=sum(enemy) / max(length, 1), length=length, bot_frags=bots,
@@ -116,6 +117,8 @@ def run_match(env, chooser, seed, trace=False, tap=None):
         out['trace'] = {k: np.asarray(v) for k, v in rows.items()}
         if hasattr(chooser, 'take_trace'):
             out['chooser'] = chooser.take_trace()
+        if hasattr(chooser, 'take_diag'):
+            out['diag'] = chooser.take_diag()
     return out
 
 

@@ -11,13 +11,17 @@ def pick_device():
 
 class DMAgent:
     # what an agent sees: the frame stack, [health, rockets] and whether a life just started
-    def __init__(self, model, reset_every_step=False, num_loops=None, zero_plan=False):
+    def __init__(self, model, reset_every_step=False, num_loops=None, zero_plan=False,
+                 reset_on_death=False, frozen_memory=False):
         self.model, self.reset_every_step = model.eval(), reset_every_step
         self.num_loops, self.zero_plan = num_loops, zero_plan
+        self.reset_on_death = reset_on_death
         if hasattr(model, 'num_loops_eval'):
             model.num_loops_eval = num_loops
         if hasattr(model, 'zero_plan'):
             model.zero_plan = zero_plan
+        if hasattr(model, 'frozen_memory'):
+            model.frozen_memory = frozen_memory
         self.dev = next(model.parameters()).device
         self.reset()
 
@@ -37,6 +41,10 @@ class DMAgent:
         is_fastloop = getattr(self.model, 'arch', 'dmnet') == 'fastloop'
         if (not is_fastloop and first) or (n and self.since_reset >= n):
             self.h, self.since_reset = None, 0  # a new life starts with an empty memory
+            self._match_start = True
+            self._prev_action = None
+        if is_fastloop and self.reset_on_death and first:
+            self.h = None  # ablation: W_t -> W0 at every death
             self._match_start = True
             self._prev_action = None
         self.since_reset += 1
@@ -87,11 +95,12 @@ class DMChooser:
     # a picklable chooser(obs, priv) for worker processes: the weights travel, the model is built in
     # the worker on first use; reads obs.frames, obs.vec and obs.first only
     def __init__(self, state, memory, cfg=DM, reset_every_step=False, keep_trace=False,
-                 num_loops=None, zero_plan=False):
+                 num_loops=None, zero_plan=False, reset_on_death=False, frozen_memory=False, keep_diag=False):
         self.state = {k: v.detach().cpu() for k, v in state.items()}
         self.memory, self.cfg, self.reset_every_step, self.keep_trace = memory, cfg, reset_every_step, keep_trace
         self.num_loops, self.zero_plan = num_loops, zero_plan
-        self.agent, self.steps, self._feat, self._h = None, 0, [], []
+        self.reset_on_death, self.frozen_memory, self.keep_diag = reset_on_death, frozen_memory, keep_diag
+        self.agent, self.steps, self._feat, self._h, self._diag = None, 0, [], [], []
 
     def __getstate__(self):
         return dict(self.__dict__, agent=None)
@@ -99,28 +108,39 @@ class DMChooser:
     def reset(self):
         if self.agent is not None:
             self.agent.reset()
-        self.steps = 0
+        self.steps, self._diag = 0, []
 
     def __call__(self, obs, priv):
         if self.agent is None:
             dev = pick_device()
             m = net_from_state(self.state, self.cfg, self.memory)
             m.load_state_dict(self.state)
-            self.agent = DMAgent(m.to(dev), self.reset_every_step, num_loops=self.num_loops, zero_plan=self.zero_plan)
+            self.agent = DMAgent(m.to(dev), self.reset_every_step, num_loops=self.num_loops, zero_plan=self.zero_plan,
+                                 reset_on_death=self.reset_on_death, frozen_memory=self.frozen_memory)
         self.steps += 1
         if not self.keep_trace:
-            return self.agent.act(obs.frames, obs.vec, obs.first)
-        info = self.agent.explain(obs.frames, obs.vec, obs.first)
-        self._feat.append(info['feat'].astype(np.float16))
-        if info['h'] is not None:
-            self._h.append(info['h'].astype(np.float16))
-        return info['action']
+            act = self.agent.act(obs.frames, obs.vec, obs.first)
+        else:
+            info = self.agent.explain(obs.frames, obs.vec, obs.first)
+            self._feat.append(info['feat'].astype(np.float16))
+            if info['h'] is not None:
+                self._h.append(info['h'].astype(np.float16))
+            act = info['action']
+        if self.keep_diag:
+            self._diag.append({k: float(v) for k, v in getattr(self.agent.model, 'last_diag', {}).items()
+                               if isinstance(v, float)})
+        return act
 
     def take_trace(self):
         out = dict(feat=np.array(self._feat, np.float16).reshape(-1, 512),
                    h=(np.array(self._h, np.float16).reshape(len(self._h), -1) if self._h
                       else np.zeros((0, 512), np.float16)) if self.memory else None)
         self._feat, self._h = [], []
+        return out
+
+    def take_diag(self):
+        out = {k: np.asarray([d[k] for d in self._diag], np.float32) for k in (self._diag[0] if self._diag else {})}
+        self._diag = []
         return out
 
 

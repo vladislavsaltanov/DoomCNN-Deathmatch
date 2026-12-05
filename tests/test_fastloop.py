@@ -179,6 +179,29 @@ def test_save_load_and_agent_respawn_preservation(tmp_path):
     assert torch.allclose(w_after_reset, m2.fast_mem.W0.reshape(1, -1), atol=1e-6)
 
 
+def test_eval_ablations_freeze_memory_and_reset_on_death():
+    from doomagent.dm.agent import DMAgent
+    torch.manual_seed(0)
+    m = FastLoopNet(DM).eval()
+    f, v, _ = _rand_batch(1, 3)
+    w0 = m.fast_mem.W0.reshape(1, -1)
+    frozen = DMAgent(m, frozen_memory=True)
+    frozen.act(f[0, 0].numpy(), v[0, 0].numpy(), True)
+    frozen.act(f[0, 1].numpy(), v[0, 1].numpy(), False)
+    w = frozen.h[0, :, m.hidden:m.hidden + m.d_fast * m.d_fast]
+    assert torch.allclose(w, w0, atol=1e-6)  # frozen TTT: W_t stays W0
+    m2 = FastLoopNet(DM).eval()
+    w0_2 = m2.fast_mem.W0.reshape(1, -1)
+    reset = DMAgent(m2, reset_on_death=True)
+    reset.act(f[0, 0].numpy(), v[0, 0].numpy(), True)
+    reset.act(f[0, 1].numpy(), v[0, 1].numpy(), False)
+    w = reset.h[0, :, m2.hidden:m2.hidden + m2.d_fast * m2.d_fast]
+    assert not torch.allclose(w, w0_2, atol=1e-5)  # live W_t moves
+    reset.act(f[0, 2].numpy(), v[0, 2].numpy(), True)  # death -> W_t = W0
+    w = reset.h[0, :, m2.hidden:m2.hidden + m2.d_fast * m2.d_fast]
+    assert torch.allclose(w, w0_2, atol=1e-6)
+
+
 def test_long_horizon_scale_stability_with_respawns():
     torch.manual_seed(4)
     m = FastLoopNet(DM).eval()

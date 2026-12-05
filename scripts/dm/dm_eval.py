@@ -55,6 +55,8 @@ if __name__ == '__main__':  # worker processes re-import this file
     ap.add_argument('--seeds', default='50000:50040', help='lo:hi seed range for the newmap plan')
     ap.add_argument('--num-loops', type=int, default=None, help='override LoopedFastWeightPlanner K on eval')
     ap.add_argument('--zero-plan', action='store_true', help='zero plan_vec on eval (causal ablation)')
+    ap.add_argument('--reset-on-death', action='store_true', help='FastLoop: reset W_t to W_0 at every death')
+    ap.add_argument('--freeze-memory', action='store_true', help='FastLoop: static W_0, no online TTT updates')
     a = ap.parse_args()
     from doomagent.dm.agent import DMChooser
     from doomagent.dm.config import test_plans
@@ -76,16 +78,18 @@ if __name__ == '__main__':  # worker processes re-import this file
         m = load_model(path, cfg)
         name = os.path.splitext(os.path.basename(path))[0]
         kinds[name] = 'm1' if m.memory else 'm0'
-        results[name] = evaluate_plan(plan, DMChooser(m.state_dict(), m.memory, cfg,
-                                                      num_loops=a.num_loops, zero_plan=a.zero_plan),
+        results[name] = evaluate_plan(plan, DMChooser(m.state_dict(), m.memory, cfg, num_loops=a.num_loops,
+                                                      zero_plan=a.zero_plan, reset_on_death=a.reset_on_death,
+                                                      frozen_memory=a.freeze_memory),
                                       cfg, workers=a.workers)
         print(name, 'frags', round(summarize(results[name])['frags']['mean'], 2), flush=True)
     for path in a.no_memory:  # the memory question: the same network with its GRU state zeroed before every step
         m = load_model(path, cfg)
         name = os.path.splitext(os.path.basename(path))[0] + '_nomem'
         kinds[name] = 'm1'
-        results[name] = evaluate_plan(plan, DMChooser(m.state_dict(), m.memory, cfg, reset_every_step=True), cfg,
-                                      workers=a.workers)
+        results[name] = evaluate_plan(plan, DMChooser(m.state_dict(), m.memory, cfg, reset_every_step=True,
+                                                      reset_on_death=a.reset_on_death, frozen_memory=a.freeze_memory),
+                                      cfg, workers=a.workers)
         print(name, 'frags', round(summarize(results[name])['frags']['mean'], 2), flush=True)
     for n in a.reset_every:  # the horizon question: each --models M1 network, memory emptied after every n steps
         for path in a.models:
@@ -94,8 +98,9 @@ if __name__ == '__main__':  # worker processes re-import this file
                 continue
             name = os.path.splitext(os.path.basename(path))[0] + f'_reset{n}'
             kinds[name] = 'm1'
-            results[name] = evaluate_plan(plan, DMChooser(m.state_dict(), m.memory, cfg, reset_every_step=n), cfg,
-                                          workers=a.workers)
+            results[name] = evaluate_plan(plan, DMChooser(m.state_dict(), m.memory, cfg, reset_every_step=n,
+                                                          reset_on_death=a.reset_on_death,
+                                                          frozen_memory=a.freeze_memory), cfg, workers=a.workers)
             print(name, 'frags', round(summarize(results[name])['frags']['mean'], 2), flush=True)
     if a.random:
         from doomagent.dm.evaluate import RandomChooser
@@ -104,7 +109,8 @@ if __name__ == '__main__':  # worker processes re-import this file
     out.update(plan=a.plan, doom_map=a.doom_map, pwads=a.pwad, matches=sum(len(s) for _, s in plan), models_paths=a.models,
                per_match={n: [{'variant': r['variant'], 'seed': r['seed'], 'frags': r['frags'],
                                 'deaths': r['deaths'],
-                                **{k: r.get(k) for k in ('kills', 'items', 'path', 'stuck_share')}}
+                                **{k: r.get(k) for k in ('kills', 'items', 'path', 'stuck_share', 'shots', 'hits',
+                                                        'damage')}}
                                for r in res] for n, res in results.items()})
     os.makedirs(os.path.dirname(a.out) or '.', exist_ok=True)
     with open(a.out, 'w') as fh:
