@@ -108,6 +108,25 @@ def test_v5_loop_depth_is_scale_stable():
     assert max(norms) < 2.5 * min(norms), norms
 
 
+def test_v5_ttt_loss_decreases_on_a_fixed_batch():
+    torch.manual_seed(0)
+    m = _v5()
+    f, v, a = _batch(B=1, T=8)
+    with torch.no_grad():
+        m.trunk(f, v, prev_actions=a)
+        before = float(m.last_ttt_loss)
+    opt = torch.optim.Adam(m.parameters(), lr=1e-3)
+    for _ in range(20):
+        opt.zero_grad()
+        m.trunk(f, v, prev_actions=a)
+        m.last_ttt_loss.backward()
+        opt.step()
+    with torch.no_grad():
+        m.trunk(f, v, prev_actions=a)
+        after = float(m.last_ttt_loss)
+    assert after < before * 0.5, (before, after)
+
+
 def test_v5_save_load_roundtrip(tmp_path):
     from doomagent.dm.model import load_model, save_model
     m = _v5(aux=True, spatial=True)

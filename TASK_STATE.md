@@ -16,14 +16,14 @@ Affected files and callers:
 - `reports/dm/s3_v5_smoke.json` — BC/PPO v5 smoke and dataset balance.
 - Step 2 code: `src/doomagent/dm/fastloop.py` (v5 split, `plan_nav_head`, `norm_loop`, TBPTT depth, gate bias 6.0), `model.py` (`init_from` v5 slicing, v5 detection), `train.py` (`--decoupled-plan/--seq-matches/--reflex-w/--ttt-w/--d-fast`, h carry, VRAM log), `data.py` (`SequentialMatchLoader`, real `first`/`prev_action`), `ppo.py` (`policy_logits`, critic `z_dim`, `ttt_w`, v5 construction), `agent.py` (`policy_logits`), `scripts/dm/dm_ppo.py` (v5 flags).
 - Step 1 code: `src/doomagent/dm/teacher.py` (FSM), `tests/dm/test_dm_teacher.py` (+5 tests).
-- Step 3 code: `tests/dm/test_fastloop_v5.py` (14 tests), `tests/test_fastloop.py` (VRAM test isolation).
+- Step 3 code: `tests/dm/test_fastloop_v5.py` (15 tests), `tests/test_fastloop.py` (VRAM test isolation).
 - Step 3 scripts (gitignored, local): `runs/dm/v5_bc.cmd`, `v5_gate_check.cmd`, `v5_dagger.cmd`, `v5_ppo.cmd`; smoke cmds/logs `_v5_*`.
 - Videos (gitignored): `artifacts/dm/v5/bc_v5_from_v4_obs_map03.mp4` (plays), `artifacts/dm/v5/bc_v5_warmstart_obs_map03.mp4` (inert after the 66-batch fine-tune).
 
 Verified APIs (source or run checked):
 - Old checkpoints load: `runs/dm/fastloop_ppo_v3b/best.pt` (`plan_gate_on=False`, `decoupled_plan=False`), `runs/dm/fastloop_bc_v4.pt` (`plan_gate_on=True`, `decoupled_plan=False`); v5 saves/loads with `decoupled_plan=True`.
 - `init_from(v5, v4.state_dict())` slices `head`/`aux`/`ego` to `hidden` columns and `spatial`/`fwd` to `hidden+d_fast`, dropping the old surprise column; `plan_nav_head`/`norm_loop` stay fresh.
-- Full non-vizdoom suite: **500 passed, 64 deselected**. v5 gradient contracts, K-stability, sequential W_t persistence/respawn and hflip tests pass.
+- Full non-vizdoom suite: **501 passed, 64 deselected**. v5 gradient contracts, K-stability, sequential W_t persistence/respawn and hflip tests pass.
 - BC v5 smoke (23 OBSIDIAN matches, `d_fast=128`, seq, 66 batches): VRAM **3.41 GB**, `ttt_loss 5.8e-5`, `w_norm 1.65`.
 - PPO v5 smoke (2048 steps, 4 updates, `d_fast=128`, K=4, `ttt_w=0.05`): FPS **50.5/46.3/47.0/46.7**, VRAM **1.13→1.54 GB**, `kl 0.0011/0.0005/0.0003`, `clipfrac 0.040/0.015/0.002`, `w_norm 2.16/1.87/1.64`, `ttt_loss ~2e-6`, no early stop.
 - OBSIDIAN dataset: 1,518 demo chunks of 17,754 (8.55%) unweighted; `--weight 11` → 50.7%, `--weight 16` → 59.9%.
@@ -40,7 +40,7 @@ Log:
 - Step 0: no env/data bug; dataset imbalance 91.45/8.55; offline fire P/R 0.822/0.882; live MAP03 forward-only with `surprise 7.46` / `ttt_loss 0.870` / `w_norm 8.86`; zero-surprise rescues (3 frags, 153 shots, stuck 0.092).
 - Step 1: stuck-exit FSM (back 6 → turn ~90° to the open side → probe 6; repeat → opposite ~135° + next patrol point). OBSIDIAN validation 29/30: MAP09 `stuck 0.525 → 0.0038`, `damage 377 → 560`; MAP32 still rejected (`stuck 0.683`).
 - Step 2: v5 split; `head` reads `h_actor`, `plan_nav_head` shifts move/turn only; stop-grad into memory/planner; `ttt_loss` trains `W0/proj_k/gates`; `SequentialMatchLoader` carries `W_t` across chunks; loop `norm_loop` + random `K∈{2..5}` + 2-step TBPTT; PPO pins K=4.
-- Step 3: 500 tests pass; BC smoke 3.41 GB / `ttt_loss 5.8e-5` / `w_norm 1.65`; PPO smoke 46–50 FPS / 1.54 GB / stable KL; demo weight 16 → ~60%.
+- Step 3: 501 tests pass; BC smoke 3.41 GB / `ttt_loss 5.8e-5` / `w_norm 1.65`; PPO smoke 46–50 FPS / 1.54 GB / stable KL; demo weight 16 → ~60%.
 - Step 3 addendum: pure v5 conversion of BC v4 plays MAP03 (baseline 3 frags/160 shots/stuck 0.023; zero-plan 1 frag/50 shots/stuck 0.013). A 66-batch seq-BC fine-tune drifted to 0 shots/stuck 0.921 with good offline acc — live gate check is mandatory. Videos: `artifacts/dm/v5/bc_v5_from_v4_obs_map03.mp4` (2 frags/1 death in 40 s) and `bc_v5_warmstart_obs_map03.mp4` (inert negative).
 
 Next commands (prepared, not run; wrap ViZDoom runs in `scripts/dm/run_hidden.py`):

@@ -666,12 +666,13 @@
 - **Файлы:** `src/doomagent/dm/fastloop.py`, `model.py`, `train.py`, `ppo.py`, `agent.py`, `data.py`, `scripts/dm/dm_ppo.py`. Тесты и smoke — в Шаге 3.
 
 ## 2026-12-05, FastLoopNet v5, Шаг 3: тесты, smoke BC/PPO, баланс данных и `.cmd`
-- **Тесты.** Весь non-vizdoom набор: **500 passed, 64 deselected** (114.9 с). Новый `tests/dm/test_fastloop_v5.py` (14 тестов):
+- **Тесты.** Весь non-vizdoom набор: **501 passed, 64 deselected** (120.3 с). Новый `tests/dm/test_fastloop_v5.py` (15 тестов):
   - старые `fastloop_ppo_v3b/best.pt` (`plan_gate_on=False`, `decoupled_plan=False`) и `fastloop_bc_v4.pt` (`plan_gate_on=True`) грузятся и дают конечные логиты;
   - `fire`/`weapon` логиты не дают градиента в `planner`, `fast_mem`, `plan_gate` (и при этом учат `body`); `ttt_loss` даёт градиент в `W0/proj_k/gate_alpha/gate_eta`, но не в `body/fc`; `plan_nav_head` не даёт градиента в `body/fc`, но даёт в `W0/plan_gate/planner`; политика по move/turn учит оба контура;
   - `zero_plan` не меняет fire/weapon; `K=2,4,6,8` дают конечный и близкий по масштабу `plan_vec` (отношение max/min < 2.5);
   - `SequentialMatchLoader`: чанки точно тайлят матч, `match_first` только на шаге 0, `prev_action` переходит границу (`action[31]`), hflip применяется ко всем чанкам матча, веса дают нужное число вхождений (1 и 9), `W_t` обновляется между чанками и не сбрасывается на реальном респавне внутри чанка;
-  - `init_from` из v4 в v5 срезает столбец surprise у `head/spatial`.
+  - `init_from` из v4 в v5 срезает столбец surprise у `head/spatial`;
+  - `ttt_loss` на фиксированном батче падает за 20 шагов Adam: **0.0116 → 0.00061** (ratio 0.053).
   - Тест VRAM `test_cuda_latency_and_vram_budget` сделан независимым от порядка тестов: `cudnn.benchmark=False` и вычитание уже занятой памяти (иначе `test_dm_train.py` оставлял benchmark=True и пик 3.4 ГБ).
 - **BC v5 smoke.** 12 demo-каталогов (23 матча после holdout), `--decoupled-plan --seq-matches --d-fast 128 --ttt-w 0.2 --reflex-w 0.3 --plan-drop 0.25`, 1 эпоха: 66 батчей за **0.399 мин** (2.75 батча/с), **VRAM 3.41 ГБ** при `bs=16, T=32, K∈{2..5}`. `ttt_loss` **5.8e-5**, `w_norm` **1.65**, `plan_std 0.041`, `grad_W0 6.6e-5`, `grad_proj_k 1.9e-4`: дрейфа к 8–10 нет.
 - **v5 warm start из BC v4.** `--init runs/dm/fastloop_bc_v4.pt` + `--seq-matches` (2 демо-каталога, 66 батчей, 0.27 мин): срез голов работает — `holdout_acc_move 0.734`, `fire 0.869`, `spatial goal_dir 0.599`, `mode 0.695`; `W0` приходит с нормой 8.68, `ttt_loss 0.367` — его теперь лечит `--ttt-w 0.2`.
