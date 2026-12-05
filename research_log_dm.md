@@ -590,3 +590,30 @@
   - Проверка gate: `torch.sigmoid(load_model('runs/dm/fastloop_bc_v4.pt').plan_gate).mean()`; zero-plan vs baseline — два прогона `dm_eval --num-loops 4` (обычный и `--zero-plan`) на `maps.val_ood[0]`, 12 матчей.
   - DAgger v4: `scripts/dm/e9_dagger.py --tag v4 --start runs/dm/fastloop_bc_v4.pt --maps-file configs/dm/obsidian_dm_v1.json --rounds 2 --epochs 3 --base-matches 8 --map-matches 4 --workers 4 --train-extra "--plan-gate --plan-drop 0.35"` (в `e9_dagger.py` добавлен `--workers`, а `bc_new` при `--maps-file` больше не подмешивает старые cig `newmap_map03/04`).
   - PPO v4: рецепт `v3b` из Шага 3, но `--init runs/dm/e9/e9_v4_r2.pt --arch fastloop --maps-file configs/dm/obsidian_dm_v1.json --plan-gate --plan-drop 0.35 --base-share 0.0`.
+
+## 2026-12-05, FastLoopNet v4, Шаг 5: демо → BC v4 → проверка вентиля и zero-plan (DAgger/PPO не запускались)
+- **Аудит конфигов до прогона.**
+  - `e9_dagger.py` не добавляет `--no-map-pose` сам: в train-команду он попадает только через `--train-extra`. В `runs/dm/v4_dagger.cmd` теперь `--train-extra "--plan-gate --plan-drop 0.35 --no-map-pose"`.
+  - `dm_ppo.py`: `Collector.collect()` делает `model.eval()`, поэтому `plan_drop` выключен, а `update()` идёт после `model.train()`, где `plan_drop = pc.plan_drop` включён. Маска не фиксируется между сбором и апдейтом → `old_logp`/`new_logp` расходятся, `kl`/`clipfrac` будут расти по мере открытия gate. Код не менял; в `runs/dm/v4_ppo.cmd` переключено на `--plan-drop 0.0` (рефлексы дают BC+DAgger, якорь — `--prior 0.20 → 0.12`).
+  - Бонус: первый запуск BC упал через 11 мин (`CUDA error: CUBLAS_STATUS_EXECUTION_FAILED`) из-за отсутствия `--val none` в `v4_bc.cmd`: `dm.train` по умолчанию (`--val full`) запускал полную val-игру на GPU параллельно обучению. Добавлен `--val none`, прогон перезапущен.
+- **Демо учителя (23 train-карты, 2 матча/карту, `beta=1.0`, hidden, `--workers 4`).** 46 матчей, 48 271 шаг, 23/23 каталогов, битых матчей нет. На матч: `frags 8.80`, `deaths 3.17`, `hits 80.96`, `stuck 0.37%`, `path 26 620`, `length 1049.4`. `damage` в BC-npz не пишется (`record.py` хранит health/armor/ammo/items и frags/deaths/hits); по той же teacher-валидации на train-картах `damage 1169.1`. Сводка: `reports/dm/obs_v4_demo_summary.json`.
+- **BC v4 (`--plan-gate --plan-drop 0.35`, 23 демо + r0/r1).** 8/8 эпох за **43.2 мин**, 11 608 батчей, чекпоинт `runs/dm/fastloop_bc_v4.pt` (129 МБ). Эп. 2 → 8: `holdout_ce 2.514 → 2.374`, `acc 0.341 → 0.375`, `move 0.781 → 0.803`, `turn 0.472 → 0.497`, `fire 0.914 → 0.921`, `ttt_loss 0.352 → 0.410`, `w_norm 7.80 → 8.91`, `plan_std 0.184 → 0.234`, `lr → 0`. Для сравнения BC v3: `holdout_ce 2.549`, `acc 0.335`, `turn 0.469`, `w_norm 3.47`, `ttt_loss 0.061`. Gate после BC: **mean 0.177, min 0.149, max 0.198** (старт 0.119) — вентиль сдвинулся.
+- **Проверка на MAP01 (val_ood), 12 матчей, `K=4`.**
+
+| metric | baseline | `--zero-plan` | `--freeze-memory` |
+|---|---|---|---|
+| `frags` | `0.000` | `0.167` | `0.083` |
+| `kills` | `0.000` | `0.167` | `0.083` |
+| `deaths` | `1.500` | `1.500` | `1.583` |
+| `K/D` (total) | `0.000` | `0.111` | `0.053` |
+| `shots` | `0.500` | `6.750` | `4.250` |
+| `hits` | `0.167` | `2.250` | `0.667` |
+| `hits/shot` | `0.125` | `0.136` | `0.013` |
+| `damage` | `2.083` | `22.500` | `7.500` |
+| `items` | `1.167` | `1.417` | `1.000` |
+| `path` | `7 098` | `4 756` | `5 681` |
+| `stuck_share` | `69.7%` | `74.1%` | `71.9%` |
+
+- **Критический отрицательный результат.** BC v4 не играет на OBSIDIAN даже на **train-карте** `MAP03` (4 матча): `0 frags / 0 shots / damage 0 / stuck 81.6%`; `--zero-plan` на `MAP03` даёт те же `0 shots / 80.0%`. BC v3 на тех же сидах `MAP03` действует (`0.5 frags / 75.5 shots / stuck 22.7%`), а BC v4 на **cig MAP02** играет нормально (`3.0 frags / 96 shots / damage 350 / stuck 11.6%`). Офлайн на демо `MAP03` BC v4 предсказывает действия хорошо (`move acc 0.859`, `fire acc 0.911`, fire 646 против 602 меток), значит это не ошибка загрузки данных, а BC-дрейф на OBSIDIAN при 2 матчах на карту; память при этом обучена хуже (`ttt_loss 0.410`, `w_norm 8.91`). Zero-plan убирает план, но не спасает рефлексы на OBSIDIAN.
+- **Вывод:** этот BC v4 нельзя использовать как старт для DAgger/PPO. Следующая попытка: значительно больше teacher-матчей на карту (8–12 вместо 2), возможно с весами OBSIDIAN-демо, и/или DAgger от BC, который реально играет новые карты; только потом PPO с `--plan-drop 0.0`.
+- **Артефакты:** `reports/dm/obs_v4_demo_summary.json`, `reports/dm/v4_bc_train.json`, `reports/dm/v4_bc_base.json`, `reports/dm/v4_bc_zero.json`, `reports/dm/v4_bc_frozen.json`, `reports/dm/v4_bc_gate.json`, `reports/dm/v4_bc_sanity.json`. DAgger v4 и PPO v4 не запускались по условию задачи.
