@@ -691,3 +691,12 @@
   - `v5_ppo.cmd` — `dm_ppo.py --init runs/dm/e9/e9_v5_r2.pt --decoupled-plan --plan-drop 0.0 --ttt-w 0.05`, рецепт v3b (500k шагов, `--eval-workers 3`); K=4 фиксирован внутри `run()`.
 - **Smoke-команды (повтор):** BC — `python -m doomagent.dm.train m1 <12 demo dirs> --arch fastloop --decoupled-plan --seq-matches --d-fast 128 --ttt-w 0.2 --reflex-w 0.3 --plan-drop 0.25 --aux 1 --spatial 1 --no-map-pose --val none --no-live --batch-steps 512 --epochs 1`; PPO — `dm_ppo.py --init <bc_smoke> --out runs/dm/_v5_ppo_smoke --arch fastloop --decoupled-plan --d-fast 128 --maps-file configs/dm/obsidian_dm_v1.json --plan-drop 0.0 --ttt-w 0.05 --steps 2048 --warmup 512 --n-envs 4 --horizon 128 --prior 0.20 --prior-end 0.12 --temp 0.5 --no-map-pose --no-eval`. Временные каталоги/чекпоинты удалены; сводка — `reports/dm/s3_v5_smoke.json`.
 - **Файлы:** `tests/dm/test_fastloop_v5.py`, `tests/test_fastloop.py` (изоляция VRAM-теста), `reports/dm/s3_v5_smoke.json`.
+
+### Step 3, дополнение: проверка v5-конверсии BC v4 и предупреждение о коротком fine-tune
+- **Чистая v5-конверсия BC v4 играет MAP03.** `FastLoopNet(decoupled_plan=True)` + `init_from(BC v4)` без обучения (d_fast 64, gate 0.177, свежий `plan_nav_head` std 0.01), seed 50000, 1 матч:
+  - baseline: `3 frags / 160 shots / damage 250 / stuck 0.023`, действия разнообразны (`fire=1` 621/1050; `surprise mean 1.83`, `ttt_loss 0.104`);
+  - `zero_plan`: `1 frag / 50 shots / damage 135 / stuck 0.013`, `fire=1` 331/1050 — чистый `h_actor`-рефлекс сам по себе жив, план добавляет точности.
+  Это подтверждает, что срез голов v4→v5 корректен и что аим не обязан идти через петлю.
+- **Короткий 66-батчевый fine-tune дрейфует.** Тот же чекпоинт после 66 шагов seq-BC на 3 матчах (`lr 3e-4`, `reflex_w 0.3`, `ttt_w 0.2`) на MAP03 снова стал forward-only: `0 frags / 0 shots / stuck 0.921`, при этом офлайн holdout был нормальным (`move 0.737`, `fire 0.868`), а `ttt_loss 0.274`, `surprise 4.17`. Вывод: офлайн-acc не ловит live-коллапс; после BC v5 обязателен `v5_gate_check.cmd`, а при раннем дрейфе — снизить lr/заморозить рефлексы на первую эпоху. Это не архитектурная проблема: чистая конверсия и zero-plan играют.
+- **Видео (gitignored).** `artifacts/dm/v5/bc_v5_from_v4_obs_map03.mp4` — 2 фрага / 1 смерть за 40 с (seed 50000, MAP03); `artifacts/dm/v5/bc_v5_warmstart_obs_map03.mp4` — тот же seed после 66-батчевого fine-tune, 0 фрагов (честный негативный пример).
+- **Артефакты:** `runs/dm/_v5_from_v4.pt`, `_v5_from_v4_base.json`, `_v5_from_v4_zero.json`, `_v5_warmstart_map03.json` (все gitignored).

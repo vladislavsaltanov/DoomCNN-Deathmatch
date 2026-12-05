@@ -18,6 +18,7 @@ Affected files and callers:
 - Step 1 code: `src/doomagent/dm/teacher.py` (FSM), `tests/dm/test_dm_teacher.py` (+5 tests).
 - Step 3 code: `tests/dm/test_fastloop_v5.py` (14 tests), `tests/test_fastloop.py` (VRAM test isolation).
 - Step 3 scripts (gitignored, local): `runs/dm/v5_bc.cmd`, `v5_gate_check.cmd`, `v5_dagger.cmd`, `v5_ppo.cmd`; smoke cmds/logs `_v5_*`.
+- Videos (gitignored): `artifacts/dm/v5/bc_v5_from_v4_obs_map03.mp4` (plays), `artifacts/dm/v5/bc_v5_warmstart_obs_map03.mp4` (inert after the 66-batch fine-tune).
 
 Verified APIs (source or run checked):
 - Old checkpoints load: `runs/dm/fastloop_ppo_v3b/best.pt` (`plan_gate_on=False`, `decoupled_plan=False`), `runs/dm/fastloop_bc_v4.pt` (`plan_gate_on=True`, `decoupled_plan=False`); v5 saves/loads with `decoupled_plan=True`.
@@ -28,7 +29,8 @@ Verified APIs (source or run checked):
 - OBSIDIAN dataset: 1,518 demo chunks of 17,754 (8.55%) unweighted; `--weight 11` → 50.7%, `--weight 16` → 59.9%.
 
 Open assumptions and risks:
-- The MAP03 collapse is attributed to the raw `surprise` head input + overgrown `W0`; v5 removes both paths. This is supported by the in-memory zero-surprise rescue, not yet by a long v5 run.
+- The MAP03 collapse is attributed to the raw `surprise` head input + overgrown `W0`; v5 removes both paths. This is supported by the in-memory zero-surprise rescue and by the pure v5 conversion of BC v4: baseline 3 frags / 160 shots / stuck 0.023 on MAP03, zero-plan 1 frag / 50 shots / stuck 0.013.
+- **Short fine-tune warning:** 66 seq-BC batches on 3 matches at `lr 3e-4` turned the working conversion into a forward-only policy (`0 shots`, `stuck 0.921`) while offline holdout stayed at `move 0.737` / `fire 0.868`. Offline accuracy does not catch live collapse; run `v5_gate_check.cmd` after BC v5, and if it drifts, lower the lr or freeze the reflex head for the first epoch.
 - `v5_bc.cmd` starts from `fastloop_bc_v4.pt` with `d_fast=64`, preserving the v4 reflex columns; if a 128-d memory is wanted, start from scratch (no init) or accept a fresh memory/planner.
 - The manifest stays 23 train + 5 val_ood for v4-vs-v5 comparability. MAP09 now passes the teacher gate and may be added to train after collecting 2–4 demos; MAP32 still fails (one-way pit) and stays out.
 - Teacher validation does not store `path`, so the before/after `path` comparison is unavailable from that report.
@@ -39,6 +41,7 @@ Log:
 - Step 1: stuck-exit FSM (back 6 → turn ~90° to the open side → probe 6; repeat → opposite ~135° + next patrol point). OBSIDIAN validation 29/30: MAP09 `stuck 0.525 → 0.0038`, `damage 377 → 560`; MAP32 still rejected (`stuck 0.683`).
 - Step 2: v5 split; `head` reads `h_actor`, `plan_nav_head` shifts move/turn only; stop-grad into memory/planner; `ttt_loss` trains `W0/proj_k/gates`; `SequentialMatchLoader` carries `W_t` across chunks; loop `norm_loop` + random `K∈{2..5}` + 2-step TBPTT; PPO pins K=4.
 - Step 3: 500 tests pass; BC smoke 3.41 GB / `ttt_loss 5.8e-5` / `w_norm 1.65`; PPO smoke 46–50 FPS / 1.54 GB / stable KL; demo weight 16 → ~60%.
+- Step 3 addendum: pure v5 conversion of BC v4 plays MAP03 (baseline 3 frags/160 shots/stuck 0.023; zero-plan 1 frag/50 shots/stuck 0.013). A 66-batch seq-BC fine-tune drifted to 0 shots/stuck 0.921 with good offline acc — live gate check is mandatory. Videos: `artifacts/dm/v5/bc_v5_from_v4_obs_map03.mp4` (2 frags/1 death in 40 s) and `bc_v5_warmstart_obs_map03.mp4` (inert negative).
 
 Next commands (prepared, not run; wrap ViZDoom runs in `scripts/dm/run_hidden.py`):
 1. `runs\dm\v5_bc.cmd` — BC v5 from BC v4, seq matches, demo weight 16, 8 epochs / 65 min.
