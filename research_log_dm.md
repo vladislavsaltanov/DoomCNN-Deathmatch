@@ -413,3 +413,19 @@
 | `fastloop_bc_v3` (`MAP05`, `K=6`) | `0.500` | `0.500` | `4.667` | `0.107` | `79.9` | `0.126` | `2.08` | `15 203` | **`0.031`** |
 
 - **Гейт 1 (ПРОЙДЕН):** `holdout_ce = 2.549 <= 2.80`, `acc_turn = 0.461 >= 0.40`, `w_norm/plan_std` стабильны, на live eval `shots >= 40` (`116.3 / 46.6`), `stuck_share = 0.050 <= 0.15` на `MAP05`, фраги `1.75` на `MAP02` и `1.42` на OOD `MAP05` (вплотную к `DMNet g4a` на OOD при лучшем сборе предметов и меткости на `MAP02`). Переходим к Фазе 2 (DAgger r1).
+
+## 2026-12-05, Фаза 2: DAgger Round 1 (`fastloop_dagger_v3.pt`) и отбор старта для PPO v3
+- **Сбор данных (`beta=0.3`, 48 матчей):** `dagger_v3_r1_map02` (24 матча, `--round 11`), `dagger_v3_r1_map03` (12 матчей, `22000:22012`), `dagger_v3_r1_map04` (12 матчей, `22500:22512`).
+- **Команда дообучения:** `python -u -m doomagent.dm.train m1 data/dm/r0 data/dm/r1 data/dm/newmap_map02 data/dm/newmap_map03 data/dm/newmap_map04 data/dm/dagger_v3_r1_map02 data/dm/dagger_v3_r1_map03 data/dm/dagger_v3_r1_map04 --out runs/dm/fastloop_dagger_v3.pt --epochs 3 --batch-steps 512 --lr 1e-4 --init runs/dm/fastloop_bc_v3.pt --aux 1.0 --spatial 1.0 --no-map-pose --eval-every 1 --val none --no-live --workers 4 --max-minutes 25.0 --weight data/dm/newmap_map03=6 --weight data/dm/newmap_map04=6 --weight data/dm/dagger_v3_r1_map02=5 --weight data/dm/dagger_v3_r1_map03=10 --weight data/dm/dagger_v3_r1_map04=10`
+- **Динамика DAgger v3 (3 эпохи, 21.05 мин, 5367 батчей):**
+  - ep 1: `train_ce=2.820`, `holdout_ce=2.553`, `acc=0.333` (`turn=0.464`), `w_norm=3.498`, `plan_std=1.064`
+  - ep 3: `train_ce=2.712`, **`holdout_ce=2.524`**, **`acc=0.340`** (`move=0.776`, `turn=0.469`, `fire=0.914`), `aux_x_acc=0.773`, `w_norm=3.572`, `plan_std=1.099`, `ttt_loss=0.0621`, `grad_W0=0.381`, `grad_proj_k=3.109`, `grad_planner=2.927`.
+- **Eval `fastloop_dagger_v3.pt` (12 матчей, `MAP02` `35000:35012`, OOD `MAP05` `50000:50012`):**
+
+| Модель / Карта / Режим | `frags` | `kills` | `deaths` | `kd_total` | `shots` | `hits/shot` | `items` | `path` | `stuck_share` |
+|---|---|---|---|---|---|---|---|---|---|
+| `fastloop_dagger_v3` (`MAP02`, `K=4`) | **`3.000`** | **`3.167`** | `2.750` | **`1.091`** | **`149.3`** | `0.210` | `4.75` | `16 036` | `0.166` |
+| `fastloop_dagger_v3` (`MAP05`, `K=4`) | `1.000` | `1.000` | **`4.583`** | `0.218` | `59.6` | `0.285` | `2.83` | `15 813` | `0.114` |
+| `fastloop_dagger_v3` (`MAP05`, `K=6`) | `0.917` | `0.917` | `4.417` | `0.208` | `60.8` | `0.243` | `1.17` | `8 963` | `0.074` |
+
+- **Гейт 2 (ПРОЙДЕН):** `fastloop_dagger_v3.pt` уверенно обходит `fastloop_bc_v3.pt` на `MAP02` (`1.75 → 3.00` фрагов, `K/D 0.656 → 1.091`, выстрелы `116 → 149`), держит живую стрельбу и сниженную смертность на `MAP05` (`4.58` vs `5.08`), улучшен `holdout_ce` (`2.524`, `turn=0.469`). Выбран как стартовый чекпоинт для Фазы 3 (`PPO v3`).
