@@ -169,6 +169,20 @@ def test_v5_ttt_target_is_frozen_and_diverse():
     assert before * 0.5 > after > 1e-5, (before, after)
 
 
+def test_v5_init_from_v3_with_new_d_fast():
+    from doomagent.dm.model import init_from, load_model
+    path = 'runs/dm/fastloop_dagger_v3.pt'
+    if not os.path.exists(path):
+        pytest.skip(f'{path} is not in this checkout')
+    ref = load_model(path)
+    m = FastLoopNet(DM, aux=True, spatial=True, d_fast=128, decoupled_plan=True)
+    init_from(m, ref.state_dict())
+    assert m.fast_mem.W0.shape == (1, 128, 128)
+    assert all(not p.requires_grad for p in m.fast_mem.proj_v.parameters())
+    assert torch.equal(m.head.weight, ref.head.weight[:, :m.hidden])  # CNN/GRU/head warm-start, memory fresh
+    assert m.spatial.in_features == m.hidden + m.d_fast
+
+
 def test_v5_save_load_roundtrip(tmp_path):
     from doomagent.dm.model import load_model, save_model
     m = _v5(aux=True, spatial=True)

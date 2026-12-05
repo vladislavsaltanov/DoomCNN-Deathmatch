@@ -1,0 +1,260 @@
+{
+ "config": {
+  "init": "runs/dm/fastloop_dagger_v3.pt",
+  "lr": 0.0001,
+  "d_fast": 128,
+  "seq_matches": true,
+  "reflex_w": 0.3,
+  "ttt_w": 0.2,
+  "plan_drop": 0.25,
+  "dir_weights": {
+   "data\\dm\\obs_v4_demo_MAP03": 16.0,
+   "data\\dm\\obs_v4_demo_MAP04": 16.0,
+   "data\\dm\\obs_v4_demo_MAP06": 16.0,
+   "data\\dm\\obs_v4_demo_MAP07": 16.0,
+   "data\\dm\\obs_v4_demo_MAP08": 16.0,
+   "data\\dm\\obs_v4_demo_MAP10": 16.0,
+   "data\\dm\\obs_v4_demo_MAP11": 16.0,
+   "data\\dm\\obs_v4_demo_MAP12": 16.0,
+   "data\\dm\\obs_v4_demo_MAP13": 16.0,
+   "data\\dm\\obs_v4_demo_MAP14": 16.0,
+   "data\\dm\\obs_v4_demo_MAP15": 16.0,
+   "data\\dm\\obs_v4_demo_MAP16": 16.0,
+   "data\\dm\\obs_v4_demo_MAP18": 16.0,
+   "data\\dm\\obs_v4_demo_MAP19": 16.0,
+   "data\\dm\\obs_v4_demo_MAP20": 16.0,
+   "data\\dm\\obs_v4_demo_MAP21": 16.0,
+   "data\\dm\\obs_v4_demo_MAP22": 16.0,
+   "data\\dm\\obs_v4_demo_MAP24": 16.0,
+   "data\\dm\\obs_v4_demo_MAP25": 16.0,
+   "data\\dm\\obs_v4_demo_MAP26": 16.0,
+   "data\\dm\\obs_v4_demo_MAP28": 16.0,
+   "data\\dm\\obs_v4_demo_MAP29": 16.0,
+   "data\\dm\\obs_v4_demo_MAP30": 16.0
+  }
+ },
+ "epoch": {
+  "epoch": 1,
+  "batches": 2508,
+  "minutes": 17.14433898528417,
+  "train_ce": 3.0154927220831267,
+  "train_acc": 0.25876449884481406,
+  "ttt_loss": 0.004880244520038331,
+  "w_norm": 2.7797261145696686,
+  "plan_std": 0.09713476581834672,
+  "grad_W0": 6.576805014666052e-05,
+  "grad_proj_k": 0.001144381487555282,
+  "grad_planner": 0.1499030913658547,
+  "vram_gb": 3.406023168,
+  "holdout_ce": 2.893551211851253,
+  "holdout_acc": 0.27301607471885125,
+  "holdout_acc_move": 0.7036025160429507,
+  "holdout_acc_turn": 0.41851451807611667,
+  "holdout_acc_fire": 0.8938306118558994,
+  "holdout_acc_weapon": 0.9599720439672152
+ },
+ "live_map03": {
+  "seeds": [
+   50000,
+   50001,
+   50002,
+   50003
+  ],
+  "frags": [
+   0.0,
+   0.0,
+   1.0,
+   1.0
+  ],
+  "shots": [
+   78,
+   38,
+   52,
+   48
+  ],
+  "damage": [
+   65.0,
+   155.0,
+   110.0,
+   160.0
+  ],
+  "stuck_share": [
+   0.2631,
+   0.24,
+   0.2562,
+   0.5857
+  ],
+  "mean": {
+   "frags": 0.5,
+   "shots": 54.0,
+   "damage": 122.5,
+   "stuck_share": 0.3362531208861047
+  },
+  "actions": {
+   "50000": {
+    "move": [
+     45,
+     727,
+     0,
+     132,
+     144,
+     1,
+     0,
+     0,
+     0
+    ],
+    "turn": [
+     729,
+     0,
+     0,
+     5,
+     5,
+     37,
+     46,
+     55,
+     46,
+     13,
+     17,
+     3,
+     2,
+     54,
+     37
+    ],
+    "fire": [
+     788,
+     261
+    ],
+    "weapon": [
+     1049,
+     0
+    ]
+   },
+   "50001": {
+    "move": [
+     91,
+     638,
+     0,
+     85,
+     236,
+     0,
+     0,
+     0,
+     0
+    ],
+    "turn": [
+     730,
+     0,
+     0,
+     7,
+     11,
+     28,
+     24,
+     58,
+     46,
+     3,
+     13,
+     1,
+     2,
+     76,
+     51
+    ],
+    "fire": [
+     936,
+     114
+    ],
+    "weapon": [
+     1050,
+     0
+    ]
+   },
+   "50002": {
+    "move": [
+     51,
+     777,
+     0,
+     118,
+     104,
+     0,
+     0,
+     0,
+     0
+    ],
+    "turn": [
+     752,
+     0,
+     0,
+     16,
+     11,
+     25,
+     30,
+     56,
+     67,
+     0,
+     18,
+     3,
+     1,
+     56,
+     15
+    ],
+    "fire": [
+     879,
+     171
+    ],
+    "weapon": [
+     1050,
+     0
+    ]
+   },
+   "50003": {
+    "move": [
+     7,
+     866,
+     0,
+     87,
+     90,
+     0,
+     0,
+     0,
+     0
+    ],
+    "turn": [
+     898,
+     1,
+     0,
+     7,
+     2,
+     27,
+     30,
+     24,
+     34,
+     6,
+     6,
+     1,
+     0,
+     7,
+     7
+    ],
+    "fire": [
+     895,
+     155
+    ],
+    "weapon": [
+     1050,
+     0
+    ]
+   }
+  },
+  "diag_mean": {
+   "ttt_loss": 0.0034246997793467284,
+   "w_norm": 2.8750280741285037,
+   "surprise": 0.6189573922795222,
+   "plan_std": 0.12444720431325705
+  }
+ },
+ "gate_sigmoid": {
+  "mean": 0.1213,
+  "min": 0.1193,
+  "max": 0.1239
+ },
+ "note": "Not forward-only: 2 frags, 54 shots/match, diverse turns/fire. Stuck is elevated on one seed (0.586); proceed to 8 epochs and decide by the gate check."
+}

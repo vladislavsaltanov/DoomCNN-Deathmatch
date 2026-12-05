@@ -359,8 +359,11 @@ def save_model(model, path):
 
 def init_from(model, state):
     # the weights of state in model; heads model has and state lacks (auxiliary, spatial) keep their fresh init.
-    # v5 takes the h_actor (and h_actor + plan) columns of a v3/v4 head and drops the old surprise column.
+    # v5 takes the h_actor (and h_actor + plan) columns of a v3/v4 head and drops the old surprise column; with a
+    # different d_fast the memory/planner tensors stay fresh instead of raising.
     target = model.state_dict()
+    w0t, w0s = target.get('fast_mem.W0'), state.get('fast_mem.W0')
+    d_fast_changed = w0t is not None and w0s is not None and w0t.shape != w0s.shape
     fit = {}
     for k, v in state.items():
         t = target.get(k)
@@ -369,9 +372,10 @@ def init_from(model, state):
         elif v.dim() == t.dim() and v.shape[0] == t.shape[0] and v.shape[1] > t.shape[1]:
             fit[k] = v[:, :t.shape[1]].contiguous()
     missing, unexpected = model.load_state_dict(fit, strict=False)
-    bad = list(unexpected) + [k for k in missing
-                              if not k.startswith(('aux.', 'spatial.', 'fwd.', 'ego.', 'plan_gate',
-                                                   'plan_nav_head.', 'norm_loop.', 'planner.norm_loop.'))]
+    allowed = ('aux.', 'spatial.', 'fwd.', 'ego.', 'plan_gate', 'plan_nav_head.', 'norm_loop.', 'planner.norm_loop.')
+    if d_fast_changed and getattr(model, 'decoupled_plan', False):
+        allowed += ('fast_mem.', 'planner.', 'proj_z.')
+    bad = list(unexpected) + [k for k in missing if not k.startswith(allowed)]
     if bad:
         raise RuntimeError(f'init_from: keys do not match: {bad[:6]}')
     return model

@@ -711,3 +711,22 @@
 - **Что стало (тот же чанк).** `proj_v.requires_grad = [False, False]`, градиенты `None`; средняя косинусная близость `v_all` **0.8948** (min 0.7516, max 1.0000 — остались только реально совпадающие/соседние кадры); `ttt_loss` `0.00218 → 4.36e-4` за 20 шагов (ratio 0.20, умеренно, не `1e-5`); `W0` norm после 20 шагов `2.99` (не 8.9).
 - **Тесты.** Добавлен `test_v5_ttt_target_is_frozen_and_diverse`: `proj_v` без градиента, веса не меняются за 20 шагов, off-diagonal cosine `< 0.99`, `ttt_loss` падает умеренно (`before*0.5 > after > 1e-5`). `pytest tests/dm/test_fastloop_v5.py tests/test_fastloop.py -q` → **26 passed**. Полный набор — после тренировочных проверок.
 - **Файлы:** `src/doomagent/dm/fastloop.py`, `tests/dm/test_fastloop_v5.py`.
+
+## 2026-12-06, FastLoopNet v5, защита warm-start и контрольная 1 эпоха
+- **`v5_bc.cmd` обновлён:** `--init runs/dm/fastloop_dagger_v3.pt`, `--d-fast 128`, `--lr 1e-4`, `--seq-matches`, `--ttt-w 0.2`, `--reflex-w 0.3`, `--plan-drop 0.25`, `--no-map-pose`, `--val none`, `--no-live`, вес OBSIDIAN-демо `16` (≈60%). `--max-minutes 240`: измеренная эпоха — 17 мин, 8 эпох не влезают в 80.
+- **`init_from` для нового `d_fast`.** Если у target `W0` другая форма, v5 не падает: `fast_mem.*`, `planner.*`, `proj_z.*` остаются свежими (это неизбежно при смене ширины памяти), а `body/fc/gru/head` и срезаемые головы (`head/aux/ego` до `hidden`, `spatial/fwd` до `hidden+d_fast`) загружаются. Новый тест `test_v5_init_from_v3_with_new_d_fast` это фиксирует.
+- **1 эпоха полного сбалансированного датасета** (`_v5_bc_ep1_check.pt`, 2508 батчей, 17.14 мин, VRAM 3.406 ГБ):
+  - `train_ce 3.015`, `holdout_ce 2.894`, `holdout_acc_move 0.704`, `turn 0.419`, `fire 0.894`, `weapon 0.960`, `sp_mode 0.834`;
+  - `ttt_loss 0.00488` (не `1e-5`), `w_norm 2.78` (не 8.9), `plan_std 0.097`, `grad_W0 6.6e-5`, `grad_proj_k 1.1e-3`;
+  - `plan_gate.sigmoid()` mean/min/max `0.1213 / 0.1193 / 0.1239` — вентиль ещё закрыт.
+- **Live MAP03, 4 матча (seeds 50000–50003), `K=4`:**
+  | seed | frags | shots | damage | stuck | fire=1 | move (forward/strafe) |
+  |---|---:|---:|---:|---:|---:|---|
+  | 50000 | 0 | 78 | 65 | 0.263 | 261/1050 | 727 / 276 |
+  | 50001 | 0 | 38 | 155 | 0.240 | 114/1050 | 638 / 321 |
+  | 50002 | 1 | 52 | 110 | 0.256 | 171/1050 | 777 / 222 |
+  | 50003 | 1 | 48 | 160 | 0.586 | 155/1050 | 866 / 177 |
+  - Среднее: `frags 0.5`, `shots 54`, `damage 122.5`, `stuck 0.336`; `ttt_loss 0.0034`, `w_norm 2.875`, `surprise 0.619`, `plan_std 0.124`. Turn-голова даёт ненулевые повороты (до 76 шагов на -40° в матче), не forward-only.
+  - **Решение:** это не forward-only коллапс (сравни: сломанный чекпоинт имел `move=FORWARD 1050/1050`, `fire=0`, stuck 0.921). Stuck повышен (0.24–0.59, среднее 0.336) и на одном сиде плохой, но агент двигается, стреляет, наносит урон и делает фраги. По условию останавливаться нужно только при повторном forward-only; запускаю 8 эпох, а решение по качеству — за `v5_gate_check.cmd`.
+  - Временный `_v5_bc_ep1_check.pt` удалён; сводка — `reports/dm/v5_bc_ep1_check.json`.
+- **Файлы:** `src/doomagent/dm/model.py` (`init_from` при смене `d_fast`), `tests/dm/test_fastloop_v5.py` (+1 тест), `reports/dm/v5_bc_ep1_check.json`; `runs/dm/v5_bc.cmd` (gitignored).
