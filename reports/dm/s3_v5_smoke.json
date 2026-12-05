@@ -1,0 +1,193 @@
+{
+ "bc": {
+  "config": {
+   "kind": "m1",
+   "arch": "fastloop",
+   "dirs": [
+    "data/dm/obs_v4_demo_MAP03",
+    "data/dm/obs_v4_demo_MAP04",
+    "data/dm/obs_v4_demo_MAP06",
+    "data/dm/obs_v4_demo_MAP07",
+    "data/dm/obs_v4_demo_MAP08",
+    "data/dm/obs_v4_demo_MAP10",
+    "data/dm/obs_v4_demo_MAP11",
+    "data/dm/obs_v4_demo_MAP12",
+    "data/dm/obs_v4_demo_MAP13",
+    "data/dm/obs_v4_demo_MAP14",
+    "data/dm/obs_v4_demo_MAP15",
+    "data/dm/obs_v4_demo_MAP16"
+   ],
+   "epochs": 1,
+   "lr": 0.0003,
+   "batch_steps": 512,
+   "hflip": true,
+   "aug": true,
+   "init": null,
+   "conv_init": null,
+   "seed": 0,
+   "clip": 1.0,
+   "aux_w": 1.0,
+   "spatial_w": 1.0,
+   "dir_weights": null,
+   "rnn": "gru",
+   "hidden": 512,
+   "seg_len": 32,
+   "burn_in": 8,
+   "rnn_residual": false,
+   "memory_dropout": 0.0,
+   "no_map_pose": true,
+   "pool": "flatten",
+   "aug_shift": 0,
+   "aug_jitter": 0.0,
+   "ego_w": 0.0,
+   "fastloop_loops": 4,
+   "plan_drop": 0.25,
+   "plan_gate": false,
+   "decoupled_plan": true,
+   "reflex_w": 0.3,
+   "ttt_w": 0.2,
+   "d_fast": 128,
+   "seq_matches": true,
+   "val": [],
+   "train_files": [
+    "data/dm/obs_v4_demo_MAP03\\ep_newmap_MAP03_30000.npz",
+    "data/dm/obs_v4_demo_MAP04\\ep_newmap_MAP04_30010.npz",
+    "data/dm/obs_v4_demo_MAP04\\ep_newmap_MAP04_30011.npz",
+    "data/dm/obs_v4_demo_MAP06\\ep_newmap_MAP06_30020.npz",
+    "data/dm/obs_v4_demo_MAP06\\ep_newmap_MAP06_30021.npz",
+    "data/dm/obs_v4_demo_MAP07\\ep_newmap_MAP07_30030.npz",
+    "data/dm/obs_v4_demo_MAP07\\ep_newmap_MAP07_30031.npz",
+    "data/dm/obs_v4_demo_MAP08\\ep_newmap_MAP08_30040.npz",
+    "data/dm/obs_v4_demo_MAP08\\ep_newmap_MAP08_30041.npz",
+    "data/dm/obs_v4_demo_MAP10\\ep_newmap_MAP10_30050.npz",
+    "data/dm/obs_v4_demo_MAP10\\ep_newmap_MAP10_30051.npz",
+    "data/dm/obs_v4_demo_MAP11\\ep_newmap_MAP11_30060.npz",
+    "data/dm/obs_v4_demo_MAP11\\ep_newmap_MAP11_30061.npz",
+    "data/dm/obs_v4_demo_MAP12\\ep_newmap_MAP12_30070.npz",
+    "data/dm/obs_v4_demo_MAP12\\ep_newmap_MAP12_30071.npz",
+    "data/dm/obs_v4_demo_MAP13\\ep_newmap_MAP13_30080.npz",
+    "data/dm/obs_v4_demo_MAP13\\ep_newmap_MAP13_30081.npz",
+    "data/dm/obs_v4_demo_MAP14\\ep_newmap_MAP14_30090.npz",
+    "data/dm/obs_v4_demo_MAP14\\ep_newmap_MAP14_30091.npz",
+    "data/dm/obs_v4_demo_MAP15\\ep_newmap_MAP15_30100.npz",
+    "data/dm/obs_v4_demo_MAP15\\ep_newmap_MAP15_30101.npz",
+    "data/dm/obs_v4_demo_MAP16\\ep_newmap_MAP16_30110.npz",
+    "data/dm/obs_v4_demo_MAP16\\ep_newmap_MAP16_30111.npz"
+   ],
+   "holdout_files": [
+    "data/dm/obs_v4_demo_MAP03\\ep_newmap_MAP03_30001.npz"
+   ]
+  },
+  "final": {
+   "epoch": 1,
+   "batches": 66,
+   "minutes": 0.3987500270207723,
+   "train_ce": 4.566024704412981,
+   "train_acc": 0.15658864006400108,
+   "ttt_loss": 5.771496266892097e-05,
+   "w_norm": 1.6477615598476294,
+   "plan_std": 0.04149659588813048,
+   "grad_W0": 6.562114382783572e-05,
+   "grad_proj_k": 0.00018646052541788032,
+   "grad_planner": 0.2045852584820805,
+   "vram_gb": 3.406023168
+  },
+  "holdout": {
+   "holdout_ce": 4.370276209513347,
+   "holdout_acc": 0.1580952380952381,
+   "holdout_acc_move": 0.5542857142857143,
+   "holdout_acc_fire": 0.7057142857142857
+  }
+ },
+ "ppo": {
+  "config": {
+   "kind": "update",
+   "step": 512
+  },
+  "updates": [
+   {
+    "step": 512,
+    "phase": "warmup",
+    "fps": 50.485955957856,
+    "vram_gb": 1.131367424,
+    "kl": null,
+    "clipfrac": null,
+    "early_stop": false,
+    "prior_kl": null,
+    "ttt_loss": null,
+    "w_norm": null,
+    "plan_std": null,
+    "grad_ratio": null,
+    "explained_var": 0.1297980546951294,
+    "reward": 0.00019140657968819141
+   },
+   {
+    "step": 1024,
+    "phase": "ppo",
+    "fps": 46.346478683198356,
+    "vram_gb": 1.541677056,
+    "kl": 0.0010697703110054135,
+    "clipfrac": 0.039713541666666664,
+    "early_stop": false,
+    "prior_kl": 0.000695116218291029,
+    "ttt_loss": 1.5809271853110356e-06,
+    "w_norm": 2.1623802185058594,
+    "plan_std": 0.0006310734461294487,
+    "grad_ratio": 0.1889087800156617,
+    "explained_var": -0.07093226909637451,
+    "reward": -0.003943359479308128
+   },
+   {
+    "step": 1536,
+    "phase": "ppo",
+    "fps": 47.000853222451184,
+    "vram_gb": 1.542633984,
+    "kl": 0.0005415274451176325,
+    "clipfrac": 0.014973958333333334,
+    "early_stop": false,
+    "prior_kl": 0.0033807807291547456,
+    "ttt_loss": 2.2379434104398874e-06,
+    "w_norm": 1.8693619867165883,
+    "plan_std": 0.0010020686459029093,
+    "grad_ratio": 0.16368623133384544,
+    "explained_var": 0.010384798049926758,
+    "reward": -0.01400585938245058
+   },
+   {
+    "step": 2048,
+    "phase": "ppo",
+    "fps": 46.69360699206158,
+    "vram_gb": 1.542633984,
+    "kl": 0.00030588308194031316,
+    "clipfrac": 0.001953125,
+    "early_stop": false,
+    "prior_kl": 0.00732772087212652,
+    "ttt_loss": 2.1465491973534276e-06,
+    "w_norm": 1.6404126981894176,
+    "plan_std": 0.001089569025983413,
+    "grad_ratio": 0.25292825065597013,
+    "explained_var": 0.2611040472984314,
+    "reward": -0.016263671219348907
+   }
+  ],
+  "evals": 0
+ },
+ "dataset_balance": {
+  "unweighted_demo_share": 0.0855,
+  "weight_11_demo_share": 0.507,
+  "weight_16_demo_share": 0.599,
+  "unweighted_windows": {
+   "r0+r1": 21827,
+   "obs_demos": 2039
+  },
+  "weight_16_matches": {
+   "r0+r1": 492,
+   "obs_demos": 736
+  }
+ },
+ "notes": [
+  "BC smoke: 23 OBSIDIAN matches (12 demo dirs, 1 held out), seq-matches, d_fast 128, K random 2..5, 66 batches.",
+  "PPO smoke: 2048 steps, 4 updates, d_fast 128, plan_drop 0, K=4, ttt_w 0.05, started from the BC smoke checkpoint.",
+  "ttt_loss stays ~1e-5 and w_norm 1.6-2.2 in both: no 8-10 drift."
+ ]
+}

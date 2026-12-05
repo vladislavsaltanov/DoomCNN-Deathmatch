@@ -113,6 +113,7 @@ def test_cuda_latency_and_vram_budget():
     if not torch.cuda.is_available():
         pytest.skip('CUDA required for latency/VRAM benchmark')
     dev = 'cuda'
+    torch.backends.cudnn.benchmark = False  # other tests enable it; the memory budget is measured with one algorithm
     m = FastLoopNet(DM, aux=True, spatial=True).to(dev)
     m.eval()
 
@@ -138,13 +139,14 @@ def test_cuda_latency_and_vram_budget():
     m.train()
     torch.cuda.empty_cache()
     torch.cuda.reset_peak_memory_stats()
+    base = torch.cuda.memory_allocated()  # other tests may hold live tensors; measure this test's own peak
     f, v, a = _rand_batch(16, 32, device=dev)
     with torch.amp.autocast('cuda', dtype=torch.bfloat16):
         logits, _, _ = m.forward_aux(f, v, prev_actions=a)
         loss = logits.pow(2).mean()
     loss.backward()
     torch.cuda.synchronize()
-    peak_gb = torch.cuda.max_memory_allocated() / 1e9
+    peak_gb = (torch.cuda.max_memory_allocated() - base) / 1e9
     print(f'\n[FastLoop Bench] step B=6: {lat[6]:.2f} ms | B=16: {lat[16]:.2f} ms | train peak VRAM (B=16,T=32,K=4): {peak_gb:.3f} GB')
     assert peak_gb < 3.0, f'VRAM exceeded 3.0 GB: {peak_gb:.3f} GB'
 

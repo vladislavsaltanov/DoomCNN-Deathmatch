@@ -664,3 +664,30 @@
   - В обучении `K` случайно из `{2,3,4,5}` (флаг `random_loops`, только v5); первые `K-2` итерации идут под `torch.no_grad()` (`loop_trunc=2`), градиент — только через последние 2. В eval `K=4` по умолчанию, `--num-loops` переопределяет. PPO принудительно `random_loops=False`, `K=4` в collect и update.
 - **Обратная совместимость.** `net_from_state` строит v5 только при наличии `plan_nav_head.weight`; v3b/bc_v4 грузятся без изменений. `init_from` для v5 срезает у v3/v4-голов первые `hidden` столбцов (`head`, `aux`, `ego`) и первые `hidden+d_fast` (`spatial`, `fwd`), отбрасывая старый столбец surprise; новые `plan_nav_head`/`norm_loop`/`plan_gate` остаются свежими. Для v3/v4 `forward_seq(..., detach_ttt=True)` сохраняет старое потребление VRAM (иначе тест бюджета 3 ГБ падал на 3.4 ГБ).
 - **Файлы:** `src/doomagent/dm/fastloop.py`, `model.py`, `train.py`, `ppo.py`, `agent.py`, `data.py`, `scripts/dm/dm_ppo.py`. Тесты и smoke — в Шаге 3.
+
+## 2026-12-05, FastLoopNet v5, Шаг 3: тесты, smoke BC/PPO, баланс данных и `.cmd`
+- **Тесты.** Весь non-vizdoom набор: **500 passed, 64 deselected** (114.9 с). Новый `tests/dm/test_fastloop_v5.py` (14 тестов):
+  - старые `fastloop_ppo_v3b/best.pt` (`plan_gate_on=False`, `decoupled_plan=False`) и `fastloop_bc_v4.pt` (`plan_gate_on=True`) грузятся и дают конечные логиты;
+  - `fire`/`weapon` логиты не дают градиента в `planner`, `fast_mem`, `plan_gate` (и при этом учат `body`); `ttt_loss` даёт градиент в `W0/proj_k/gate_alpha/gate_eta`, но не в `body/fc`; `plan_nav_head` не даёт градиента в `body/fc`, но даёт в `W0/plan_gate/planner`; политика по move/turn учит оба контура;
+  - `zero_plan` не меняет fire/weapon; `K=2,4,6,8` дают конечный и близкий по масштабу `plan_vec` (отношение max/min < 2.5);
+  - `SequentialMatchLoader`: чанки точно тайлят матч, `match_first` только на шаге 0, `prev_action` переходит границу (`action[31]`), hflip применяется ко всем чанкам матча, веса дают нужное число вхождений (1 и 9), `W_t` обновляется между чанками и не сбрасывается на реальном респавне внутри чанка;
+  - `init_from` из v4 в v5 срезает столбец surprise у `head/spatial`.
+  - Тест VRAM `test_cuda_latency_and_vram_budget` сделан независимым от порядка тестов: `cudnn.benchmark=False` и вычитание уже занятой памяти (иначе `test_dm_train.py` оставлял benchmark=True и пик 3.4 ГБ).
+- **BC v5 smoke.** 12 demo-каталогов (23 матча после holdout), `--decoupled-plan --seq-matches --d-fast 128 --ttt-w 0.2 --reflex-w 0.3 --plan-drop 0.25`, 1 эпоха: 66 батчей за **0.399 мин** (2.75 батча/с), **VRAM 3.41 ГБ** при `bs=16, T=32, K∈{2..5}`. `ttt_loss` **5.8e-5**, `w_norm` **1.65**, `plan_std 0.041`, `grad_W0 6.6e-5`, `grad_proj_k 1.9e-4`: дрейфа к 8–10 нет.
+- **v5 warm start из BC v4.** `--init runs/dm/fastloop_bc_v4.pt` + `--seq-matches` (2 демо-каталога, 66 батчей, 0.27 мин): срез голов работает — `holdout_acc_move 0.734`, `fire 0.869`, `spatial goal_dir 0.599`, `mode 0.695`; `W0` приходит с нормой 8.68, `ttt_loss 0.367` — его теперь лечит `--ttt-w 0.2`.
+- **PPO v5 smoke.** 2048 шагов, 4 апдейта, `d_fast=128`, `plan_drop=0`, `K=4`, `ttt_w=0.05`, старт из BC-smoke, `--no-eval`:
+  | step | phase | FPS | VRAM | kl | clipfrac | w_norm | ttt_loss | prior_kl |
+  |---|---|---|---|---|---|---|---|---|
+  | 512 | warmup | 50.5 | 1.13 ГБ | — | — | — | — | — |
+  | 1024 | ppo | 46.3 | 1.54 ГБ | 0.00107 | 0.0397 | 2.16 | 1.6e-6 | 0.00070 |
+  | 1536 | ppo | 47.0 | 1.54 ГБ | 0.00054 | 0.0150 | 1.87 | 2.2e-6 | 0.00338 |
+  | 2048 | ppo | 46.7 | 1.54 ГБ | 0.00031 | 0.0020 | 1.64 | 2.1e-6 | 0.00733 |
+  `early_stop` ни разу; `grad_ratio` 0.16–0.25; OOM нет. FPS выше v4 (40–42) при `d_fast=128`.
+- **Баланс данных.** Без весов OBSIDIAN-демо — 1 518 из 17 754 чанков (8.55%). Вес 11 даёт **50.7%**, вес 16 — **59.9%** (736 demo-матчей против 492 r0/r1 в расписании). В `v5_bc.cmd` стоит вес 16.
+- **Готовые `.cmd` (в `runs/dm/`, gitignored):**
+  - `v5_bc.cmd` — `dm.train` от `fastloop_bc_v4.pt` (d_fast 64 из init), `--seq-matches`, `--plan-drop 0.25 --reflex-w 0.3 --ttt-w 0.2`, вес демо 16, 8 эпох, 65 мин.
+  - `v5_gate_check.cmd` — 8 прогонов `dm_eval` на MAP01/MAP03: baseline K4, `--zero-plan`, `--freeze-memory`, baseline K6 (12 матчей, `--workers 4`).
+  - `v5_dagger.cmd` — `e9_dagger.py --tag v5 --start runs/dm/fastloop_bc_v5.pt --maps-file ...`, `--train-extra "--decoupled-plan --seq-matches --plan-drop 0.25 --no-map-pose --reflex-w 0.3 --ttt-w 0.2"`.
+  - `v5_ppo.cmd` — `dm_ppo.py --init runs/dm/e9/e9_v5_r2.pt --decoupled-plan --plan-drop 0.0 --ttt-w 0.05`, рецепт v3b (500k шагов, `--eval-workers 3`); K=4 фиксирован внутри `run()`.
+- **Smoke-команды (повтор):** BC — `python -m doomagent.dm.train m1 <12 demo dirs> --arch fastloop --decoupled-plan --seq-matches --d-fast 128 --ttt-w 0.2 --reflex-w 0.3 --plan-drop 0.25 --aux 1 --spatial 1 --no-map-pose --val none --no-live --batch-steps 512 --epochs 1`; PPO — `dm_ppo.py --init <bc_smoke> --out runs/dm/_v5_ppo_smoke --arch fastloop --decoupled-plan --d-fast 128 --maps-file configs/dm/obsidian_dm_v1.json --plan-drop 0.0 --ttt-w 0.05 --steps 2048 --warmup 512 --n-envs 4 --horizon 128 --prior 0.20 --prior-end 0.12 --temp 0.5 --no-map-pose --no-eval`. Временные каталоги/чекпоинты удалены; сводка — `reports/dm/s3_v5_smoke.json`.
+- **Файлы:** `tests/dm/test_fastloop_v5.py`, `tests/test_fastloop.py` (изоляция VRAM-теста), `reports/dm/s3_v5_smoke.json`.
