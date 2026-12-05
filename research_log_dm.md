@@ -439,3 +439,14 @@
   - `MAP02`: `frags = 3.083 [2.17, 4.00]`, `kills = 3.250`, `deaths = 3.167`, `kd_total = 0.974`, `shots = 97.9`, **`hits/shot = 0.515`**, `items = 6.17`, `path = 15 681`, `stuck = 0.142`.
   - OOD `MAP05`: `frags = 1.500 [0.83, 2.17]`, `kills = 1.583`, `deaths = 5.167`, `kd_total = 0.290`, `shots = 39.0`, **`hits/shot = 0.632`**, `items = 2.67`, `path = 16 579`, `stuck = 0.053`.
 - **Вывод:** сам `FastLoop` и масштаб памяти (`w_norm`, `plan_std`) стабильны, а откат на `63k–75k` вызван избыточным `lr=2e-5` при `temp=0.5` + перевесом мирного shaping (`explore/region`) над боевым. Для ночного перезапуска `ppo_v3b` снижаем `lr → 7e-6`, усиливаем якорь `prior: 0.20 → 0.12`, урезаем `ent → 0.0005` и вдвое режем мирный shaping (`explore=0.01`, `region=0.15`, `item=0.01`) с лёгким усилением боя (`frag=1.4`, `damage=0.0075`).
+
+## 2026-12-05, Фаза 3b (`ppo_v3b`): ночной перезапуск со сниженным `lr` и усиленным боевым shaping
+- **Скрипт/команда запуска:** [fastloop_ppo_v3b.cmd](file:///e:/OtherProjects/DoomCNN/DoomCNN/runs/dm/fastloop_ppo_v3b.cmd) (`task-415`, демон):
+  `python -u scripts/dm/dm_ppo.py --init runs/dm/fastloop_dagger_v3.pt --out runs/dm/fastloop_ppo_v3b --maps map02 map03 map04 --pwad .../cig_with_unknown.wad --base-share 0.333 --val-matches 4 --steps 225280 --warmup 12288 --seg-len 32 --n-envs 8 --horizon 256 --mb-windows 8 --epochs 3 --lr 7e-6 --critic-lr 3e-4 --clip 0.1 --temp 0.5 --prior 0.20 --prior-end 0.12 --ent 0.0005 --no-map-pose --eval-every 50000 --eval-workers 6 --ckpt-every 50000 --reward frag=1.4 --reward damage=0.0075 --reward item=0.01 --reward explore=0.01 --reward linger=-0.005 --reward territory=-0.015 --reward blind_fire=-0.002 --reward region=0.15 --reward region_stay=-0.01`
+- **Проверка старта (после `warmup = 12 288`, шаги `14 336 – 22 528`):**
+  - `14 336`: `ev=0.475`, `kl=0.0100`, `clip=0.260`, `ent_turn=0.898`, `ent_fire=0.077`, `w=3.28`, `ps=1.03`, `grad_ratio=0.676`, `early=False`
+  - `16 384`: `ev=0.336`, `kl=0.0140`, `clip=0.282`, `ent_turn=0.946`, `ent_fire=0.175`, `w=3.16`, `ps=1.05`, `grad_ratio=0.674`, `early=True`
+  - `18 432`: `ev=0.412`, `kl=0.0032`, **`clip=0.121`**, **`ent_turn=0.921`**, `ent_fire=0.081`, `w=3.46`, `ps=1.06`, `grad_ratio=0.645`, **`early=False`**
+  - `20 480`: `ev=0.527`, `kl=0.0044`, **`clip=0.136`**, **`ent_turn=0.783`**, `ent_fire=0.095`, `w=3.47`, `ps=1.03`, `grad_ratio=0.637`, **`early=False`**
+  - `22 528`: `ev=0.483`, `kl=0.0032`, **`clip=0.117`**, **`ent_turn=0.940`**, `ent_fire=0.096`, `w=3.39`, `ps=1.02`, `grad_ratio=0.665`, **`early=False`**
+- **Вывод:** все критерии старта выполнены (`clipfrac < 0.15`, `early_stop: false`, `ent_turn <= 1.10`, `explained_var > 0.40`, `w_norm` и `plan_std` стабильны). Мониторинг остановлен, процесс `fastloop_ppo_v3b` оставлен докручиваться автономно до `225 280` шагов.
