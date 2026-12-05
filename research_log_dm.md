@@ -450,3 +450,6 @@
   - `20 480`: `ev=0.527`, `kl=0.0044`, **`clip=0.136`**, **`ent_turn=0.783`**, `ent_fire=0.095`, `w=3.47`, `ps=1.03`, `grad_ratio=0.637`, **`early=False`**
   - `22 528`: `ev=0.483`, `kl=0.0032`, **`clip=0.117`**, **`ent_turn=0.940`**, `ent_fire=0.096`, `w=3.39`, `ps=1.02`, `grad_ratio=0.665`, **`early=False`**
 - **Вывод:** все критерии старта выполнены (`clipfrac < 0.15`, `early_stop: false`, `ent_turn <= 1.10`, `explained_var > 0.40`, `w_norm` и `plan_std` стабильны). Мониторинг остановлен, процесс `fastloop_ppo_v3b` оставлен докручиваться автономно до `225 280` шагов.
+- **Перезапуск `ppo_v3b` после OOM на `eval_now()` (`51 200`):**
+  - Первый запуск `ppo_v3b` дошёл до `51 200` с отличными боевыми метриками (`clipfrac=0.0776`, `kl=0.00175`, `ent_turn=0.969`, `m_frags=3.25`, `m_part_damage=500.6`, `m_part_strong_hit=21.6`, `m_part_rapid_hit=28.4`, `m_stuck_share=0.0128`, `w_norm=3.39`, `plan_std=0.94`, `explained_var=0.631`), но при `eval_now()` упал с `CUDA OOM`, т.к. `--eval-workers 6` поверх занятой главным процессом PPO видеопамяти (~2 ГБ) превысил 8.59 ГБ VRAM.
+  - Исправлен конфиг в [fastloop_ppo_v3b.cmd](file:///e:/OtherProjects/DoomCNN/DoomCNN/runs/dm/fastloop_ppo_v3b.cmd): `--eval-workers 3 --ckpt-every 25000`; `ppo_v3b` перезапущен заново в фоне (`task-440`).
