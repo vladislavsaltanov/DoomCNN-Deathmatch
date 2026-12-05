@@ -127,6 +127,48 @@ def test_v5_ttt_loss_decreases_on_a_fixed_batch():
     assert after < before * 0.5, (before, after)
 
 
+def test_v5_ttt_target_is_frozen_and_diverse():
+    import torch.nn.functional as F
+    from doomagent.dm.data import SequentialMatchLoader, expand_frames, match_files
+
+    path = 'data/dm/obs_v4_demo_MAP03'
+    if not os.path.isdir(path):
+        pytest.skip(f'{path} is not in this checkout')
+    ld = SequentialMatchLoader(match_files([path]), seg_len=DM.seg_len, stack=DM.stack, bs=1, seed=0)
+    chunk = ld.sample(0, 0, 8, 0)
+    b = {k: (v[None] if torch.is_tensor(v) else torch.tensor([v])) for k, v in chunk.items()}
+    f = expand_frames(b)
+    m = _v5()
+    assert all(not p.requires_grad for p in m.fast_mem.proj_v.parameters())
+    w_before = m.fast_mem.proj_v.weight.detach().clone()
+    with torch.no_grad():
+        feat = m.encode(f.reshape(-1, *f.shape[2:])).view(f.shape[0], f.shape[1], m.d_vis)
+        z = F.layer_norm(feat.detach(), (m.d_vis,))
+        v = F.normalize(m.fast_mem.proj_v(z).detach(), dim=-1)
+        cos = (v @ v.transpose(1, 2))[0]
+        off = (cos.sum() - cos.diag().sum()) / (cos.numel() - cos.shape[0])
+        m.trunk(f, b['vec'], prev_actions=b['prev_action'])
+        before = float(m.last_ttt_loss)
+    assert 0.0 < off < 0.99, f'v_all collapsed: off-diagonal cosine {off:.4f}'
+
+    m.zero_grad(set_to_none=True)
+    m.trunk(f, b['vec'], prev_actions=b['prev_action'])
+    m.last_ttt_loss.backward()
+    assert m.fast_mem.proj_v.weight.grad is None and m.fast_mem.proj_v.bias.grad is None
+
+    opt = torch.optim.Adam(m.parameters(), lr=1e-3)
+    for _ in range(20):
+        opt.zero_grad()
+        m.trunk(f, b['vec'], prev_actions=b['prev_action'])
+        m.last_ttt_loss.backward()
+        opt.step()
+    assert torch.equal(m.fast_mem.proj_v.weight.detach(), w_before)  # the target projection never moves
+    with torch.no_grad():
+        m.trunk(f, b['vec'], prev_actions=b['prev_action'])
+        after = float(m.last_ttt_loss)
+    assert before * 0.5 > after > 1e-5, (before, after)
+
+
 def test_v5_save_load_roundtrip(tmp_path):
     from doomagent.dm.model import load_model, save_model
     m = _v5(aux=True, spatial=True)

@@ -1,7 +1,12 @@
 # Task
 Goal: FastLoopNet v5 — жёстко разделить System 1 (рефлексы/аим) и System 2 (память карты + петля повторов), убрать backdoor `surprise` из голов политики, честно обучать `W_t` через TTT-лосс и держать её весь матч в BC/DAgger. Длинное обучение (BC/DAgger/PPO) в этом этапе не запускать: довести код, тесты и короткие smoke до готовности.
 
-Status: Steps 0–3 done. Long BC/DAgger/PPO not launched. `v5_bc.cmd` → `v5_gate_check.cmd` → `v5_dagger.cmd` → `v5_ppo.cmd` are ready.
+Status: Steps 0–3 done. Long BC/DAgger/PPO not launched. Follow-up (2026-12-06): fixing the `proj_v`/TTT target collapse and protecting the warm start before the real BC v5 run.
+
+Follow-up progress:
+- [x] Fix TTT target collapse: `proj_v` frozen for v5, layer-norm before the projection; test added (`ttt_loss 0.00218 → 4.36e-4` in 20 steps, `v_all` cosine 0.982 → 0.895).
+- [ ] 1-epoch BC v5 check on the full balanced dataset (v3 init, `d_fast=128`, `lr=1e-4`) + 2 live MAP03 matches.
+- [ ] Full BC v5 (8 epochs) and `v5_gate_check.cmd` (MAP01/MAP03/cig MAP02); DAgger/PPO intentionally not run.
 
 Progress:
 - [x] Step 0: read-only диагностика паралича BC v4 на OBSIDIAN; отчёт и коммит.

@@ -54,12 +54,18 @@ class FastWeightMemory(nn.Module):
     """
 
     def __init__(self, d_vis: int = 512, d_fast: int = 64, action_dim: int = N_LOGITS, eta_max: float = 0.5,
-                 gate_alpha_bias: float = 4.6):
+                 gate_alpha_bias: float = 4.6, freeze_proj_v: bool = False):
         super().__init__()
         self.d_vis, self.d_fast, self.action_dim, self.eta_max = d_vis, d_fast, action_dim, eta_max
+        self.freeze_proj_v = freeze_proj_v  # v5: fixed random projection + layer-normed features
         self.W0 = nn.Parameter(0.02 * torch.randn(1, d_fast, d_fast))
         self.proj_k = nn.Linear(d_vis + action_dim, d_fast)
         self.proj_v = nn.Linear(d_vis, d_fast)
+        if freeze_proj_v:
+            # Keep the bias for v3/v4 state-dict compatibility, but never train the target projection:
+            # otherwise W_t/proj_k can make the next-state targets trivial.
+            for p in self.proj_v.parameters():
+                p.requires_grad_(False)
         self.gate_alpha = nn.Linear(d_vis + 1, 1)
         self.gate_eta = nn.Linear(d_vis + 1, 1)
         # Slow decay (alpha ~ 0.99) preserves arena memory over 300-1000 step matches; v5 uses 6.0
@@ -93,6 +99,14 @@ class FastWeightMemory(nn.Module):
         err_sq = (active.squeeze(-1) * err.pow(2)).sum()
         return W_new, surprise, err_sq, active.sum()
 
+    def _value_target(self, z: torch.Tensor) -> torch.Tensor:
+        # v5: layer-norm removes the ReLU cone, the fixed random projection keeps the target diverse;
+        # detach outside proj_v so TTT never trains the target projection.
+        z = z.detach()
+        if self.freeze_proj_v:
+            z = F.layer_norm(z, (self.d_vis,))
+        return F.normalize(self.proj_v(z).detach(), dim=-1, eps=1e-6)
+
     def step(self, W_prev: torch.Tensor, z_prev: torch.Tensor, a_prev: torch.Tensor,
              z_curr: torch.Tensor, done_t: torch.Tensor, skip_ttt: torch.Tensor = None):
         """[Query] Single-step fast-weight update in FP32; done_t=1 resets W_t->W0, skip_ttt=1 skips update."""
@@ -102,8 +116,7 @@ class FastWeightMemory(nn.Module):
             W_f = W_prev.float()
             zp_f, ap_f, zc_f = z_prev.float(), a_prev.float(), z_curr.float()
             k_prev = F.normalize(self.proj_k(torch.cat([zp_f, ap_f], dim=-1)), dim=-1, eps=1e-6)
-            # Detach v_curr so TTT reconstruction error does not collapse encoder features.
-            v_curr = F.normalize(self.proj_v(zc_f).detach(), dim=-1, eps=1e-6)
+            v_curr = self._value_target(zc_f)
             W_new, surprise, err_sq, cnt = self._delta_step(W_f, k_prev, v_curr, zc_f, done_t, skip_ttt)
             ttt_loss = err_sq / (cnt.clamp_min(1.0) * self.d_fast)
         return W_new, surprise, ttt_loss
@@ -136,7 +149,7 @@ class FastWeightMemory(nn.Module):
             z_prev_seq = torch.cat([z_prev_0.unsqueeze(1), z_f[:, :-1]], dim=1)
             # Precompute k and v across (B, T) before the Python loop to minimize BPTT overhead.
             k_all = F.normalize(self.proj_k(torch.cat([z_prev_seq, a_f], dim=-1)), dim=-1, eps=1e-6)
-            v_all = F.normalize(self.proj_v(z_f).detach(), dim=-1, eps=1e-6)
+            v_all = self._value_target(z_f)
 
             Ws, surprises = [], []
             err_sum = z_f.new_zeros(())
@@ -283,7 +296,8 @@ class FastLoopNet(nn.Module):
         self.gru = make_rnn('rg_lru', self.d_vis + VEC_DIM, hidden)
         self.proj_z = nn.Linear(self.d_vis, d_fast)
         self.fast_mem = FastWeightMemory(d_vis=self.d_vis, d_fast=d_fast, action_dim=N_LOGITS,
-                                         gate_alpha_bias=6.0 if decoupled_plan else 4.6)
+                                         gate_alpha_bias=6.0 if decoupled_plan else 4.6,
+                                         freeze_proj_v=decoupled_plan)
         self.planner = LoopedFastWeightPlanner(d_fast=d_fast, n_branches=n_branches, n_heads=n_heads,
                                                num_loops=num_loops, stable_loops=decoupled_plan,
                                                loop_trunc=2 if decoupled_plan else 0)
