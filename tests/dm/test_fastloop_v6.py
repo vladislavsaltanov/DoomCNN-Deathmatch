@@ -190,6 +190,27 @@ def test_v6_policy_move_turn_trains_both_systems():
         assert _grad(p) > 0
 
 
+def test_v6_freeze_system1_keeps_system1_bit_equal():
+    torch.manual_seed(0)
+    m = _v6()
+    m.train()
+    assert m.freeze_system1() == ['body', 'fc', 'gru', 'head', 'aux']
+    frozen = {n: p.detach().clone() for n, p in m.named_parameters()
+              if n.startswith(('body.', 'fc.', 'gru.', 'head.', 'aux.'))}
+    live = {n: p.detach().clone() for n, p in m.named_parameters()
+            if p.requires_grad and n.startswith(('l1.', 'mem.', 'planner.', 'plan_nav_head.', 'plan_gate'))}
+    opt = torch.optim.Adam([p for p in m.parameters() if p.requires_grad], lr=1e-2)
+    f, v, a, first, mf = _batch(1, 18, seed=14)  # 17 valid steps -> cold chunk gates also move
+    z, _ = m.trunk(f, v, prev_actions=a, first=first, match_first=mf)
+    loss = m.policy_logits(z)[..., :M_T].sum() + m.last_ttt_loss
+    opt.zero_grad()
+    loss.backward()
+    opt.step()
+    now = dict(m.named_parameters())
+    assert all(torch.equal(now[n], p) for n, p in frozen.items())
+    assert all(not torch.equal(now[n], p) for n, p in live.items())
+
+
 def test_v6_zero_plan_removes_the_whole_nav_head():
     torch.manual_seed(0)
     m = _v6().eval()

@@ -238,6 +238,26 @@ def test_collect_and_update_train_the_policy_and_frozen_trains_the_critic_only()
     assert all(math.isfinite(out[k]) for k in ('pg', 'ks', 'aux', 'spatial', 'kl', 'agree_move', 'prior_kl'))
 
 
+def test_v6_collect_snapshots_the_full_memory_state_at_every_window():
+    from doomagent.dm.fastloop_v6 import FastLoopNetV6
+    torch.manual_seed(0)
+    cfg = replace(DM, seg_len=8)
+    envs = local_envs(2, cfg, [BASE], (7,), env_factory=lambda c, v: FakeMatchEnv(fake_rows(30)),
+                      teacher_factory=lambda: StubTeacher((FORWARD, 0, 1, 0)))
+    model = FastLoopNetV6(cfg, aux=True, spatial=True)
+    critic = Critic(model.z_dim)
+    pc = replace(PPOCfg(), horizon=16, mb_windows=2, epochs=1, lr=1e-3)
+    col = Collector(envs, 2, cfg, 'cpu', True)
+    roll = col.collect(model, critic, pc.horizon, REWARD)
+    assert roll['h0'].shape == (2, 2, model.state_size)
+    init = model.init_state(2, 'cpu')[0]
+    assert torch.equal(roll['h0'][:, 0], init)  # the collector starts from the model's init state
+    assert not torch.equal(roll['h0'][:, 1], init)  # the second window carries the whole v6 state
+    _, buf, w_hot, _, _, _, cnt = model._unpack_state(roll['h0'][:, 1][None], 2, 'cpu')
+    assert buf.abs().sum() > 0 and cnt.sum() > 0
+    assert not torch.equal(w_hot, model.mem.W0_hot.expand(2, -1, -1))
+
+
 def test_update_mixes_in_the_teachers_demonstrations(tmp_path):
     from dmfiles import make_match
     from doomagent.dm.ppo import demo_batches

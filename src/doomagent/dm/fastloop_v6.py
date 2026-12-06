@@ -407,6 +407,19 @@ class FastLoopNetV6(nn.Module):
                  M_buf.float().reshape(B, -1), cnt.float().unsqueeze(-1)]
         return torch.cat(parts, dim=-1).unsqueeze(0)
 
+    def freeze_system1(self):
+        """[Query] Freeze the warm-started body/fc/gru/head/aux; BatchNorm stats stay frozen too."""
+        frozen = []
+        for name in ('body', 'fc', 'gru', 'head', 'aux'):
+            mod = getattr(self, name, None)
+            if mod is not None:
+                mod.requires_grad_(False)
+                frozen.append(name)
+        for mod in self.modules():  # no BN in this net today; keep any future running stats fixed
+            if isinstance(mod, nn.modules.batchnorm._BatchNorm):
+                mod.eval()
+        return frozen
+
     def encode(self, frames: torch.Tensor) -> torch.Tensor:
         """[Query] Encode (N, stack, H, W) frames into (N, d_vis) visual embeddings."""
         x = frames.float() / 255.0 if frames.dtype == torch.uint8 else frames

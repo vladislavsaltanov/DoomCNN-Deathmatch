@@ -192,7 +192,8 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
           holdout=0.05, clip=1.0, cfg=DM, live_dir=None, aux_w=0.0, spatial_w=0.0, dir_weights=None,
           rnn='gru', hidden=512, rnn_residual=False, memory_dropout=0.0, no_map_pose=False, pool='flatten',
           aug_shift=0, aug_jitter=0.0, ego_w=0.0, arch='dmnet', fastloop_loops=4, plan_drop=0.0, plan_gate=False,
-          decoupled_plan=False, reflex_w=0.0, ttt_w=0.0, d_fast=None, seq_matches=False, fastloop_v6=False):
+          decoupled_plan=False, reflex_w=0.0, ttt_w=0.0, d_fast=None, seq_matches=False, fastloop_v6=False,
+          freeze_system1=False, plan_gate_lr_mult=1.0, save_each=False):
     assert kind in ('m0', 'm1')
     torch.manual_seed(seed)
     dev, memory = pick_device(), kind == 'm1'
@@ -266,7 +267,19 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
         init_from(model, load_model(init, cfg).state_dict())  # a start without spatial heads gets fresh ones
     if conv_init:
         load_conv(model, conv_init)
-    opt = torch.optim.Adam(model.parameters(), lr=lr)
+    if freeze_system1:
+        if not hasattr(model, 'freeze_system1'):
+            raise ValueError('--freeze-system1 is for FastLoopNet v6')
+        model.freeze_system1()
+    trainable = [p for p in model.parameters() if p.requires_grad]
+    gate = [p for n, p in model.named_parameters() if n == 'plan_gate' and p.requires_grad]
+    if plan_gate_lr_mult != 1.0 and gate:
+        groups = [dict(params=[p for n, p in model.named_parameters()
+                               if p.requires_grad and n != 'plan_gate']),
+                  dict(params=gate, lr=lr * plan_gate_lr_mult)]
+        opt = torch.optim.Adam(groups, lr=lr)
+    else:  # BC default: the plan gate trains at the same lr as everything else
+        opt = torch.optim.Adam(trainable, lr=lr)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, epochs * n_batches))
     val = val_plan() if val is None else val
     config = dict(kind=kind, arch=arch, dirs=list(dirs), epochs=epochs, lr=lr, batch_steps=batch_steps, hflip=hflip,
@@ -276,12 +289,16 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
                   aug_shift=aug_shift, aug_jitter=aug_jitter, ego_w=ego_w, fastloop_loops=fastloop_loops,
                   plan_drop=plan_drop, plan_gate=plan_gate, decoupled_plan=decoupled_plan, reflex_w=reflex_w,
                   ttt_w=ttt_w, d_fast=d_fast, seq_matches=seq_matches, fastloop_v6=fastloop_v6,
+                  freeze_system1=freeze_system1, plan_gate_lr_mult=plan_gate_lr_mult, save_each=save_each,
                   val=[(v.name, len(s)) for v, s in val], train_files=train_files,
                   holdout_files=hold_files)
     live, log, best, t0, stop = Live(out, n_batches, epochs), [], -float('inf'), time.time(), False
     for epoch in range(1, epochs + 1):
-        sums, n = dict(ce=0.0, acc=0.0, aux=0.0, spatial=0.0, ego=0.0), 0
-        fl_sums = dict(ttt_loss=0.0, w_norm=0.0, plan_std=0.0, grad_W0=0.0, grad_proj_k=0.0, grad_planner=0.0)
+        sums, n = dict(ce=0.0, acc=0.0, ce_move=0.0, ce_turn=0.0, aux=0.0, spatial=0.0, ego=0.0), 0
+        fl_sums = dict(ttt_loss=0.0, w_norm=0.0, plan_std=0.0, grad_W0=0.0, grad_proj_k=0.0, grad_planner=0.0,
+                       grad_s2=0.0, ttt_hot=0.0, ttt_cold=0.0, w_hot_norm=0.0, w_cold_norm=0.0, s_cold_norm=0.0,
+                       alpha_hot=0.0, alpha_cold=0.0, eta_hot=0.0, eta_cold=0.0, beta_cold=0.0,
+                       plan_gate_sigmoid=0.0)
         h_seq = None
         it = seq.epoch(seed + epoch) if seq is not None else dl
         for i, batch in enumerate(it, 1):
@@ -342,6 +359,14 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
                 p_grads = [p.grad.detach().float().pow(2).sum() for p in model.planner.parameters() if p.grad is not None]
                 if p_grads:
                     fl_sums['grad_planner'] += float(torch.sqrt(sum(p_grads)).item())
+                for key in ('ttt_hot', 'ttt_cold', 'w_hot_norm', 'w_cold_norm', 's_cold_norm', 'alpha_hot',
+                            'alpha_cold', 'eta_hot', 'eta_cold', 'beta_cold', 'plan_gate_sigmoid'):
+                    fl_sums[key] += model.last_diag.get(key, 0.0)
+                s2_prefixes = ('mem.', 'planner.', 'l1.', 'proj_z.', 'proj_l1.', 'plan_nav_head.', 'plan_gate')
+                s2 = [p.grad.detach().float().pow(2).sum() for n_, p in model.named_parameters()
+                      if p.requires_grad and p.grad is not None and n_.startswith(s2_prefixes)]
+                if s2:
+                    fl_sums['grad_s2'] += float(torch.sqrt(sum(s2)).item())
             torch.nn.utils.clip_grad_norm_(model.parameters(), clip)
             opt.step()
             sched.step()
@@ -359,10 +384,18 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
             continue
         row = dict(epoch=epoch, batches=live.total, minutes=(time.time() - t0) / 60,
                    lr=opt.param_groups[0]['lr'], train_ce=sums['ce'] / max(n, 1),
+                   train_ce_move=sums['ce_move'] / max(n, 1), train_ce_turn=sums['ce_turn'] / max(n, 1),
                    train_acc=sums['acc'] / max(n, 1), train_aux=sums['aux'] / max(n, 1),
                    train_spatial=sums['spatial'] / max(n, 1), train_ego=sums['ego'] / max(n, 1))
         if is_fl and n > 0:
             row.update({k: val / n for k, val in fl_sums.items()})
+        if is_fl:
+            w = model.plan_nav_head.weight.detach()
+            b = model.plan_nav_head.bias.detach()
+            m9 = HEAD_SIZES[0]
+            row.update(nav_w_move=float(w[:m9].norm()), nav_w_turn=float(w[m9:].norm()),
+                       nav_b_move=float(b[:m9].norm()), nav_b_turn=float(b[m9:].norm()),
+                       freeze_system1=bool(freeze_system1))
         if is_fl and dev == 'cuda':
             row['vram_gb'] = torch.cuda.max_memory_allocated() / 1e9
         if hold is not None:
@@ -385,6 +418,9 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
                 save_model(model, out)
         else:
             save_model(model, out)
+            if save_each:
+                stem = str(out)[:-3] if str(out).endswith('.pt') else str(out)
+                save_model(model, f'{stem}_ep{epoch}.pt')
         log.append(row)
         print(json.dumps({k: v for k, v in row.items() if k != 'holdout_acc_per_value'}), flush=True)
         with open(str(out) + '.log.json', 'w') as fh:
@@ -440,6 +476,12 @@ if __name__ == '__main__':  # loader and evaluation processes re-import this fil
                     help='FastLoop v4: gated plan residual (gate starts near zero)')
     ap.add_argument('--fastloop-v6', action='store_true',
                     help='FastLoopNet v6: L1 window + hot/cold fast-weight memory')
+    ap.add_argument('--freeze-system1', action='store_true',
+                    help='v6: freeze body/fc/gru/head/aux, train only System 2')
+    ap.add_argument('--plan-gate-lr-mult', type=float, default=1.0,
+                    help='v6 BC: plan_gate lr multiplier (default 1.0; PPO uses its own flag)')
+    ap.add_argument('--save-each', action='store_true',
+                    help='save <out>_ep<epoch>.pt at every logged epoch')
     ap.add_argument('--decoupled-plan', action='store_true',
                     help='FastLoop v5: reflex heads + loop residual only on move/turn, stop-grad to the CNN')
     ap.add_argument('--seq-matches', action='store_true',
@@ -467,6 +509,8 @@ if __name__ == '__main__':  # loader and evaluation processes re-import this fil
                                    plan_drop=a.plan_drop, plan_gate=a.plan_gate,
                                    decoupled_plan=a.decoupled_plan, reflex_w=a.reflex_w, ttt_w=a.ttt_w,
                                    d_fast=a.d_fast, seq_matches=a.seq_matches, fastloop_v6=a.fastloop_v6,
+                                   freeze_system1=a.freeze_system1, plan_gate_lr_mult=a.plan_gate_lr_mult,
+                                   save_each=a.save_each,
                                    workers=a.workers, eval_workers=a.eval_workers,
                                    max_minutes=a.max_minutes, live_dir=None if a.no_live else 'runs/dm/live',
                                    aux_w=a.aux, spatial_w=a.spatial,
