@@ -71,6 +71,7 @@ class PPOCfg:
     spatial_w: float = 1.0
     warmup: int = 50_000         # steps that train the critic only
     temp: float = 1.0            # the policy is softmax(logits / temp)
+    num_loops: int = 4           # FastLoop planner depth in collect/update/eval (v5)
     max_grad: float = 0.5
     target_kl: float = 0.03      # an update stops its epochs past this KL
     base_share: float = 0.5      # matches on the base map; the rest on the train variants
@@ -457,8 +458,9 @@ def demo_loss(model, demo, temp, dev):
         b = mirror_batch(b)
     f, v, a, m = _to_model(b, model.memory, dev)
     if getattr(model, 'arch', 'dmnet') == 'fastloop':
-        pa = torch.zeros_like(a)
-        pa[:, 1:] = a[:, :-1]
+        pa = b['prev_action'].to(dev) if 'prev_action' in b else torch.zeros_like(a)
+        if 'prev_action' not in b:
+            pa[:, 1:] = a[:, :-1]
         with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=str(dev).startswith('cuda')):
             logits, _ = model(f, v, prev_actions=pa)
             logits = logits.float()
@@ -585,10 +587,10 @@ def schedule(pc, step):
             pc.demo + (pc.demo_end - pc.demo) * p)
 
 
-def evaluate(model, plan, cfg, workers):
+def evaluate(model, plan, cfg, workers, num_loops=4):
     # the policy by argmax on the plan, through the same evaluate_plan as E4-E5
     state = {k: v.detach().cpu() for k, v in model.state_dict().items()}
-    res = evaluate_plan(plan, DMChooser(state, model.memory, cfg), cfg, workers=workers)
+    res = evaluate_plan(plan, DMChooser(state, model.memory, cfg, num_loops=num_loops), cfg, workers=workers)
     score, per = val_score(res)
     s = summarize(res)
     return dict(val_score=score, per_variant=per, frags=s['frags'], kd_total=s['kd_total'],
@@ -667,12 +669,15 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         model.modality_dropout = 0.0
     if getattr(model, 'arch', '') == 'fastloop':
         model.plan_drop = pc.plan_drop
-        model.random_loops = False  # v5 PPO: K=4 in collect() and update(), so old/new logp match
+        model.random_loops = False  # v5 PPO: fixed K in collect() and update(), so old/new logp match
+        model.num_loops_eval = pc.num_loops
     critic = Critic(getattr(model, 'z_dim', model.head.in_features)).to(dev)
     prior = None
     if init and pc.prior > 0:
         prior = load_model(init, cfg).to(dev).eval()
         prior.requires_grad_(False)
+        if hasattr(prior, 'num_loops_eval'):
+            prior.num_loops_eval = pc.num_loops
     opt_a = torch.optim.Adam(model.parameters(), lr=pc.lr)
     opt_c = torch.optim.Adam(critic.parameters(), lr=pc.critic_lr)
     state_path = os.path.join(out, 'state.pt')
@@ -713,7 +718,7 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         torch.cuda.empty_cache()
         t0 = time.time()
         ecfg = replace(cfg, depth=False, cheats=False)  # evaluation as always: no depth buffer, no teleports
-        row = dict(kind='eval', step=step, **evaluate(model, plan, ecfg, pc.eval_workers),
+        row = dict(kind='eval', step=step, **evaluate(model, plan, ecfg, pc.eval_workers, pc.num_loops),
                    minutes=(time.time() - t0) / 60)
         save_model(model, os.path.join(out, f'step_{step // 1000:05d}k.pt'))
         if row['val_score'] > best:

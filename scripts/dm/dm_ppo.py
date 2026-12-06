@@ -37,7 +37,7 @@ if __name__ == '__main__':
                gamma=float, seed=int, weapon_switch_w=float, weak_weapon_w=float, medkit_low_w=float,
                medkit_search_w=float, medkit_high_pen=float, chase_find_w=float, chase_kill_w=float,
                rapid_hit_w=float, hesitate_w=float, dmg_taken_w=float, osc_w=float, turn_smooth_w=float,
-               strong_hit_w=float, plan_drop=float, ttt_w=float)
+               strong_hit_w=float, plan_drop=float, ttt_w=float, num_loops=int)
     for k, t in num.items():
         ap.add_argument('--' + k.replace('_', '-'), type=t)
     a = ap.parse_args()

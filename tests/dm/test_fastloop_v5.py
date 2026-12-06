@@ -239,8 +239,36 @@ def test_sequential_loader_tiles_the_match_and_carries_prev_action():
     assert not c1['match_first'].any()
     assert torch.equal(c0['action'][:32], torch.as_tensor(ep['actions'][:32]))
     assert torch.equal(c1['action'][:32], torch.as_tensor(ep['actions'][32:64]))
-    assert torch.equal(c1['prev_action'][0], torch.as_tensor(ep['actions'][31]))
+    assert torch.equal(c1['prev_action'][0], torch.as_tensor(ep['executed'][31]))
     assert torch.equal(c0['first'], torch.as_tensor(ep['first'][:32]))
+
+
+def test_sequential_loader_prev_action_uses_executed():
+    ld = _loader()
+    ep = ld.eps[0]
+    s = next(i for i in range(1, len(ep['actions']))
+             if not (ep['executed'][i - 1] == ep['actions'][i - 1]).all())
+    c = ld.sample(0, s, s + 1, s)
+    assert torch.equal(c['prev_action'][0], torch.as_tensor(ep['executed'][s - 1]))
+    assert torch.equal(c['action'][0], torch.as_tensor(ep['actions'][s]))
+
+
+def test_v5_wt_anchors_to_w0_when_alpha_is_low():
+    from doomagent.dm.fastloop import FastWeightMemory
+    torch.manual_seed(0)
+    mem = FastWeightMemory(d_vis=32, d_fast=16, action_dim=8, anchor_w0=True)
+    with torch.no_grad():
+        mem.gate_alpha.weight.zero_()
+        mem.gate_alpha.bias.fill_(-100.0)
+        mem.gate_eta.weight.zero_()
+        mem.gate_eta.bias.fill_(-100.0)
+    B = 2
+    W = torch.randn(B, 16, 16) * 2
+    zp, ap, zc, done = torch.randn(B, 32), torch.randn(B, 8), torch.randn(B, 32), torch.zeros(B)
+    for _ in range(20):
+        W, _, _ = mem.step(W, zp, ap, zc, done)
+    assert W.flatten(1).norm(dim=-1).min() >= 0.5 * mem.W0.flatten().norm()
+    assert torch.allclose(W, mem.W0.expand(B, -1, -1), atol=1e-5)
 
 
 def test_sequential_loader_flips_every_chunk_of_a_match():

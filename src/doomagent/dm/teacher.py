@@ -304,8 +304,9 @@ class DMTeacher:
         self._path_age = REPLAN_STEPS
 
     def _unstick_action(self, priv, me):
-        # Phase 1 backs off, phase 2 turns to the open side, phase 3 probes; a repeated trap turns further the
-        # other way and drops the patrol goal. Combat never reaches this FSM (_decide picks combat first).
+        # Phase 1 backs off, phase 2 turns to the open side while still moving (never stands still),
+        # phase 3 probes; a repeated trap turns further the other way and drops the patrol goal.
+        # Combat never reaches this FSM (_decide picks combat first).
         if self.unstick_phase == 1:
             if self.unstick_left > 0:
                 self.unstick_left -= 1
@@ -325,7 +326,7 @@ class DMTeacher:
             if abs(self.unstick_turn) < 1.0:
                 self.unstick_phase, self.unstick_left = 3, UNSTICK_PROBE
                 self.unstick_turn = 0.0
-            return STAY, turn
+            return BACK, turn
         self.unstick_left -= 1
         move = FORWARD if self.unstick_left % 2 else (FORWARD_LEFT if self.turn_side > 0 else FORWARD_RIGHT)
         if self.unstick_left <= 0:

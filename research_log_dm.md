@@ -846,3 +846,34 @@
   - **K-кривая r2:** MAP01 K4 0.250 / K6 0.250 / K8 0.417 (шумно, всё ниже freeze); MAP03 K4 2.000 / K6 1.500; cig K4 4.417 / K6 4.083 / K8 3.833. **K=4 лучший**; преимущество K=6 из BC v5 исчезло.
   - **Готовность к PPO:** r2 **не готов** как прямой старт `v5_ppo.cmd`: OOD MAP01 деградировал, онлайн-TTT вредит на OOD, K6/K8 не помогают. Варианты: (а) PPO от BC v5 ep6 (но OOD слабый), (б) ещё один DAgger-раунд с покрытием OOD/MAP01 и `beta > 0`, (в) заморозить память в PPO / разобраться с коллапсом `W_t`, (г) если PPO всё же запускать — **K=4**, не K=6. PPO в этом прогоне не запускался.
 - **Артефакты:** `reports/dm/v5_dagger_collect_r1.json`, `v5_dagger_collect_r2.json`, `v5_gate_r2.json`, `v5_dagger_r2.json`; `runs/dm/e9/e9_v5_r1.pt`, `e9_v5_r2.pt` (gitignored); данные DAgger на `C:/DoomCNN_dagger` (r1 удалён после статистики, r2 оставлен).
+
+## 2026-12-06, диагностика `W_t`/STAY и фиксы перед PPO
+- **Шаг 1. Причина коллапса `W_t`.** 1 матч MAP01, `keep_diag`:
+  - `BC v5 ep6`: `alpha` min/mean/max **0.598 / 0.9856 / 1.0**, `eta` **0.222 / 0.4725 / 0.5**, `w_norm` **1.028 / 1.7216 / 3.02**, `ttt_loss` mean **0.0017**.
+  - `DAgger r2`: `alpha` **0.0 / 0.0138 / 0.399**, `eta` **0.006 / 0.3388 / 0.495**, `w_norm` **0.044 / 0.3188 / 3.212**, `ttt_loss` mean **0.0067**.
+  В r2 вентиль `alpha` выучился почти в ноль, поэтому старая формула `alpha*W` гасила `W_t` к нулю; `eta` при этом ~0.34, и `W_t` собирался из случайных апдейтов, а не из `W0`.
+- **Шаг 1. `prev_actions`.** `record.py` сохраняет `executed` (реально исполненные действия), но `_Matches` его не загружал, а `MatchSegments.sample`/`SequentialMatchLoader` строили `prev_action` из `actions` (метки учителя). В r2 `executed != actions` на **85.5%** шагов — `W_t` видел не то действие, которое игралось.
+- **Шаг 1. STAY.** r2 DAgger (24 каталога, 69 268 шагов): `actions` STAY **44.3%**, `executed` STAY **37.1%**; `obs_v4_demo` (46 матчей): **5.8%**. Режимы r2: gear 60.0% (STAY 51.3%), patrol 19.1% (STAY 52.9%), combat 14.6% (STAY 0%). Фаза 2 stuck-exit FSM (`teacher.py`) выдавала `move=STAY` на повороте — её вклад в STAY-метки подтверждён.
+- **Шаг 2. Фиксы (без изменения ключей `state_dict`).**
+  - `FastWeightMemory(anchor_w0=True)` для v5: `W_upd = alpha*W_base + (1-alpha)*W0 + eta*outer(err,k)`. Для v3b/v4 — старая формула `alpha*W_base + eta*...`; `anchor_w0`/`freeze_proj_v` — Python-атрибуты, не параметры.
+  - `LoopedFastWeightPlanner`: `w_rms.clamp_min(1e-2)` для v5 (`stable_loops`), `1e-4` для старых.
+  - `data.py`: `_Matches` грузит `executed` (фоллбэк `actions`); `MatchSegments.sample` строит `prev_action` из `executed` со сдвигом и переносом через границу; `action`-цель остаётся меткой учителя. `train.py` (non-seq и holdout) и `ppo.demo_loss` используют `batch['prev_action']`.
+  - `teacher.py` Фаза 2: `BACK, turn` вместо `STAY, turn` — учитель разворачивается, не стоя на месте.
+  - Диагностика: `alpha`/`eta` добавлены в `last_diag` (только float-поля, state dict не меняется).
+  - Тесты: `test_v5_wt_anchors_to_w0_when_alpha_is_low`, `test_sequential_loader_prev_action_uses_executed`; обновлён `test_unstick_fsm_backs_off...` (BACK); `test_sequential_loader_tiles...` (executed). Полный non-vizdoom: **507 passed, 64 deselected**.
+- **Шаг 3. BC v5 ep6 с новым правилом, MAP01 12 матчей:**
+  | variant | frags | shots | hits | h/s | damage | items | path | stuck |
+  |---|---:|---:|---:|---:|---:|---:|---:|---:|
+  | K=4 | 0.500 | 42.6 | 10.7 | 0.288 | 102.5 | 0.92 | 8 784 | 0.562 |
+  | K=6 | 0.833 | 26.1 | 12.7 | 0.375 | 127.1 | 1.00 | 8 472 | 0.609 |
+  До патча: K4 `0.667 / 54.2 / 13.1 / 0.226 / 128.3 / 1.17 / 10 699 / 0.487`; K6 `1.167 / 40.3 / 15.9 / 0.327 / 157.7 / 2.0 / 12 328 / 0.433`. Чекпоинт совместим, но на MAP01 слегка просел (меньше фрагов/damage, выше stuck; h/s лучше). `w_norm` теперь **2.93–3.45** (mean 3.197), `ttt_loss 0.003`, `alpha 0.98`, `eta 0.48` — цель «~2–3» достигнута. Причина сдвига: ep6 обучался при старом правиле с `alpha≈0.986`; якорь `(1-alpha)*W0` усиливает память. PPO должен адаптировать.
+- **Шаг 3. PPO audit.** `--init ep6` в ветке `decoupled_plan` даёт `d_fast 128`, `decoupled_plan True`, gate `0.12735 / 0.1229 / 0.13192`, `W0 2.9462` (проверено зеркалом `run()`). Добавлен `--num-loops` (policy/prior/eval используют один K); `evaluate()` принимает K. `v5_ppo.cmd` обновлён: init ep6, `--plan-gate`, `--num-loops 6`, `--plan-drop 0.0`, `--ttt-w 0.05`, `--no-map-pose`, `--eval-workers 3`, `--out C:/DoomCNN_ppo_v5`, rewards `frag 1.4`, `stuck -0.01` (база), `damage 0.0075`, `explore 0.01`, prior `0.20 → 0.12`.
+- **Шаг 3. PPO 1024-шаговый smoke (K=4 vs K=6):**
+  | K | FPS | VRAM | collect_s | update_s | kl | clipfrac |
+  |---:|---:|---:|---:|---:|---:|---:|
+  | 4 | 41.55 | 1.54 ГБ | 7.81 | 5.71 | 0.0300 | 0.322 |
+  | 6 | 40.24 | 1.35 ГБ | 9.28 | 4.16 | 0.0180 | 0.220 |
+  Оба `early_stop` в коротком 1-апдейтном smoke (длинный прогон имеет `warmup 16384`); K6 жизнеспособен: FPS −3%, сбор +19%, VRAM не выше, `w_norm 3.13`, `ttt_loss 0.005`.
+- **Диск.** C: 6.4 ГБ, E: 2.2 ГБ; `C:/DoomCNN_dagger` 5.0 ГБ; удаление освободит C: до ~11.4 ГБ. PPO-выход на E: с `eval-every 50k`/`ckpt-every 25k` занял бы ~2.5–3 ГБ — не влезает; `v5_ppo.cmd` переведён на `C:/DoomCNN_ppo_v5`.
+- **Рекомендация.** Идти **сразу в PPO v5 от `BC v5 ep6`**, удалив `C:/DoomCNN_dagger` (5 ГБ) и писав PPO на C:. K=6 — качество (на патченном ep6 MAP01 `0.833` против `0.500` у K4), K=4 — скорость (FPS +3%, сбор −19%). 2-эпоховый пересчёт на r2 + obs_v4_demo **не рекомендую**: r2-метки на 44.3% STAY, gear-режим 60% (STAY 51%), сбор r2 — 0.91 фрага / 26 выстрелов; это закрепит пассивность, а Фаза 2 не может переразметить уже лежащие данные. Если переобучать — только на чистых `obs_v4_demo` с новым правилом, не на r2-метках.
+- **Артефакты:** `reports/dm/v5_w0fix.json`; `runs/dm/e9/e9_v5_r*.pt`, `C:/DoomCNN_dagger` (gitignored); PPO smoke-каталоги удалены.

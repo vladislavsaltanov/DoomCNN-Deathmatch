@@ -333,7 +333,7 @@ def test_unstick_fsm_backs_off_turns_to_the_open_side_and_probes():
     turns = []
     while t.unstick_phase != 3:  # the first call ends phase 1; the last one ends phase 2
         turns.append(t(obs(), p))
-    assert all(a[0] == STAY for a in turns)
+    assert all(a[0] == BACK for a in turns)  # turns while backing off, never stands still
     assert sum(TURN_DEG[a[1]] for a in turns) == 90.0  # the open (north) side
     probe = [t(obs(), p) for _ in range(6)]
     assert all(a[0] in (FORWARD, FORWARD_LEFT) and a[1] == 0 for a in probe)

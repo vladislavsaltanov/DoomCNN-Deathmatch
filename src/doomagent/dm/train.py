@@ -155,11 +155,15 @@ def holdout_metrics(model, ds, memory, dev, batch_size):
     is_fl = getattr(model, 'arch', 'dmnet') == 'fastloop'
     conf, ce_sum, n, all_ok, aux_sum = _confusions(), 0.0, 0, 0, {}
     for batch in DataLoader(ds, batch_size=batch_size, num_workers=0):
-        f, v, a, m = _to_model(_device(batch, dev), memory, dev)
+        b = _device(batch, dev)
+        f, v, a, m = _to_model(b, memory, dev)
         pa = None
         if is_fl:
-            pa = torch.zeros_like(a)
-            pa[:, 1:] = a[:, :-1]
+            if 'prev_action' in b:
+                pa = b['prev_action'].to(dev)
+            else:
+                pa = torch.zeros_like(a)
+                pa[:, 1:] = a[:, :-1]
         with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev == 'cuda'):
             logits, _, aux = (model.forward_aux(f, v, fut=_fut(model, batch, memory, dev), prev_actions=pa)
                               if is_fl else model.forward_aux(f, v, fut=_fut(model, batch, memory, dev)))
@@ -287,8 +291,11 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
                         h_seq = None
                     h_in = h_seq
                 else:
-                    pa = torch.zeros_like(a)
-                    pa[:, 1:] = a[:, :-1]
+                    if 'prev_action' in batch:  # executed action beats the teacher label for W_t's k_prev
+                        pa = batch['prev_action'].to(dev)
+                    else:
+                        pa = torch.zeros_like(a)
+                        pa[:, 1:] = a[:, :-1]
             with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev == 'cuda'):
                 logits, h_out, aux = (model.forward_aux(f, v, h_in, fut=_fut(model, batch, memory, dev),
                                                         first=first_b, match_first=mfirst_b, prev_actions=pa)

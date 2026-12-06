@@ -87,7 +87,8 @@ class _Matches(Dataset):
         self.eps = []
         for p in self.files:
             with np.load(p) as z:  # deterministic handle close; the loaded label arrays stay in RAM
-                self.eps.append(dict(actions=z['actions'], vec=z['vec'].astype(np.float32),
+                executed = z['executed'] if 'executed' in z.files else z['actions']
+                self.eps.append(dict(actions=z['actions'], executed=executed, vec=z['vec'].astype(np.float32),
                                      first=z['first'], starts=life_starts(z['first']), pose=np.asarray(z['pose'], np.float64),
                                      **_aux(z),
                                      **spatial_targets(z)))
@@ -165,9 +166,10 @@ class MatchSegments(_Matches):
         first = np.zeros(L, bool)
         first[:e - s] = ep['first'][s:e]
         prev = np.zeros((L, ep['actions'].shape[1]), np.int64)
+        prev_src = ep.get('executed', ep['actions'])  # the action actually played, not the teacher's label
         if s > 0:
-            prev[0] = ep['actions'][s - 1]  # the real action before the chunk, for W_t's k_prev
-        prev[1:e - s] = ep['actions'][s:e - 1]
+            prev[0] = prev_src[s - 1]  # the real action before the chunk, for W_t's k_prev
+        prev[1:e - s] = prev_src[s:e - 1]
         out.update(vec=torch.from_numpy(vec), action=torch.from_numpy(action), loss=torch.from_numpy(loss),
                    valid=torch.from_numpy(valid), first=torch.from_numpy(first),
                    prev_action=torch.from_numpy(prev), aux_items_ok=ep['items_ok'], aux_depth_ok=ep['depth_ok'])

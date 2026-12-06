@@ -54,10 +54,11 @@ class FastWeightMemory(nn.Module):
     """
 
     def __init__(self, d_vis: int = 512, d_fast: int = 64, action_dim: int = N_LOGITS, eta_max: float = 0.5,
-                 gate_alpha_bias: float = 4.6, freeze_proj_v: bool = False):
+                 gate_alpha_bias: float = 4.6, freeze_proj_v: bool = False, anchor_w0: bool = False):
         super().__init__()
         self.d_vis, self.d_fast, self.action_dim, self.eta_max = d_vis, d_fast, action_dim, eta_max
         self.freeze_proj_v = freeze_proj_v  # v5: fixed random projection + layer-normed features
+        self.anchor_w0 = anchor_w0  # v5: decay relaxes to the meta-prior W0, not to zero
         self.W0 = nn.Parameter(0.02 * torch.randn(1, d_fast, d_fast))
         self.proj_k = nn.Linear(d_vis + action_dim, d_fast)
         self.proj_v = nn.Linear(d_vis, d_fast)
@@ -73,6 +74,7 @@ class FastWeightMemory(nn.Module):
         nn.init.constant_(self.gate_alpha.bias, gate_alpha_bias)
         nn.init.constant_(self.gate_eta.bias, -1.0)
         self.eta_max = 0.5
+        self.last_alpha, self.last_eta = 0.0, 0.0  # diagnostics only
 
     def _delta_step(self, W_prev: torch.Tensor, k_prev: torch.Tensor, v_curr: torch.Tensor,
                     z_curr: torch.Tensor, reset_w: torch.Tensor, skip_ttt: torch.Tensor):
@@ -91,7 +93,12 @@ class FastWeightMemory(nn.Module):
         z_s = torch.cat([z_curr, surprise_raw], dim=-1)
         alpha = torch.sigmoid(self.gate_alpha(z_s)).unsqueeze(-1)
         eta = self.eta_max * torch.sigmoid(self.gate_eta(z_s)).unsqueeze(-1)
-        W_upd = alpha * W_base + eta * torch.bmm(err.unsqueeze(-1), k_prev.unsqueeze(1))
+        self.last_alpha = float(alpha.mean().detach())
+        self.last_eta = float(eta.mean().detach())
+        if self.anchor_w0:  # v5: a vanishing alpha relaxes W_t to W0, not to zero
+            W_upd = alpha * W_base + (1.0 - alpha) * W0 + eta * torch.bmm(err.unsqueeze(-1), k_prev.unsqueeze(1))
+        else:
+            W_upd = alpha * W_base + eta * torch.bmm(err.unsqueeze(-1), k_prev.unsqueeze(1))
 
         active = 1.0 - sk
         W_new = active * W_upd + sk * W_base
@@ -227,7 +234,8 @@ class LoopedFastWeightPlanner(nn.Module):
         H = X0
         # Scale-stabilize W_t readouts across 32-step training windows and 1000-step matches.
         w_f = W_all.to(dtype=H.dtype)
-        w_rms = w_f.flatten(1).pow(2).mean(dim=-1, keepdim=True).sqrt().clamp_min(1e-4).view(BT, 1, 1)
+        w_rms = w_f.flatten(1).pow(2).mean(dim=-1, keepdim=True).sqrt().clamp_min(
+            1e-2 if self.stable_loops else 1e-4).view(BT, 1, 1)
         W_eff = w_f / (w_rms * math.sqrt(self.d_fast))
 
         for it in range(K):
@@ -297,7 +305,7 @@ class FastLoopNet(nn.Module):
         self.proj_z = nn.Linear(self.d_vis, d_fast)
         self.fast_mem = FastWeightMemory(d_vis=self.d_vis, d_fast=d_fast, action_dim=N_LOGITS,
                                          gate_alpha_bias=6.0 if decoupled_plan else 4.6,
-                                         freeze_proj_v=decoupled_plan)
+                                         freeze_proj_v=decoupled_plan, anchor_w0=decoupled_plan)
         self.planner = LoopedFastWeightPlanner(d_fast=d_fast, n_branches=n_branches, n_heads=n_heads,
                                                num_loops=num_loops, stable_loops=decoupled_plan,
                                                loop_trunc=2 if decoupled_plan else 0)
@@ -438,6 +446,8 @@ class FastLoopNet(nn.Module):
                 'ttt_loss': float(ttt_loss.item()),
                 'w_norm': float(w_norms.item()),
                 'surprise': float(surprise_all.mean().item()),
+                'alpha': self.fast_mem.last_alpha,
+                'eta': self.fast_mem.last_eta,
                 'plan_std': float(plan_vec.float().std(dim=0).mean().item()) if BT > 1
                 else float(plan_vec.float().std().item()),  # eval: spread over the 64 plan dims
                 'h1d_slice': h_actor.detach(),
