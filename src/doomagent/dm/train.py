@@ -192,7 +192,7 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
           holdout=0.05, clip=1.0, cfg=DM, live_dir=None, aux_w=0.0, spatial_w=0.0, dir_weights=None,
           rnn='gru', hidden=512, rnn_residual=False, memory_dropout=0.0, no_map_pose=False, pool='flatten',
           aug_shift=0, aug_jitter=0.0, ego_w=0.0, arch='dmnet', fastloop_loops=4, plan_drop=0.0, plan_gate=False,
-          decoupled_plan=False, reflex_w=0.0, ttt_w=0.0, d_fast=None, seq_matches=False):
+          decoupled_plan=False, reflex_w=0.0, ttt_w=0.0, d_fast=None, seq_matches=False, fastloop_v6=False):
     assert kind in ('m0', 'm1')
     torch.manual_seed(seed)
     dev, memory = pick_device(), kind == 'm1'
@@ -204,7 +204,8 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
             rnn, hidden, rnn_residual, pool = ref.rnn_kind, ref.hidden, ref.residual, ref.pool_kind
         if getattr(ref, 'arch', '') == 'fastloop':
             decoupled_plan = decoupled_plan or getattr(ref, 'decoupled_plan', False)
-            d_fast = d_fast or ref.d_fast
+            d_fast = d_fast or getattr(ref, 'd_fast', 64)
+            fastloop_v6 = fastloop_v6 or getattr(ref, 'arch_version', 0) == 6
     d_fast = d_fast or 64
     if decoupled_plan and arch != 'fastloop':
         raise ValueError('--decoupled-plan needs --arch fastloop (or a fastloop --init)')
@@ -237,13 +238,21 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
     if memory_dropout and not (rnn_residual and 0 < memory_dropout < 1):
         raise ValueError('memory_dropout is in (0, 1) and needs rnn_residual')
     if arch == 'fastloop':
-        from doomagent.dm.fastloop import FastLoopNet
         if not memory:
             raise ValueError('fastloop requires m1 (sequential windows)')
-        model = FastLoopNet(cfg, aux=aux_w > 0, spatial=spatial_w > 0, hidden=hidden,
-                            d_fast=d_fast, n_branches=ref.planner.n_branches if ref is not None else 8,
-                            num_loops=fastloop_loops, pool=pool, ego=ego_w > 0,
-                            plan_gate_on=plan_gate, decoupled_plan=decoupled_plan).to(dev)
+        if fastloop_v6 or getattr(ref, 'arch_version', 0) == 6:
+            from doomagent.dm.fastloop_v6 import FastLoopNetV6
+            model = FastLoopNetV6(cfg, aux=aux_w > 0, spatial=spatial_w > 0, hidden=hidden,
+                                  d_hot=getattr(ref, 'd_hot', 64), d_cold=getattr(ref, 'd_cold', 128),
+                                  d_plan=getattr(ref, 'd_plan', 128),
+                                  n_branches=ref.planner.n_branches if ref is not None else 8,
+                                  num_loops=fastloop_loops, pool=pool, ego=ego_w > 0).to(dev)
+        else:
+            from doomagent.dm.fastloop import FastLoopNet
+            model = FastLoopNet(cfg, aux=aux_w > 0, spatial=spatial_w > 0, hidden=hidden,
+                                d_fast=d_fast, n_branches=ref.planner.n_branches if ref is not None else 8,
+                                num_loops=fastloop_loops, pool=pool, ego=ego_w > 0,
+                                plan_gate_on=plan_gate, decoupled_plan=decoupled_plan).to(dev)
     else:
         model = DMNet(cfg, memory, aux=aux_w > 0, spatial=spatial_w > 0, rnn=rnn, hidden=hidden,
                       residual=rnn_residual, pool=pool, ego=ego_w > 0).to(dev)
@@ -251,7 +260,8 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
     is_fl = arch == 'fastloop'
     if is_fl:
         model.plan_drop = plan_drop
-        model.random_loops = decoupled_plan  # v5 BC/DAgger: K in {2,3,4,5}; PPO switches this off
+        # v5/v6 BC/DAgger: K in {2,3,4,5}; PPO switches this off
+        model.random_loops = decoupled_plan or getattr(model, 'arch_version', 0) == 6
     if init:
         init_from(model, load_model(init, cfg).state_dict())  # a start without spatial heads gets fresh ones
     if conv_init:
@@ -265,7 +275,7 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
                   rnn_residual=rnn_residual, memory_dropout=memory_dropout, no_map_pose=no_map_pose, pool=pool,
                   aug_shift=aug_shift, aug_jitter=aug_jitter, ego_w=ego_w, fastloop_loops=fastloop_loops,
                   plan_drop=plan_drop, plan_gate=plan_gate, decoupled_plan=decoupled_plan, reflex_w=reflex_w,
-                  ttt_w=ttt_w, d_fast=d_fast, seq_matches=seq_matches,
+                  ttt_w=ttt_w, d_fast=d_fast, seq_matches=seq_matches, fastloop_v6=fastloop_v6,
                   val=[(v.name, len(s)) for v, s in val], train_files=train_files,
                   holdout_files=hold_files)
     live, log, best, t0, stop = Live(out, n_batches, epochs), [], -float('inf'), time.time(), False
@@ -318,10 +328,17 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
                 fl_sums['ttt_loss'] += model.last_diag.get('ttt_loss', 0.0)
                 fl_sums['w_norm'] += model.last_diag.get('w_norm', 0.0)
                 fl_sums['plan_std'] += model.last_diag.get('plan_std', 0.0)
-                if model.fast_mem.W0.grad is not None:
-                    fl_sums['grad_W0'] += float(model.fast_mem.W0.grad.norm().item())
-                if model.fast_mem.proj_k.weight.grad is not None:
-                    fl_sums['grad_proj_k'] += float(model.fast_mem.proj_k.weight.grad.norm().item())
+                mem = getattr(model, 'fast_mem', None) or getattr(model, 'mem', None)
+                w0 = getattr(mem, 'W0', None) if mem is not None else None
+                if w0 is None:
+                    w0 = getattr(mem, 'W0_hot', None) if mem is not None else None
+                proj_k = getattr(mem, 'proj_k', None) if mem is not None else None
+                if proj_k is None:
+                    proj_k = getattr(mem, 'proj_k_hot', None) if mem is not None else None
+                if w0 is not None and w0.grad is not None:
+                    fl_sums['grad_W0'] += float(w0.grad.norm().item())
+                if proj_k is not None and proj_k.weight.grad is not None:
+                    fl_sums['grad_proj_k'] += float(proj_k.weight.grad.norm().item())
                 p_grads = [p.grad.detach().float().pow(2).sum() for p in model.planner.parameters() if p.grad is not None]
                 if p_grads:
                     fl_sums['grad_planner'] += float(torch.sqrt(sum(p_grads)).item())
@@ -421,6 +438,8 @@ if __name__ == '__main__':  # loader and evaluation processes re-import this fil
                     help='training only: chance to zero the FastLoop planner path for a whole window')
     ap.add_argument('--plan-gate', action='store_true',
                     help='FastLoop v4: gated plan residual (gate starts near zero)')
+    ap.add_argument('--fastloop-v6', action='store_true',
+                    help='FastLoopNet v6: L1 window + hot/cold fast-weight memory')
     ap.add_argument('--decoupled-plan', action='store_true',
                     help='FastLoop v5: reflex heads + loop residual only on move/turn, stop-grad to the CNN')
     ap.add_argument('--seq-matches', action='store_true',
@@ -431,6 +450,8 @@ if __name__ == '__main__':  # loader and evaluation processes re-import this fil
                     help='v5: weight of the TTT next-state loss (default 0.2 with --decoupled-plan)')
     ap.add_argument('--d-fast', type=int, default=None, help='FastLoop memory width (default 64)')
     a = ap.parse_args()
+    if a.fastloop_v6:
+        a.decoupled_plan, a.arch = True, 'fastloop'
     if a.reflex_w is None:
         a.reflex_w = 0.3 if a.decoupled_plan else 0.0
     if a.ttt_w is None:
@@ -445,7 +466,7 @@ if __name__ == '__main__':  # loader and evaluation processes re-import this fil
                                    arch=a.arch, fastloop_loops=a.fastloop_loops,
                                    plan_drop=a.plan_drop, plan_gate=a.plan_gate,
                                    decoupled_plan=a.decoupled_plan, reflex_w=a.reflex_w, ttt_w=a.ttt_w,
-                                   d_fast=a.d_fast, seq_matches=a.seq_matches,
+                                   d_fast=a.d_fast, seq_matches=a.seq_matches, fastloop_v6=a.fastloop_v6,
                                    workers=a.workers, eval_workers=a.eval_workers,
                                    max_minutes=a.max_minutes, live_dir=None if a.no_live else 'runs/dm/live',
                                    aux_w=a.aux, spatial_w=a.spatial,

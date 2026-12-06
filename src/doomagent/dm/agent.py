@@ -12,7 +12,7 @@ def pick_device():
 class DMAgent:
     # what an agent sees: the frame stack, [health, rockets] and whether a life just started
     def __init__(self, model, reset_every_step=False, num_loops=None, zero_plan=False,
-                 reset_on_death=False, frozen_memory=False):
+                 reset_on_death=False, frozen_memory=False, freeze_hot=False, freeze_cold=False, zero_l1=False):
         self.model, self.reset_every_step = model.eval(), reset_every_step
         self.num_loops, self.zero_plan = num_loops, zero_plan
         self.reset_on_death = reset_on_death
@@ -22,6 +22,12 @@ class DMAgent:
             model.zero_plan = zero_plan
         if hasattr(model, 'frozen_memory'):
             model.frozen_memory = frozen_memory
+        if hasattr(model, 'freeze_hot'):
+            model.freeze_hot = freeze_hot
+        if hasattr(model, 'freeze_cold'):
+            model.freeze_cold = freeze_cold
+        if hasattr(model, 'zero_l1'):
+            model.zero_l1 = zero_l1
         self.dev = next(model.parameters()).device
         self.reset()
 
@@ -95,11 +101,13 @@ class DMChooser:
     # a picklable chooser(obs, priv) for worker processes: the weights travel, the model is built in
     # the worker on first use; reads obs.frames, obs.vec and obs.first only
     def __init__(self, state, memory, cfg=DM, reset_every_step=False, keep_trace=False,
-                 num_loops=None, zero_plan=False, reset_on_death=False, frozen_memory=False, keep_diag=False):
+                 num_loops=None, zero_plan=False, reset_on_death=False, frozen_memory=False, keep_diag=False,
+                 freeze_hot=False, freeze_cold=False, zero_l1=False):
         self.state = {k: v.detach().cpu() for k, v in state.items()}
         self.memory, self.cfg, self.reset_every_step, self.keep_trace = memory, cfg, reset_every_step, keep_trace
         self.num_loops, self.zero_plan = num_loops, zero_plan
         self.reset_on_death, self.frozen_memory, self.keep_diag = reset_on_death, frozen_memory, keep_diag
+        self.freeze_hot, self.freeze_cold, self.zero_l1 = freeze_hot, freeze_cold, zero_l1
         self.agent, self.steps, self._feat, self._h, self._diag = None, 0, [], [], []
 
     def __getstate__(self):
@@ -116,7 +124,8 @@ class DMChooser:
             m = net_from_state(self.state, self.cfg, self.memory)
             m.load_state_dict(self.state)
             self.agent = DMAgent(m.to(dev), self.reset_every_step, num_loops=self.num_loops, zero_plan=self.zero_plan,
-                                 reset_on_death=self.reset_on_death, frozen_memory=self.frozen_memory)
+                                 reset_on_death=self.reset_on_death, frozen_memory=self.frozen_memory,
+                                 freeze_hot=self.freeze_hot, freeze_cold=self.freeze_cold, zero_l1=self.zero_l1)
         self.steps += 1
         if not self.keep_trace:
             act = self.agent.act(obs.frames, obs.vec, obs.first)

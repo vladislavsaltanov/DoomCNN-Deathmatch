@@ -361,6 +361,20 @@ def init_from(model, state):
     # the weights of state in model; heads model has and state lacks (auxiliary, spatial) keep their fresh init.
     # v5 takes the h_actor (and h_actor + plan) columns of a v3/v4 head and drops the old surprise column; with a
     # different d_fast the memory/planner tensors stay fresh instead of raising.
+    if getattr(model, 'arch_version', 0) == 6:
+        if 'mem.W0_hot' not in state:  # v5 -> v6: System 1 warm-starts, System 2 stays fresh
+            from doomagent.dm.fastloop_v6 import warm_start_system1
+            warm_start_system1(model, state)
+            return model
+        target = model.state_dict()
+        fit = {k: v for k, v in state.items() if k in target and v.shape == target[k].shape}
+        missing, unexpected = model.load_state_dict(fit, strict=False)
+        allowed = ('aux.', 'spatial.', 'fwd.', 'ego.', 'plan_gate', 'plan_nav_head.', 'planner.', 'mem.',
+                   'l1.', 'proj_z.', 'proj_l1.')
+        bad = list(unexpected) + [k for k in missing if not k.startswith(allowed)]
+        if bad:
+            raise RuntimeError(f'init_from: keys do not match: {bad[:6]}')
+        return model
     target = model.state_dict()
     w0t, w0s = target.get('fast_mem.W0'), state.get('fast_mem.W0')
     d_fast_changed = w0t is not None and w0s is not None and w0t.shape != w0s.shape
@@ -382,7 +396,17 @@ def init_from(model, state):
 
 
 def net_from_state(state, cfg=DM, memory=None):
-    # a DMNet or FastLoopNet shaped like a state dict
+    # a DMNet, FastLoopNet (v3-v5) or FastLoopNetV6 shaped like a state dict
+    if 'mem.W0_hot' in state:
+        from doomagent.dm.fastloop_v6 import FastLoopNetV6
+        return FastLoopNetV6(cfg, aux='aux.weight' in state, spatial='spatial.weight' in state,
+                             hidden=state['gru.wr.weight'].shape[0],
+                             d_hot=state['mem.W0_hot'].shape[-1], d_cold=state['mem.W0_cold'].shape[-1],
+                             d_plan=state['proj_z.weight'].shape[0],
+                             n_branches=state['planner.branch_emb'].shape[1],
+                             n_heads=int(state['planner.n_heads_buf']),
+                             chunk=int(state['mem.chunk_size']),
+                             pool=pool_from_state(state), ego='ego.weight' in state)
     if 'fast_mem.W0' in state:
         from doomagent.dm.fastloop import FastLoopNet
         hidden = state['gru.wr.weight'].shape[0]

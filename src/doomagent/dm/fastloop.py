@@ -463,6 +463,8 @@ class FastLoopNet(nn.Module):
         h, plan = z[..., :self.hidden], z[..., self.hidden:]
         reflex = self.head(h)
         self.last_logits_reflex = reflex
+        if self.zero_plan:  # honest ablation: neither the weight nor the bias of plan_nav_head reaches the logits
+            return reflex
         m, t = HEAD_SIZES[0], HEAD_SIZES[1]
         delta = self.plan_nav_head(plan)
         return torch.cat([reflex[..., :m + t] + delta, reflex[..., m + t:]], dim=-1)

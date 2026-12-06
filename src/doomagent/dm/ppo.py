@@ -72,6 +72,8 @@ class PPOCfg:
     warmup: int = 50_000         # steps that train the critic only
     temp: float = 1.0            # the policy is softmax(logits / temp)
     num_loops: int = 4           # FastLoop planner depth in collect/update/eval (v5)
+    fastloop_v6: bool = False    # build FastLoopNetV6 (L1 window + hot/cold fast weights) instead of v5
+    plan_gate_lr_mult: float = 50.0  # the plan valve gets its own Adam group at lr * this
     max_grad: float = 0.5
     target_kl: float = 0.03      # an update stops its epochs past this KL
     base_share: float = 0.5      # matches on the base map; the rest on the train variants
@@ -513,6 +515,9 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
             nn.utils.clip_grad_norm_(critic.parameters(), pc.max_grad)
             opt_c.step()
             parts = dict(v_loss=v_loss.item())
+            for k, x in getattr(model, 'last_diag', {}).items():  # v5/v6 memory diagnostics, floats only
+                if isinstance(x, float):
+                    parts['fl_' + k] = x
             if not frozen:
                 fut = fut_input(mb['sp_fut_move'], mb['sp_fut_turn']) if model.spatial_on else None
                 with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev.type == 'cuda'):
@@ -552,8 +557,9 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
                     parts['w_norm'] = model.last_diag.get('w_norm', 0.0)
                     parts['plan_std'] = model.last_diag.get('plan_std', 0.0)
                     if z.grad is not None:
+                        d_plan = getattr(model, 'd_fast', None) or getattr(model, 'd_plan', 0)
                         g_h = float(z.grad[..., :model.hidden].float().norm().item())
-                        g_p = float(z.grad[..., model.hidden:model.hidden + model.d_fast].float().norm().item())
+                        g_p = float(z.grad[..., model.hidden:model.hidden + d_plan].float().norm().item())
                         parts['grad_ratio'] = g_p / max(g_h, 1e-12)
                 nn.utils.clip_grad_norm_(model.parameters(), pc.max_grad)
                 opt_a.step()
@@ -577,6 +583,20 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
         out['explained_var'] = float(1 - torch.var(ret - val) / (torch.var(ret) + 1e-8))
     out['early_stop'] = stop
     return out
+
+
+def policy_param_groups(model, plan_gate_lr_mult=50.0):
+    # the plan valve has its own Adam group so it can open on the shared policy lr; every group carries lr_mult
+    # so the LR schedule can scale all of them by their own base
+    others, gate = [], []
+    for name, p in model.named_parameters():
+        if not p.requires_grad:
+            continue
+        (gate if name == 'plan_gate' else others).append(p)
+    groups = [dict(params=others, lr_mult=1.0)]
+    if gate:
+        groups.append(dict(params=gate, lr_mult=float(plan_gate_lr_mult)))
+    return groups
 
 
 def schedule(pc, step):
@@ -631,7 +651,7 @@ def _effective_reward(pc, reward):
 
 
 def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, variants=None, arch='dmnet',
-        plan_gate=False, decoupled_plan=False, d_fast=None):
+        plan_gate=False, decoupled_plan=False, d_fast=None, fastloop_v6=False):
     # PPO from init (a save_model .pt; None: a fresh M1 with every head, PPO from scratch) into folder out;
     # restarts from out/state.pt if it is there. plan: the evaluation plan (val_plan; [] for none)
     reward = _effective_reward(pc, reward)
@@ -640,15 +660,24 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
     dev = pick_device()
     torch.manual_seed(pc.seed)
     torch.backends.cudnn.benchmark = True
-    if decoupled_plan:
-        from doomagent.dm.fastloop import FastLoopNet
+    if decoupled_plan or fastloop_v6:
         from doomagent.dm.model import init_from
         ref = load_model(init, cfg) if init else None
-        model = FastLoopNet(cfg, aux=True, spatial=True, hidden=ref.hidden if ref else 512,
-                            d_fast=d_fast or (ref.d_fast if ref else 64),
-                            n_branches=ref.planner.n_branches if ref else 8,
-                            pool=ref.pool_kind if ref else 'flatten',
-                            plan_gate_on=True, decoupled_plan=True).to(dev)
+        v6 = fastloop_v6 or getattr(ref, 'arch_version', 0) == 6
+        if v6:
+            from doomagent.dm.fastloop_v6 import FastLoopNetV6
+            model = FastLoopNetV6(cfg, aux=True, spatial=True, hidden=ref.hidden if ref else 512,
+                                  d_hot=getattr(ref, 'd_hot', 64), d_cold=getattr(ref, 'd_cold', 128),
+                                  d_plan=getattr(ref, 'd_plan', 128),
+                                  n_branches=ref.planner.n_branches if ref else 8,
+                                  pool=ref.pool_kind if ref else 'flatten').to(dev)
+        else:
+            from doomagent.dm.fastloop import FastLoopNet
+            model = FastLoopNet(cfg, aux=True, spatial=True, hidden=ref.hidden if ref else 512,
+                                d_fast=d_fast or (ref.d_fast if ref else 64),
+                                n_branches=ref.planner.n_branches if ref else 8,
+                                pool=ref.pool_kind if ref else 'flatten',
+                                plan_gate_on=True, decoupled_plan=True).to(dev)
         if ref is not None:
             init_from(model, ref.state_dict())
     elif init:
@@ -678,7 +707,7 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         prior.requires_grad_(False)
         if hasattr(prior, 'num_loops_eval'):
             prior.num_loops_eval = pc.num_loops
-    opt_a = torch.optim.Adam(model.parameters(), lr=pc.lr)
+    opt_a = torch.optim.Adam(policy_param_groups(model, pc.plan_gate_lr_mult), lr=pc.lr)
     opt_c = torch.optim.Adam(critic.parameters(), lr=pc.critic_lr)
     state_path = os.path.join(out, 'state.pt')
     step, best, last_eval, last_ckpt = 0, -math.inf, None, 0
@@ -686,7 +715,10 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         st = torch.load(state_path, map_location=dev, weights_only=True)
         model.load_state_dict(st['model'])
         critic.load_state_dict(st['critic'])
-        opt_a.load_state_dict(st['opt_a'])
+        try:
+            opt_a.load_state_dict(st['opt_a'])
+        except ValueError:  # v5 state.pt had one param group; keep the model, drop stale Adam moments
+            print('optimizer state reset: param groups changed', flush=True)
         opt_c.load_state_dict(st['opt_c'])
         step, best, last_eval = st['step'], st['best'], st['last_eval']
         last_ckpt = step
@@ -697,6 +729,7 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         json.dump(dict(init=init, ppo=asdict(pc), reward=reward, parts=PARTS, memory=model.memory,
                        aux=model.aux_on, spatial=model.spatial_on, seg_len=cfg.seg_len,
                        decoupled_plan=getattr(model, 'decoupled_plan', False), d_fast=getattr(model, 'd_fast', None),
+                       fastloop_v6=getattr(model, 'arch_version', 0) == 6,
                        variants=[v.name for v in variants]), fh, indent=1)
     plan = val_plan() if plan is None else plan
     log_path = os.path.join(out, 'log.jsonl')
@@ -748,7 +781,7 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         while step < pc.steps:
             lr, ks_w, prior_w, demo_w = schedule(pc, step)
             for g in opt_a.param_groups:
-                g['lr'] = lr
+                g['lr'] = lr * g.get('lr_mult', 1.0)
             frozen = step < pc.warmup
             t0 = time.time()
             roll = col.collect(model, critic, pc.horizon, reward)
