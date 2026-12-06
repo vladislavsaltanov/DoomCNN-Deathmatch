@@ -1,7 +1,7 @@
 # Task
 Goal: FastLoopNet v5 — жёстко разделить System 1 (рефлексы/аим) и System 2 (память карты + петля повторов), убрать backdoor `surprise` из голов политики, честно обучать `W_t` через TTT-лосс и держать её весь матч в BC/DAgger. Длинное обучение (BC/DAgger/PPO) в этом этапе не запускать: довести код, тесты и короткие smoke до готовности.
 
-Status: Steps 0–3 done. Follow-up (2026-12-06): BC v5 6 epochs + gate check, DAgger v5 2 rounds + gate check r2, then pre-PPO diagnosis/fixes. `W_t` collapse and DAgger `prev_actions` are fixed; `v5_ppo.cmd` is prepared for BC v5 ep6 (K=6, output on C:). PPO was not launched.
+Status: Steps 0–3 done. Follow-up (2026-12-06): BC v5 6 epochs + gate check, DAgger v5 2 rounds + gate check r2, pre-PPO diagnosis/fixes, then **PPO v5 500k from BC v5 ep6 (K=6)**. `W_t` collapse and DAgger `prev_actions` are fixed; `C:/DoomCNN_dagger` deleted. PPO finished; `best.pt` is the 400k checkpoint (val 2.56); full gate-check done. Ready for the MAP05 final exam, with the cig-K6 regression and the still-closed `plan_gate` as risks.
 
 Follow-up progress:
 - [x] Fix TTT target collapse: `proj_v` frozen for v5, layer-norm before the projection; test added (`ttt_loss 0.00218 → 4.36e-4` in 20 steps, `v_all` cosine 0.982 → 0.895).
@@ -12,12 +12,13 @@ Follow-up progress:
 - [x] `v5_gate_check.cmd` on `fastloop_bc_v5_ep6.pt`: 12 runs × 12 matches. Zero-plan no longer collapses, K=6 is stable/helpful; full tables in `reports/dm/v5_gate_check.json` and the log.
 - [x] DAgger v5 (2 rounds): audit fixed start ep6, 20 MAP02 + 2/map, all v5 flags, batch-steps 512; `--data-root` added after E: filled. r1 holdout 2.721 / move 0.740, gate 0.1284; r2 holdout 2.647 / move 0.760, gate 0.1450, W0 3.212; r2 collection is weak on OBSIDIAN (0.91 frags / 26 shots / 19.4% stuck).
 - [x] Gate-check r2 (14 runs, incl. K=8 on MAP01/cig) + diag: MAP03 2.0 frags, cig 4.42 frags, MAP01 0.25 frags / 6.7 shots (passive); zero-plan healthy, freeze-memory better on MAP01 (1.17), K=4 best; K=6/K=8 no longer help.
-- [ ] PPO (`v5_ppo.cmd`) intentionally not run; r2 is **not** recommended as a direct PPO start without addressing the OOD regression / W_t collapse.
+- [x] PPO (`v5_ppo.cmd`) ran 500k steps from BC v5 ep6, K=6, no demo: eval val 0.88 → 0.96 → 1.28 → 1.44 → **2.56** (400k) → 2.24 (500k); `best.pt` = 400k. Gate-check 12 матчей/вариант: MAP01 K6 3.17 frags / K/D 1.46 / stuck 11.3%; MAP03 K6 4.50 / 1.86 / 12.7%; cig K6 4.08 / 1.63 / 23.0%, cig K4 4.67 / 2.00 / 6.8%. `--zero-plan` −1.34/−1.17/−0.91 фрага (петля полезна), `--freeze-memory` ±0.17 (TTT нейтрален по фрагам, хуже по stuck на MAP03/cig). `plan_gate` 0.12735→0.12746 (не открылся), `W0` 2.946→2.926; diag `alpha 0.983`, `eta ~0.30`, `w_norm 3.02`, `ttt_loss 0.004`, `plan_std 0.138`.
 - [x] Pre-PPO diagnosis: r2 `alpha` collapsed to **0.014** (ep6 0.986) and `prev_actions` used teacher `actions` (85.5% wrong). r2 STAY: 44.3% labels / 37.1% executed vs 5.8% demos; teacher Phase 2 returned STAY.
 - [x] Fixes: v5 `W_t` anchor to `W0` (`alpha*W + (1-alpha)*W0`), planner `w_rms>=1e-2`, `executed` prev_actions, teacher Phase 2 `BACK` while turning; tests (507 passed).
 - [x] Patched BC v5 ep6 MAP01: K4 `0.50` frags / `42.6` shots / `102.5` damage / `56.2%` stuck; K6 `0.83` / `26.1` / `127.1` / `60.9%`; `w_norm 2.93–3.45` (mean 3.20). Compatible but slightly weaker than pre-patch ep6.
 - [x] PPO audit: init ep6 keeps gate `0.12735`/`W0 2.9462`; `--num-loops` added; 1024-step smoke K4 `41.6 FPS / 1.54 GB`, K6 `40.2 / 1.35`; output moved to `C:/DoomCNN_ppo_v5` because E: has ~2 GB.
-- [ ] Next decision: delete `C:/DoomCNN_dagger` (5.0 GB) and run PPO from BC v5 ep6, K=6 (quality) or K=4 (speed). The 2-epoch r2+obs_v4 retrain is not recommended (r2 labels 44.3% STAY).
+- [x] `C:/DoomCNN_dagger` (4.99 GB) deleted; C: free 6.38 → 11.38 GB. PPO ran from BC v5 ep6 at K=6. The 2-epoch r2+obs_v4 retrain is not recommended (r2 labels 44.3% STAY).
+- [ ] Next: MAP05 final exam on `C:/DoomCNN_ppo_v5/best.pt` (400k). Consider cig at K=4 (4.67 frags vs 4.08 at K=6); MAP01/MAP03 at K=6. A 1M continuation is not justified by the 500k eval (2.24 < 2.56).
 
 Progress:
 - [x] Step 0: read-only диагностика паралича BC v4 на OBSIDIAN; отчёт и коммит.
@@ -82,7 +83,8 @@ Log:
 - DAgger v5: 2 rounds; r2 holdout 2.647 (from 2.863), move 0.760, gate 0.14500, W0 3.2116; MAP03 2.0 frags / K-D 1.08, cig 4.42 / 1.62. But OOD MAP01 regressed to 0.25 frags / 6.7 shots / 42.9 damage (stuck 30.2%); freeze-memory there is 1.167 / 22.8 / 118.3, so online TTT is harmful OOD; `w_norm` 0.35, K=4 best, K6/K8 no longer help. PPO not launched; r2 not recommended as a direct PPO start.
 - Pre-PPO diagnosis/fixes: r2 `alpha 0.014` (ep6 0.986) caused the `W_t` collapse; `prev_actions` used teacher labels on 85.5% of DAgger steps; r2 STAY 44.3% labels/37.1% executed vs 5.8% demos; Phase 2 returned STAY. Fixed with v5 `W0` anchor, `w_rms>=1e-2`, `executed` prev_actions and Phase 2 BACK; 507 tests pass. Patched ep6 MAP01 K4 0.50/42.6/102.5/56.2%, K6 0.83/26.1/127.1/60.9%, `w_norm 2.93–3.45`. PPO smoke K4 41.6 FPS/1.54 GB, K6 40.2/1.35; C: 6.4 GB, E: 2.2 GB, delete C:/DoomCNN_dagger for 5.0 GB. Recommendation: direct PPO from ep6, K=6, output C:; no r2 retrain.
 
-Next commands (not run in this session):
-1. **Recommended:** delete `C:/DoomCNN_dagger` (5.0 GB, frees C: to ~11.4 GB) and run `runs\dm\v5_ppo.cmd` — PPO from `BC v5 ep6`, `--num-loops 6` (quality; K4 is the faster fallback), output `C:/DoomCNN_ppo_v5`, `plan_drop=0`, `ttt_w=0.05`, `stuck=-0.01`/`frag=1.4`/`damage=0.0075`/`explore=0.01`, prior `0.20→0.12`.
-2. **Not recommended:** 2-epoch retrain on `r2 + obs_v4_demo` — r2 labels are 44.3% STAY (gear 60%, STAY 51%) and would reinforce passivity. If a retrain is needed, use only clean `obs_v4_demo` with the new anchor/executed-prev rule.
-3. Gate checks (`v5_gate_check.cmd`, `v5_gate_r2.cmd`) are done; tables in `reports/dm/v5_gate_check.json` and `v5_gate_r2.json`.
+Next commands:
+1. **MAP05 final exam** on `C:/DoomCNN_ppo_v5/best.pt` (400k) via `run_hidden.py`, `--workers 4`, 12+ seeds; MAP01/MAP03 at K=6, cig proxy prefers K=4.
+2. **PPO continuation is optional.** The 500k checkpoint evals below the 400k `best.pt` (2.24 vs 2.56); a blind 1M extension is not justified. If continued, warm-start from `best.pt` and keep the fixed K=6.
+3. **Not recommended:** 2-epoch retrain on `r2 + obs_v4_demo` — r2 labels are 44.3% STAY (gear 60%, STAY 51%) and would reinforce passivity. If a retrain is needed, use only clean `obs_v4_demo` with the new anchor/executed-prev rule.
+4. Gate checks: `v5_gate_check.json`, `v5_gate_r2.json`, and the PPO gate `runs/dm/v5_gate_ppo_*.json` + diag `runs/dm/v5_ppo_diag_*.json` (gitignored).
