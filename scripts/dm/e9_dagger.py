@@ -43,6 +43,7 @@ if __name__ == '__main__':
     ap.add_argument('--map-matches', type=int, default=20, help='matches per round on each of MAP03 and MAP04')
     ap.add_argument('--maps-file', help='OBSIDIAN manifest: use maps.train and its pwad instead of MAP03/MAP04')
     ap.add_argument('--workers', type=int, default=8, help='data-collection worker processes')
+    ap.add_argument('--data-root', default='data/dm', help='root for the DAgger match dirs (default data/dm)')
     a = ap.parse_args()
     if a.maps_file:
         import json
@@ -55,7 +56,7 @@ if __name__ == '__main__':
     os.makedirs('runs/dm/e9', exist_ok=True)
     for r in range(a.first_round, a.first_round + a.rounds):
         cur, beta = models[-1], '0.3' if r == 1 else '0'
-        d02 = f'data/dm/e9_{a.tag}_r{r}_map02'
+        d02 = f'{a.data_root}/e9_{a.tag}_r{r}_map02'
         if not os.path.exists(os.path.join(d02, 'meta.json')):
             run(py + ['-m', 'doomagent.dm.dagger', '--model', cur, '--out', d02, '--round', str(10 + r),
                       '--per-round', str(a.base_matches), '--beta', beta, '--workers', str(a.workers), '--no-live'],
@@ -63,7 +64,7 @@ if __name__ == '__main__':
         dirs.append(d02)
         weights[d02] = 5.0
         for idx, m in enumerate(maps):
-            dm = f'data/dm/e9_{a.tag}_r{r}_{m}'
+            dm = f'{a.data_root}/e9_{a.tag}_r{r}_{m}'
             lo = 22000 + 1000 * (r - 1) + (0 if m == 'map03' else 500) if not a.maps_file \
                 else 22000 + 1000 * (r - 1) + 10 * idx
             if not os.path.exists(os.path.join(dm, 'meta.json')):

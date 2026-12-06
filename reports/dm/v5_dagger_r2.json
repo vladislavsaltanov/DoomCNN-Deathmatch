@@ -1,0 +1,342 @@
+{
+ "init": "runs/dm/fastloop_bc_v5_ep6.pt",
+ "checkpoint": "runs/dm/e9/e9_v5_r2.pt",
+ "data_root": "C:/DoomCNN_dagger",
+ "audit": {
+  "base_matches": 20,
+  "map_matches": 2,
+  "rounds": 2,
+  "epochs": 3,
+  "workers": 4,
+  "train_extra": "--plan-gate --decoupled-plan --seq-matches --d-fast 128 --plan-drop 0.25 --no-map-pose --reflex-w 0.3 --ttt-w 0.2 --batch-steps 512",
+  "lr": 0.0001,
+  "disk_note": "First run failed writing frames on full E: at r1 MAP11; added --data-root, moved r1 data to C: and deleted r1 frames after r1 training to free space for r2."
+ },
+ "collection": {
+  "r1": {
+   "round": 1,
+   "map02": {
+    "matches": 20,
+    "frags": 8.1,
+    "deaths": 2.85,
+    "hits": 77.5,
+    "shots": 175.7,
+    "stuck_share": 0.014384266887610676
+   },
+   "obsidian": {
+    "frags": 5.543478260869565,
+    "deaths": 3.8043478260869565,
+    "hits": 57.0,
+    "shots": 123.71739130434783,
+    "stuck_share": 0.00801785051557645,
+    "matches": 46
+   },
+   "note": "obsidian corrected by subtracting the 20 cig MAP02 d02 matches; r1 beta=0.3 (teacher executed on 30% of steps)."
+  },
+  "r2": {
+   "round": 2,
+   "map02": {
+    "matches": 20,
+    "frags": 2.85,
+    "deaths": 3.15,
+    "hits": 34.2,
+    "shots": 88.3,
+    "stuck_share": 0.2339320441236552
+   },
+   "obsidian": {
+    "matches": 46,
+    "frags": 0.9130434782608695,
+    "deaths": 2.9130434782608696,
+    "hits": 14.565217391304348,
+    "shots": 26.26086956521739,
+    "stuck_share": 0.19434589202836552
+   }
+  }
+ },
+ "training": {
+  "r1": [
+   {
+    "epoch": 2,
+    "minutes": 25.53319705327352,
+    "train_ce": 2.9628555647420995,
+    "holdout_ce": 2.7688120526078013,
+    "holdout_acc_move": 0.7232988118686067,
+    "holdout_acc_turn": 0.45028273714975536,
+    "holdout_acc_fire": 0.8954825592477286,
+    "holdout_acc_weapon": 0.9616239913590444,
+    "ttt_loss": 0.00538310266744632,
+    "w_norm": 0.9843838196534377,
+    "plan_std": 0.1123133027678603,
+    "vram_gb": 3.406023168
+   },
+   {
+    "epoch": 3,
+    "minutes": 38.32216193675995,
+    "train_ce": 2.807031556998655,
+    "holdout_ce": 2.7205619306665523,
+    "holdout_acc_move": 0.7396912129106042,
+    "holdout_acc_turn": 0.4528241946756465,
+    "holdout_acc_fire": 0.8959273143147595,
+    "holdout_acc_weapon": 0.9612427727301608,
+    "ttt_loss": 0.0063594373972057465,
+    "w_norm": 0.4909588795580786,
+    "plan_std": 0.11310917835482906,
+    "vram_gb": 3.406023168
+   }
+  ],
+  "r2": [
+   {
+    "epoch": 2,
+    "minutes": 24.96376255353292,
+    "train_ce": 2.5343846547853697,
+    "holdout_ce": 2.6604788069940444,
+    "holdout_acc_move": 0.7553847131329817,
+    "holdout_acc_turn": 0.4584789376707542,
+    "holdout_acc_fire": 0.8947201219899612,
+    "holdout_acc_weapon": 0.9614969184827499,
+    "ttt_loss": 0.006415213407006436,
+    "w_norm": 0.3977883220691503,
+    "plan_std": 0.1356814975261966,
+    "vram_gb": 3.406023168
+   },
+   {
+    "epoch": 3,
+    "minutes": 37.63963070313136,
+    "train_ce": 2.4380229451439597,
+    "holdout_ce": 2.6467252145448854,
+    "holdout_acc_move": 0.7603405553084694,
+    "holdout_acc_turn": 0.457970646165576,
+    "holdout_acc_fire": 0.8961179236292014,
+    "holdout_acc_weapon": 0.9609886269775716,
+    "ttt_loss": 0.006551520918910598,
+    "w_norm": 0.35435245125999537,
+    "plan_std": 0.14138482743765646,
+    "vram_gb": 3.406023168
+   }
+  ]
+ },
+ "gate": {
+  "r1": {
+   "mean": 0.12843433022499084,
+   "min": 0.12324199080467224,
+   "max": 0.13534069061279297,
+   "W0_norm": 3.076787233352661
+  },
+  "r2": {
+   "mean": 0.1450033038854599,
+   "min": 0.1336108148097992,
+   "max": 0.15299072861671448,
+   "W0_norm": 3.2116410732269287
+  }
+ },
+ "diag": {
+  "map01": {
+   "seeds": [
+    50000,
+    50001
+   ],
+   "metrics": {
+    "50000": {
+     "frags": 0.0,
+     "shots": 18,
+     "damage": 120.0,
+     "stuck_share": 0.0019065776930409914
+    },
+    "50001": {
+     "frags": 0.0,
+     "shots": 1,
+     "damage": 0.0,
+     "stuck_share": 0.32
+    }
+   },
+   "actions": {
+    "50000": {
+     "move": [
+      493,
+      281,
+      89,
+      75,
+      65,
+      27,
+      19,
+      0,
+      0
+     ],
+     "turn": [
+      382,
+      0,
+      0,
+      7,
+      0,
+      29,
+      25,
+      22,
+      40,
+      7,
+      24,
+      8,
+      6,
+      242,
+      257
+     ],
+     "fire": [
+      1014,
+      35
+     ],
+     "weapon": [
+      1043,
+      6
+     ]
+    },
+    "50001": {
+     "move": [
+      1031,
+      14,
+      0,
+      0,
+      0,
+      5,
+      0,
+      0,
+      0
+     ],
+     "turn": [
+      17,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      0,
+      0,
+      590,
+      441
+     ],
+     "fire": [
+      1049,
+      1
+     ],
+     "weapon": [
+      1050,
+      0
+     ]
+    }
+   },
+   "diag_mean": {
+    "ttt_loss": 0.006904494037071129,
+    "w_norm": 0.32112002198941153,
+    "surprise": 0.937539245446864,
+    "plan_std": 0.1800570347991269
+   }
+  },
+  "map03": {
+   "seeds": [
+    50000,
+    50001
+   ],
+   "metrics": {
+    "50000": {
+     "frags": 2.0,
+     "shots": 61,
+     "damage": 250.0,
+     "stuck_share": 0.0761904761904762
+    },
+    "50001": {
+     "frags": 0.0,
+     "shots": 29,
+     "damage": 120.0,
+     "stuck_share": 0.3679694947569113
+    }
+   },
+   "actions": {
+    "50000": {
+     "move": [
+      594,
+      112,
+      29,
+      142,
+      147,
+      17,
+      9,
+      0,
+      0
+     ],
+     "turn": [
+      239,
+      0,
+      2,
+      34,
+      8,
+      36,
+      40,
+      52,
+      47,
+      0,
+      7,
+      1,
+      7,
+      103,
+      474
+     ],
+     "fire": [
+      841,
+      209
+     ],
+     "weapon": [
+      1050,
+      0
+     ]
+    },
+    "50001": {
+     "move": [
+      758,
+      84,
+      29,
+      72,
+      96,
+      6,
+      4,
+      0,
+      0
+     ],
+     "turn": [
+      164,
+      0,
+      0,
+      5,
+      0,
+      24,
+      6,
+      24,
+      21,
+      7,
+      8,
+      2,
+      3,
+      403,
+      382
+     ],
+     "fire": [
+      995,
+      54
+     ],
+     "weapon": [
+      1049,
+      0
+     ]
+    }
+   },
+   "diag_mean": {
+    "ttt_loss": 0.0068052853361775835,
+    "w_norm": 0.31683830644048394,
+    "surprise": 0.930778244733107,
+    "plan_std": 0.17996903482754723
+   }
+  }
+ }
+}

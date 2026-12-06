@@ -1,0 +1,20 @@
+{
+ "round": 1,
+ "map02": {
+  "matches": 20,
+  "frags": 8.1,
+  "deaths": 2.85,
+  "hits": 77.5,
+  "shots": 175.7,
+  "stuck_share": 0.014384266887610676
+ },
+ "obsidian": {
+  "frags": 5.543478260869565,
+  "deaths": 3.8043478260869565,
+  "hits": 57.0,
+  "shots": 123.71739130434783,
+  "stuck_share": 0.00801785051557645,
+  "matches": 46
+ },
+ "note": "obsidian corrected by subtracting the 20 cig MAP02 d02 matches; r1 beta=0.3 (teacher executed on 30% of steps)."
+}
