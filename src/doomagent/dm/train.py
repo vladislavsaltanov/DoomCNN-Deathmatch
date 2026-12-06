@@ -329,6 +329,8 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
             if max_minutes and time.time() - t0 > 60 * max_minutes:
                 stop = True
                 break
+        if seq is not None:
+            seq.release()  # free the frame maps between epochs; the next epoch reopens them lazily
         if epoch % eval_every and epoch != epochs and not stop:
             continue
         row = dict(epoch=epoch, batches=live.total, minutes=(time.time() - t0) / 60,

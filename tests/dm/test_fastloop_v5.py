@@ -270,6 +270,20 @@ def test_sequential_loader_weights_give_occurrences():
     assert ld.schedule.count(0) == 1 and ld.schedule.count(1) == 9
 
 
+def test_sequential_loader_release_drops_frame_maps():
+    ld = _loader()
+    ld._chunk(0, 0, False)
+    assert ld._mm
+    ld.release()
+    assert not ld._mm
+
+
+def test_sequential_loader_releases_a_finished_group():
+    ld = _loader()
+    list(ld.epoch(1))
+    assert not ld._mm
+
+
 def test_v5_wt_persists_across_chunks_and_skips_respawns():
     from doomagent.dm.data import expand_frames
     ld = _loader()

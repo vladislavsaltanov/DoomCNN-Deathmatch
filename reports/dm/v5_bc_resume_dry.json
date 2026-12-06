@@ -1,0 +1,35 @@
+{
+ "init": "runs/dm/fastloop_bc_v5.pt",
+ "init_check": {
+  "d_fast": 128,
+  "decoupled_plan": true,
+  "gate_mean": 0.1232273206114769,
+  "gate_min": 0.12062537670135498,
+  "gate_max": 0.12671078741550446,
+  "W0_norm": 2.7587952613830566
+ },
+ "after_dry_train": {
+  "d_fast": 128,
+  "decoupled_plan": true,
+  "gate_mean": 0.12323561310768127,
+  "gate_min": 0.12051988393068314,
+  "gate_max": 0.12672489881515503,
+  "W0_norm": 2.7597789764404297
+ },
+ "dry_row": {
+  "epoch": 1,
+  "batches": 33,
+  "minutes": 0.17252347866694132,
+  "train_ce": 2.0763830957990703,
+  "train_acc": 0.39871933920816943,
+  "ttt_loss": 0.004319240480209842,
+  "w_norm": 1.4236148957050208,
+  "plan_std": 0.09856375284267194,
+  "holdout_ce": 2.5785486030578615,
+  "holdout_acc_move": 0.8247619047619048,
+  "holdout_acc_turn": 0.37333333333333335,
+  "holdout_acc_fire": 0.9019047619047619,
+  "holdout_acc_weapon": 0.9961904761904762
+ },
+ "note": "2 demo dirs, 33 batches, lr 8.5e-5; the point is that --init keeps the epoch-2 gate and W0, it does not reset them."
+}

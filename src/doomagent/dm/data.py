@@ -86,11 +86,11 @@ class _Matches(Dataset):
         self.stack, self.files, self._mm = stack, list(files), {}
         self.eps = []
         for p in self.files:
-            z = np.load(p)
-            self.eps.append(dict(actions=z['actions'], vec=z['vec'].astype(np.float32),
-                                 first=z['first'], starts=life_starts(z['first']), pose=np.asarray(z['pose'], np.float64),
-                                 **_aux(z),
-                                 **spatial_targets(z)))
+            with np.load(p) as z:  # deterministic handle close; the loaded label arrays stay in RAM
+                self.eps.append(dict(actions=z['actions'], vec=z['vec'].astype(np.float32),
+                                     first=z['first'], starts=life_starts(z['first']), pose=np.asarray(z['pose'], np.float64),
+                                     **_aux(z),
+                                     **spatial_targets(z)))
 
     def __getstate__(self):
         return dict(self.__dict__, _mm={})
@@ -247,6 +247,11 @@ class SequentialMatchLoader(MatchSegments):
     def _n_chunks(self, i):
         return max(1, -(-len(self.eps[i]['actions']) // self.seg_len))
 
+    def release(self):
+        # Drop the per-file frame maps; the next epoch (or weighted repeat) reopens them lazily. Keeps the
+        # process from holding every match's pages mapped for the whole 8-epoch run.
+        self._mm.clear()
+
     def _chunk(self, i, c, flip):
         s = c * self.seg_len
         e = min(s + self.seg_len, len(self.eps[i]['actions']))
@@ -275,23 +280,27 @@ class SequentialMatchLoader(MatchSegments):
             flips = [bool(rng.random() < 0.5) for _ in g]
             n = max(self._n_chunks(m) for m in g)
             last = [self._chunk(m, self._n_chunks(m) - 1, False) for m in g]
-            for c in range(n):
-                lanes = []
-                for j, (m, flip) in enumerate(zip(g, flips)):
-                    if c < self._n_chunks(m):
-                        z = self._chunk(m, c, False)
-                        if flip:  # one decision per match, applied to every chunk of it
-                            z = self._flip_sample(z)
-                    else:  # this lane's match ended: keep the batch shape, supervise nothing
-                        z = dict(last[j])
-                        if flip:
-                            z = self._flip_sample(z)
-                        z['loss'] = torch.zeros_like(z['loss'])
-                        z['valid'] = torch.zeros_like(z['valid'])
-                        z['first'] = torch.zeros_like(z['first'])
-                        z['match_first'] = torch.zeros_like(z['match_first'])
-                    lanes.append(self._sample(z))
-                yield default_collate(lanes)
+            try:
+                for c in range(n):
+                    lanes = []
+                    for j, (m, flip) in enumerate(zip(g, flips)):
+                        if c < self._n_chunks(m):
+                            z = self._chunk(m, c, False)
+                            if flip:  # one decision per match, applied to every chunk of it
+                                z = self._flip_sample(z)
+                        else:  # this lane's match ended: keep the batch shape, supervise nothing
+                            z = dict(last[j])
+                            if flip:
+                                z = self._flip_sample(z)
+                            z['loss'] = torch.zeros_like(z['loss'])
+                            z['valid'] = torch.zeros_like(z['valid'])
+                            z['first'] = torch.zeros_like(z['first'])
+                            z['match_first'] = torch.zeros_like(z['match_first'])
+                        lanes.append(self._sample(z))
+                    yield default_collate(lanes)
+            finally:  # a finished group is never revisited in this epoch: drop its maps (~1.2 GB per 16)
+                for m in g:
+                    self._mm.pop(m, None)
 
 
 def expand_frames(b):

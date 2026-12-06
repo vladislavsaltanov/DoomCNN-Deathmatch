@@ -1,12 +1,14 @@
 # Task
 Goal: FastLoopNet v5 — жёстко разделить System 1 (рефлексы/аим) и System 2 (память карты + петля повторов), убрать backdoor `surprise` из голов политики, честно обучать `W_t` через TTT-лосс и держать её весь матч в BC/DAgger. Длинное обучение (BC/DAgger/PPO) в этом этапе не запускать: довести код, тесты и короткие smoke до готовности.
 
-Status: Steps 0–3 done. Long BC/DAgger/PPO not launched. Follow-up (2026-12-06): fixing the `proj_v`/TTT target collapse and protecting the warm start before the real BC v5 run.
+Status: Steps 0–3 done. Follow-up (2026-12-06): `proj_v`/TTT target fixed, 1-epoch check passed, full BC stopped by the harness at epoch 4 (low memory). RAM fix and warm-restart dry call done; `v5_bc_resume.cmd` is prepared but not run by the agent. DAgger/PPO not launched.
 
 Follow-up progress:
 - [x] Fix TTT target collapse: `proj_v` frozen for v5, layer-norm before the projection; test added (`ttt_loss 0.00218 → 4.36e-4` in 20 steps, `v_all` cosine 0.982 → 0.895).
 - [x] 1-epoch BC v5 check on the full balanced dataset (v3 init, `d_fast=128`, `lr=1e-4`): 2508 batches / 17.14 min / 3.406 GB, `ttt_loss 0.00488`, `w_norm 2.78`, gate 0.121; live MAP03 4 matches: frags 0.5, shots 54, damage 122.5, stuck 0.336 — alive, not forward-only. Temp checkpoint deleted.
-- [ ] Full BC v5 (8 epochs) — **interrupted by the harness at epoch 4 due to low system memory** (not a training failure); checkpoint on disk is epoch 2. `v5_gate_check.cmd` not run. DAgger/PPO intentionally not run.
+- [x] RAM fix and resume prep: frame memmaps caused +1.35 GB per 16 matches (old loader could hold all 537); each finished group is now released (1971 → 830 MB) and `release()` runs at epoch end. `--workers 2` in `v5_bc`.
+- [x] Dry resume call: `--init runs/dm/fastloop_bc_v5.pt` keeps `d_fast=128`, `decoupled_plan=True`, gate `0.12323 → 0.12324`, `W0 2.7588 → 2.7598`; temp checkpoint deleted.
+- [ ] Warm restarted BC (4 more epochs, `v5_bc_resume.cmd`) — prepared, **not run by the agent**; the user will launch it, then we run `v5_gate_check.cmd`.
 
 Progress:
 - [x] Step 0: read-only диагностика паралича BC v4 на OBSIDIAN; отчёт и коммит.
@@ -19,7 +21,8 @@ Affected files and callers:
 - `reports/dm/s0_static.json`, `reports/dm/s0_bc_v4_diagnosis.json` — Step 0 diagnosis.
 - `reports/dm/s1_teacher_validation.json` — Step 1 30-map teacher validation (29/30; MAP09 rescued, MAP32 rejected).
 - `reports/dm/s3_v5_smoke.json` — BC/PPO v5 smoke and dataset balance.
-- Step 2 code: `src/doomagent/dm/fastloop.py` (v5 split, `plan_nav_head`, `norm_loop`, TBPTT depth, gate bias 6.0, frozen `proj_v` + layer-normed TTT target), `model.py` (`init_from` v5 slicing, `d_fast`-change skip, v5 detection), `train.py` (`--decoupled-plan/--seq-matches/--reflex-w/--ttt-w/--d-fast`, h carry, VRAM log), `data.py` (`SequentialMatchLoader`, real `first`/`prev_action`), `ppo.py` (`policy_logits`, critic `z_dim`, `ttt_w`, v5 construction), `agent.py` (`policy_logits`), `scripts/dm/dm_ppo.py` (v5 flags).
+- Step 2 code: `src/doomagent/dm/fastloop.py` (v5 split, `plan_nav_head`, `norm_loop`, TBPTT depth, gate bias 6.0, frozen `proj_v` + layer-normed TTT target), `model.py` (`init_from` v5 slicing, `d_fast`-change skip, v5 detection), `train.py` (`--decoupled-plan/--seq-matches/--reflex-w/--ttt-w/--d-fast`, h carry, VRAM log, `seq.release()` per epoch), `data.py` (`SequentialMatchLoader`, real `first`/`prev_action`, `with np.load` handles, per-group frame-map release), `ppo.py` (`policy_logits`, critic `z_dim`, `ttt_w`, v5 construction), `agent.py` (`policy_logits`), `scripts/dm/dm_ppo.py` (v5 flags).
+- Reports: `reports/dm/v5_bc_ep1_check.json` (1-epoch metrics + 4 live matches), `reports/dm/v5_bc_resume_dry.json` (init check), `reports/dm/v5_gate_check.json` (pending).
 - Step 1 code: `src/doomagent/dm/teacher.py` (FSM), `tests/dm/test_dm_teacher.py` (+5 tests).
 - Step 3 code: `tests/dm/test_fastloop_v5.py` (15 tests), `tests/test_fastloop.py` (VRAM test isolation).
 - Step 3 scripts (gitignored, local): `runs/dm/v5_bc.cmd`, `v5_gate_check.cmd`, `v5_dagger.cmd`, `v5_ppo.cmd`; smoke cmds/logs `_v5_*`.
@@ -33,6 +36,8 @@ Verified APIs (source or run checked):
 - TTT target fix: `proj_v` frozen, layer-normed targets; `v_all` off-diagonal cosine 0.982 → 0.895; `ttt_loss 0.00218 → 4.36e-4` in 20 steps; `proj_v.grad is None`.
 - 1-epoch BC v5 (full data, v3 init, `d_fast=128`, `lr=1e-4`): 2508 batches / 17.14 min / 3.406 GB; `ttt_loss 0.00488`, `w_norm 2.78`, `plan_std 0.097`, holdout move 0.704 / fire 0.894; live MAP03 4 matches: frags 0.5, shots 54, damage 122.5, stuck 0.336, gate 0.121.
 - Full BC v5 partial (stopped at epoch 4 ~1900/2508): epoch 2 logged `train_ce 2.656`, `holdout_ce 2.837`, move 0.712 / fire 0.897, `ttt_loss 0.00447`, `w_norm 2.392`, `plan_std 0.104`, gate 0.123; epoch-4 first CE 2.280, move 0.818. Checkpoint `runs/dm/fastloop_bc_v5.pt` is epoch 2, not final.
+- RAM probe: 16 mapped matches = +1.35 GB working set (623 → 1971 MB); after the group release, moving to the next group drops to 830 MB (16 new maps). The old loader could hold all 537 maps (~41 GB).
+- Restart dry call: `--init runs/dm/fastloop_bc_v5.pt` keeps `d_fast 128`, `decoupled_plan True`, gate `0.12323 → 0.12324`, `W0 2.7588 → 2.7598` (not reset); 33 batches, holdout move 0.825 / fire 0.902, `ttt_loss 0.00432`.
 - PPO v5 smoke (2048 steps, 4 updates, `d_fast=128`, K=4, `ttt_w=0.05`): FPS **50.5/46.3/47.0/46.7**, VRAM **1.13→1.54 GB**, `kl 0.0011/0.0005/0.0003`, `clipfrac 0.040/0.015/0.002`, `w_norm 2.16/1.87/1.64`, `ttt_loss ~2e-6`, no early stop.
 - OBSIDIAN dataset: 1,518 demo chunks of 17,754 (8.55%) unweighted; `--weight 11` → 50.7%, `--weight 16` → 59.9%.
 
@@ -52,7 +57,7 @@ Log:
 - Step 3 addendum: pure v5 conversion of BC v4 plays MAP03 (baseline 3 frags/160 shots/stuck 0.023; zero-plan 1 frag/50 shots/stuck 0.013). A 66-batch seq-BC fine-tune drifted to 0 shots/stuck 0.921 with good offline acc — live gate check is mandatory. Videos: `artifacts/dm/v5/bc_v5_from_v4_obs_map03.mp4` (2 frags/1 death in 40 s) and `bc_v5_warmstart_obs_map03.mp4` (inert negative).
 
 Next commands (prepared, not run; wrap ViZDoom runs in `scripts/dm/run_hidden.py`):
-1. `runs\dm\v5_bc.cmd` — BC v5 from dagger_v3, `d_fast=128`, `lr=1e-4`, seq matches, demo weight 16, 8 epochs / 240 min (**interrupted by the harness at epoch 4; checkpoint = epoch 2**). Restart only after the user decides between a fresh 8-epoch run and a 6-epoch warm restart from the epoch-2 checkpoint.
-2. `runs\dm\v5_gate_check.cmd` — MAP01/MAP03/cig MAP02: baseline/zero-plan/freeze-memory at K=4 and baseline at K=6 (not run; the epoch-2 checkpoint is not the final model).
+1. `runs\dm\v5_bc_resume.cmd` — warm restart from the epoch-2 checkpoint: `--epochs 4`, `--lr 8.5e-5`, `--eval-every 1`, `--out runs/dm/fastloop_bc_v5_ep6.pt`, `--workers 2`, weight 16 (prepared; the user runs it, **not** the agent).
+2. `runs\dm\v5_gate_check.cmd` — MAP01/MAP03/cig MAP02: baseline/zero-plan/freeze-memory at K=4 and baseline at K=6 (run after the warm restart).
 3. `runs\dm\v5_dagger.cmd` — 2 rounds on the 23-map manifest (intentionally not run this session).
 4. `runs\dm\v5_ppo.cmd` — 500k steps, `plan_drop=0`, `ttt_w=0.05`, K=4 (intentionally not run this session).
