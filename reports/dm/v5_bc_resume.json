@@ -1,0 +1,108 @@
+{
+ "init": "runs/dm/fastloop_bc_v5.pt",
+ "final": "runs/dm/fastloop_bc_v5_ep6.pt",
+ "epochs": [
+  {
+   "epoch": 1,
+   "batches": 2508,
+   "minutes": 14.419240121046702,
+   "train_ce": 2.4262805666649743,
+   "train_acc": 0.35591822061717415,
+   "holdout_ce": 2.85975775726869,
+   "holdout_acc_move": 0.7136412732702204,
+   "holdout_acc_turn": 0.4289344939322702,
+   "holdout_acc_fire": 0.8965626786962323,
+   "holdout_acc_weapon": 0.9582565601372387,
+   "ttt_loss": 0.0046837232955709174,
+   "w_norm": 1.49044760049245,
+   "plan_std": 0.1074656512962574,
+   "vram_gb": 3.406023168
+  },
+  {
+   "epoch": 2,
+   "batches": 5016,
+   "minutes": 28.652071527640025,
+   "train_ce": 2.250040478636013,
+   "train_acc": 0.39236667404096853,
+   "holdout_ce": 2.853471942138502,
+   "holdout_acc_move": 0.7131965182031895,
+   "holdout_acc_turn": 0.431412415020014,
+   "holdout_acc_fire": 0.8945295126755194,
+   "holdout_acc_weapon": 0.9616875277971917,
+   "ttt_loss": 0.004830180819033448,
+   "w_norm": 1.5147484556149449,
+   "plan_std": 0.11166505899987342,
+   "vram_gb": 3.406023168
+  },
+  {
+   "epoch": 3,
+   "batches": 7524,
+   "minutes": 42.7521554072698,
+   "train_ce": 2.1618907233934843,
+   "train_acc": 0.4141753837822727,
+   "holdout_ce": 2.851898706234261,
+   "holdout_acc_move": 0.7140860283372514,
+   "holdout_acc_turn": 0.43281021665925407,
+   "holdout_acc_fire": 0.8967532880106741,
+   "holdout_acc_weapon": 0.9602261897198043,
+   "ttt_loss": 0.004899672149202268,
+   "w_norm": 1.5066256207047086,
+   "plan_std": 0.11459259521602348,
+   "vram_gb": 3.406023168
+  },
+  {
+   "epoch": 4,
+   "batches": 10032,
+   "minutes": 58.46717499494552,
+   "train_ce": 2.1059211835241394,
+   "train_acc": 0.42663333717097884,
+   "holdout_ce": 2.8626589407588483,
+   "holdout_acc_move": 0.7130059088887477,
+   "holdout_acc_turn": 0.43338204460257956,
+   "holdout_acc_fire": 0.8958637778766122,
+   "holdout_acc_weapon": 0.9602897261579516,
+   "ttt_loss": 0.004921741695982512,
+   "w_norm": 1.5169241399856275,
+   "plan_std": 0.11587867098585651,
+   "vram_gb": 3.406023168
+  }
+ ],
+ "best_holdout_epoch": 3,
+ "best_holdout_ce": 2.851898706234261,
+ "final_holdout_ce": 2.8626589407588483,
+ "holdout_delta": 0.010760234524587187,
+ "chosen": "final ep6 (delta < 0.05)",
+ "gate_sigmoid": {
+  "mean": 0.12735490500926971,
+  "min": 0.12290124595165253,
+  "max": 0.13192495703697205
+ },
+ "W0_norm": 2.9462106227874756,
+ "rss_peak_gb": 5.95,
+ "live_diag_map03": {
+  "seeds": [
+   50000,
+   50001
+  ],
+  "metrics": {
+   "50000": {
+    "frags": 1.0,
+    "shots": 106,
+    "damage": 300.0,
+    "stuck_share": 0.11725452812202097
+   },
+   "50001": {
+    "frags": 3.0,
+    "shots": 48,
+    "damage": 250.0,
+    "stuck_share": 0.5395614871306006
+   }
+  },
+  "diag_mean": {
+   "ttt_loss": 0.003818070220277029,
+   "w_norm": 1.4999133683137376,
+   "surprise": 0.6739031985700414,
+   "plan_std": 0.13769492277568357
+  }
+ }
+}
