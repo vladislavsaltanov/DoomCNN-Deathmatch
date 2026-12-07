@@ -945,3 +945,11 @@
 - **Diag:** `w_cold_norm` 2.455–2.653 (было 2.49–3.70), `s_cold_norm` ≤0.106 (было ≤0.61), `eta_cold` 0.119–0.147 (было 0.485–0.500); seed 50000 — stuck 98.4% (риск на 2-матчевом diag; в 12-матчевом гейте stuck 47.8% против 54.2%).
 - **Трейс MAP02:** `freeze-cold` 3 move/4 turn, L2 0.192 — `W_cold` не вырожден.
 - **Диски:** артефакты перенесены с C: на P:; свободно **P: 28 ГБ, C: 7.3 ГБ, E: 2.1 ГБ**; новые чекпоинты/логи только на P:. PPO не запускался. Отчёт `reports/dm/fastloop_v6_ep5_calm.md`.
+
+### 2026-12-07 — PPO v6 500k + gate-check
+
+- **Запуск:** старт `bc_v6/fastloop_bc_v6_ep5_calm.pt`, OBSIDIAN maps-file, 8 env, K=6, lr 7e-6, plan_gate LR ×30, prior 0.05→0.02, ttt 0.05, reward v5 + stuck −0.025; eval каждые 100k, чекпоинты 50k. Val: 0.68 → 0.96 → 1.24 → 1.92 → **2.16 (400k, best.pt)** → 1.96 (500k). FPS 42–72, VRAM 2.09–2.12 ГБ, NaN нет; `W_cold` 2.43–2.52, `S_cold` ≤0.05, `eta_cold` 0.136, `plan_gate` 0.1354; `plan_std` по батчу 0.149 → 0.021 плавно после warmup (одиночный std 0.155, трейс живой).
+- **Gate vs PPO v5 best.pt (400k), 12 матчей/вариант:** MAP01 2.33 vs 3.17 (−0.83 [−2.17,+0.34]); **MAP03 2.67 vs 4.50 (−1.83 [−3.25,−0.42], значимо)**; cig 3.25 vs 4.08 (−0.83 [−3.08,+1.33]).
+- **Абляции v6 K6:** MAP01 K4 +0.08, zero +0.42, freeze-memory +0.08, cold 0, hot 0, zero-l1 +0.08 — n.s. MAP03 zero +0.67 [−0.42,+1.83] (stuck 24→2.4), frozen −0.17, cold −0.42. cig K4 +1.25 [−0.08,+2.75], zero +1.33 [−0.33,+3.08], **freeze-memory +1.33 [+0.00,+3.17] значимо**, cold −0.42.
+- **Diag:** MAP01 1 фраг/stuck 54.6% и 2/0.6%; MAP03 6/0.2% и 2/2.4%; `W_cold` 2.45–2.67, `S_cold` ≤0.078, `eta_cold` 0.114–0.143, gate 0.1354. Трейс MAP02 (best): zero 12 move/27 turn, frozen 11/12 L2 0.313, cold 3/2 L2 0.103, hot 8/7 0.280, zero-l1 2/3 0.125.
+- **Вердикт:** PPO v6 best.pt не лучше PPO v5 best.pt; MAP03 — значимая регрессия; System 2 мешает на cig/MAP03, на MAP01 нейтральна. К экзамену MAP05 оставляем PPO v5 best.pt. Новых прогонов не запускал. Отчёт `reports/dm/fastloop_v6_ppo.md`; свободно E: 189 ГБ, P: 29 ГБ, C: 12 ГБ.
