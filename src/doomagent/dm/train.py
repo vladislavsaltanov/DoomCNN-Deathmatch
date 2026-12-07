@@ -413,6 +413,7 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
                     logits, h_out, aux = model.forward_aux(
                         f, v, h_in, fut=_fut(model, batch, memory, dev),
                         first=first_b, match_first=mfirst_b, prev_actions=pa, move_actions=a[..., 0],
+                        collect_diag=bool(snap or i == n_batches),
                     )
                 elif is_fl:
                     logits, h_out, aux = model.forward_aux(f, v, h_in, fut=_fut(model, batch, memory, dev),

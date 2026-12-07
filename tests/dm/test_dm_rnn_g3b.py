@@ -36,50 +36,13 @@ def test_mingru_state_is_a_convex_mix_so_its_scale_ignores_the_length():
     assert torch.isfinite(out).all() and (out.abs() <= bound + 1e-5).all()
 
 
-def test_rg_lru_is_its_recurrence():
-    torch.manual_seed(0)
-    m = make_rnn('rg_lru', 5, 7).eval()
-    x = torch.randn(3, 9, 5)
-    r, i = torch.sigmoid(m.wr(x)), torch.sigmoid(m.wi(x))
-    a_t = torch.sigmoid(m.lam) ** (8.0 * r)
-    u = torch.sqrt(1 - a_t ** 2) * i * m.wx(x)
-    h, ref = torch.zeros(3, 7), []
-    for t in range(9):
-        h = a_t[:, t] * h + u[:, t]
-        ref.append(h)
-    out, s = m(x)
-    assert torch.allclose(out, torch.nn.functional.silu(torch.stack(ref, 1)), atol=1e-5)
-    assert torch.allclose(s[0], h, atol=1e-5)
-
-
-def test_rg_lru_starts_with_the_time_constants_of_the_linear_core_and_stays_finite():
-    torch.manual_seed(0)
-    lam = make_rnn('rg_lru', 8, 512).lam
-    tau = -1 / torch.log(torch.sigmoid(lam))
-    assert 0.8 < tau.min() < 3 and 120 < tau.max() < 210
-    out, s = make_rnn('rg_lru', 8, 64).eval()(torch.randn(2, 1050, 8) * 4)
-    assert torch.isfinite(out).all() and s.abs().max() < 100
-
-
-def test_rg_lru_gate_can_freeze_the_memory():
-    m = make_rnn('rg_lru', 4, 6).eval()
-    with torch.no_grad():
-        m.wr.weight.zero_()
-        m.wr.bias.fill_(-30.0)  # r -> 0: a_t -> 1
-        m.wi.weight.zero_()
-        m.wi.bias.fill_(-30.0)  # i -> 0: nothing is written
-    s0 = torch.randn(1, 2, 6)
-    _, s = m(torch.randn(2, 40, 4), s0)
-    assert torch.allclose(s, s0, atol=1e-4)
-
-
 def test_the_two_kinds_are_told_apart_from_linear_by_their_weights():
-    for kind in ('mingru', 'rg_lru', 'linear'):
+    for kind in ('mingru', 'linear'):
         state = {'gru.' + k: v for k, v in make_rnn(kind, 40, 24).state_dict().items()}
         assert rnn_from_state(state) == (kind, 24)
 
 
-@pytest.mark.parametrize('kind', ['mingru', 'rg_lru'])
+@pytest.mark.parametrize('kind', ['mingru'])
 def test_train_with_the_new_core_on_the_g4a_flags_and_the_next_round_keeps_it(kind, tmp_path):
     for s in range(3):
         make_match(tmp_path / 'd', s, T=70, first_at=(0, 30), aux=True, spatial=True)

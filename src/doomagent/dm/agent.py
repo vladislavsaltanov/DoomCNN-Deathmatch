@@ -12,22 +12,21 @@ def pick_device():
 class DMAgent:
     # what an agent sees: the frame stack, [health, rockets] and whether a life just started
     def __init__(self, model, reset_every_step=False, num_loops=None, zero_plan=False,
-                 reset_on_death=False, frozen_memory=False, freeze_hot=False, freeze_cold=False, zero_l1=False):
+                 reset_on_death=False, frozen_memory=False, freeze_hot=False, freeze_cold=False, zero_l1=False,
+                 freeze_topdown=False, shuffle_slots=False, recall_once=False, zero_aimstrip=False,
+                 plan_noise_std=0.0, collect_diag=False):
         self.model, self.reset_every_step = model.eval(), reset_every_step
         self.num_loops, self.zero_plan = num_loops, zero_plan
         self.reset_on_death = reset_on_death
-        if hasattr(model, 'num_loops_eval'):
-            model.num_loops_eval = num_loops
-        if hasattr(model, 'zero_plan'):
-            model.zero_plan = zero_plan
-        if hasattr(model, 'frozen_memory'):
-            model.frozen_memory = frozen_memory
-        if hasattr(model, 'freeze_hot'):
-            model.freeze_hot = freeze_hot
-        if hasattr(model, 'freeze_cold'):
-            model.freeze_cold = freeze_cold
-        if hasattr(model, 'zero_l1'):
-            model.zero_l1 = zero_l1
+        for attr, val in (
+            ('num_loops_eval', num_loops), ('zero_plan', zero_plan), ('frozen_memory', frozen_memory),
+            ('freeze_hot', freeze_hot), ('freeze_cold', freeze_cold), ('zero_l1', zero_l1),
+            ('freeze_topdown', freeze_topdown), ('shuffle_slots', shuffle_slots),
+            ('recall_once', recall_once), ('zero_aimstrip', zero_aimstrip),
+            ('plan_noise_std', float(plan_noise_std)), ('collect_diag', bool(collect_diag)),
+        ):
+            if hasattr(model, attr):
+                setattr(model, attr, val)
         self.dev = next(model.parameters()).device
         self.reset()
 
@@ -62,9 +61,11 @@ class DMAgent:
         if is_cl:
             first_t = torch.tensor([[bool(first)]], device=self.dev)
             mfirst_t = torch.tensor([[bool(self._match_start or self.h is None)]], device=self.dev)
-            h_s1, h_out, _, _ = m.encode_features(f, v, self.h, prev_actions=self._prev_action,
-                                                  first=first_t, match_first=mfirst_t)
-            logits = m.decode_logits(h_s1, zero_plan=self.zero_plan)[0, 0].float()
+            h_s1, p_pre, h_out, _, _ = m.encode_trunk(
+                f, v, self.h, prev_actions=self._prev_action,
+                first=first_t, match_first=mfirst_t,
+            )
+            logits = m.decode_logits(h_s1, p_pre=p_pre, zero_plan=self.zero_plan)[0, 0].float()
             self._match_start = False
             self.h = h_out
             return logits, h_s1[0, 0], h_s1, None, None
@@ -113,12 +114,16 @@ class DMChooser:
     # the worker on first use; reads obs.frames, obs.vec and obs.first only
     def __init__(self, state, memory, cfg=DM, reset_every_step=False, keep_trace=False,
                  num_loops=None, zero_plan=False, reset_on_death=False, frozen_memory=False, keep_diag=False,
-                 freeze_hot=False, freeze_cold=False, zero_l1=False):
+                 freeze_hot=False, freeze_cold=False, zero_l1=False, freeze_topdown=False, shuffle_slots=False,
+                 recall_once=False, zero_aimstrip=False, plan_noise_std=0.0):
         self.state = {k: v.detach().cpu() for k, v in state.items()}
         self.memory, self.cfg, self.reset_every_step, self.keep_trace = memory, cfg, reset_every_step, keep_trace
         self.num_loops, self.zero_plan = num_loops, zero_plan
         self.reset_on_death, self.frozen_memory, self.keep_diag = reset_on_death, frozen_memory, keep_diag
         self.freeze_hot, self.freeze_cold, self.zero_l1 = freeze_hot, freeze_cold, zero_l1
+        self.freeze_topdown, self.shuffle_slots = freeze_topdown, shuffle_slots
+        self.recall_once, self.zero_aimstrip = recall_once, zero_aimstrip
+        self.plan_noise_std = float(plan_noise_std)
         self.agent, self.steps, self._feat, self._h, self._diag = None, 0, [], [], []
 
     def __getstate__(self):
@@ -136,7 +141,10 @@ class DMChooser:
             m.load_state_dict(self.state)
             self.agent = DMAgent(m.to(dev), self.reset_every_step, num_loops=self.num_loops, zero_plan=self.zero_plan,
                                  reset_on_death=self.reset_on_death, frozen_memory=self.frozen_memory,
-                                 freeze_hot=self.freeze_hot, freeze_cold=self.freeze_cold, zero_l1=self.zero_l1)
+                                 freeze_hot=self.freeze_hot, freeze_cold=self.freeze_cold, zero_l1=self.zero_l1,
+                                 freeze_topdown=self.freeze_topdown, shuffle_slots=self.shuffle_slots,
+                                 recall_once=self.recall_once, zero_aimstrip=self.zero_aimstrip,
+                                 plan_noise_std=self.plan_noise_std, collect_diag=self.keep_diag)
         self.steps += 1
         if not self.keep_trace:
             act = self.agent.act(obs.frames, obs.vec, obs.first)

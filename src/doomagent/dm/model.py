@@ -365,6 +365,15 @@ def init_from(model, state):
     # the weights of state in model; heads model has and state lacks (auxiliary, spatial) keep their fresh init.
     # v5 takes the h_actor (and h_actor + plan) columns of a v3/v4 head and drops the old surprise column; with a
     # different d_fast the memory/planner tensors stay fresh instead of raising.
+    if getattr(model, 'arch', '') == 'corticalloop':
+        target = model.state_dict()
+        fit = {k: v for k, v in state.items() if k in target and v.shape == target[k].shape}
+        missing, unexpected = model.load_state_dict(fit, strict=False)
+        allowed = ('z_adapt.', 'mem.', 'loop.', 'w_nav.', 'value_head.', 'aux.', 'aux_chunk.')
+        bad = list(unexpected) + [k for k in missing if not k.startswith(allowed)]
+        if bad:
+            raise RuntimeError(f'init_from(corticalloop): keys do not match: {bad[:6]}')
+        return model
     if getattr(model, 'arch_version', 0) == 6:
         if 'mem.W0_hot' not in state:  # v5 -> v6: System 1 warm-starts, System 2 stays fresh
             from doomagent.dm.fastloop_v6 import warm_start_system1
@@ -443,6 +452,11 @@ def load_model(path, cfg=DM, map_location='cpu'):
     d = torch.load(path, map_location=map_location)
     m = net_from_state(d['state'], cfg, d['memory'])
     state = d['state']
+    if getattr(m, 'arch', '') == 'corticalloop' and 'mem.W0_hot' not in state:
+        # Backward compatibility for Stage 1 checkpoints (System 1 only) loaded into Stage 2 CorticalLoop.
+        m.zero_plan = True
+        init_from(m, state)
+        return m
     if 'mem.eta_cold_max_buf' in m.state_dict() and 'mem.eta_cold_max_buf' not in state:
         # v6 checkpoints saved before the cold fix carry no cap buffer: keep the legacy 0.5 that net_from_state chose
         state = {**state, 'mem.eta_cold_max_buf': m.state_dict()['mem.eta_cold_max_buf']}

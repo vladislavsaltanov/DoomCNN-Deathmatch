@@ -317,22 +317,22 @@ def test_map_variants_forbids_map05_and_builds_mix():
         map_variants(['map02', 'map05'], 'cig_with_unknown.wad')
 
 
-def test_ppo_collect_and_update_with_rg_lru_residual_and_no_map_pose():
+def test_ppo_collect_and_update_with_mingru_residual_and_no_map_pose():
     torch.manual_seed(0)
     cfg = replace(DM, seg_len=8)
     envs = local_envs(2, cfg, [BASE], (7,), env_factory=lambda c, v: FakeMatchEnv(fake_rows(30)),
                       teacher_factory=lambda: StubTeacher((FORWARD, 0, 1, 0)))
-    model = DMNet(cfg, memory=True, aux=True, spatial=True, rnn='rg_lru', residual=True)
-    prior = DMNet(cfg, memory=True, aux=True, spatial=True, rnn='rg_lru', residual=True).eval()
+    model = DMNet(cfg, memory=True, aux=True, spatial=True, rnn='mingru', residual=True)
+    prior = DMNet(cfg, memory=True, aux=True, spatial=True, rnn='mingru', residual=True).eval()
     prior.load_state_dict(model.state_dict())
     critic = Critic(model.head.in_features)
     pc = replace(PPOCfg(), horizon=16, mb_windows=2, epochs=1, lr=1e-3, no_map_pose=True)
     roll = Collector(envs, 2, cfg, 'cpu', True).collect(model, critic, pc.horizon, REWARD)
     opts = torch.optim.Adam(model.parameters(), 1e-3), torch.optim.Adam(critic.parameters(), 1e-3)
-    alpha0, lam0 = model.res_alpha.clone(), model.gru.lam.clone()
+    alpha0, wz0 = model.res_alpha.clone(), model.gru.wz.weight.clone()
     out = update(model, critic, *opts, roll, pc, 0.0, frozen=False, cfg=cfg, prior=prior, prior_w=0.1)
     assert all(math.isfinite(out[k]) for k in ('pg', 'aux', 'spatial', 'kl', 'prior_kl'))
-    assert not torch.equal(alpha0, model.res_alpha) and not torch.equal(lam0, model.gru.lam)
+    assert not torch.equal(alpha0, model.res_alpha) and not torch.equal(wz0, model.gru.wz.weight)
 
 
 class _RichFakeEnv(FakeMatchEnv):

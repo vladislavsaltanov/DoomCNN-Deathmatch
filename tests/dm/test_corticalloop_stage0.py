@@ -103,6 +103,16 @@ def test_s0_2_first_and_respawn_at_step17_in_t32():
     assert torch.equal(st_r20.ep_id_cache[:, :3], torch.zeros(2, 3, dtype=torch.long))
     assert torch.equal(st_r20.ep_id_cache[:, 3:], torch.ones(2, 12, dtype=torch.long))
 
+    # Stage 2: respawn at step 17 preserves W_cold from steps 1..16, while first=1 at step 17 resets W_cold.
+    first_only = first.clone()
+    first_only[:, 17] = True
+    with torch.no_grad():
+        _, st_match = m(f, v, prev_actions=a, first=first_only, respawn=torch.zeros_like(respawn))
+    assert not torch.allclose(st_resp.w_cold, m.mem.W0_cold.expand_as(st_resp.w_cold), atol=1e-6)
+    assert not torch.allclose(st_resp.w_cold, st_match.w_cold, atol=1e-6)
+    assert torch.all(st_resp.cnt == (31 - 17) % 8)
+    assert torch.allclose(st_resp.w_hot, st_match.w_hot, atol=1e-6)
+
     if hasattr(m, 'mem'):
         first_only = first.clone()
         first_only[:, 17] = True
@@ -116,17 +126,18 @@ def test_s0_3_carry_nonzero_cnt_and_full_kv_cache_15():
     m = CorticalLoop().eval()
     f, v, a, first, respawn = _synth_batch(2, 32, seed=3)
     first[:, 0] = True
-    # 21 steps -> full SWA prefix cache of length 15 (and cnt = 21 % 8 = 5 in Stage 2).
+    # 22 steps: step 0 resets, 21 valid updates -> cnt = 21 % 8 = 5 and full SWA prefix cache of length 15.
     with torch.no_grad():
         full_out, full_st = m(f, v, prev_actions=a, first=first, respawn=respawn)
-        _, st21 = m(f[:, :21], v[:, :21], prev_actions=a[:, :21], first=first[:, :21], respawn=respawn[:, :21])
+        _, st22 = m(f[:, :22], v[:, :22], prev_actions=a[:, :22], first=first[:, :22], respawn=respawn[:, :22])
         tail_out, tail_st = m(
-            f[:, 21:], v[:, 21:], st21, prev_actions=a[:, 21:],
-            first=first[:, 21:], respawn=respawn[:, 21:],
+            f[:, 22:], v[:, 22:], st22, prev_actions=a[:, 22:],
+            first=first[:, 22:], respawn=respawn[:, 22:],
         )
-    assert torch.all(st21.step_counter == 21)
-    assert torch.all((st21.ep_id_cache >= 0))
-    assert float((tail_out - full_out[:, 21:]).abs().max()) < 1e-5
+    assert torch.all(st22.cnt == 5)
+    assert torch.all(st22.step_counter == 22)
+    assert torch.all((st22.ep_id_cache >= 0))
+    assert float((tail_out - full_out[:, 22:]).abs().max()) < 1e-5
     assert tail_st.max_abs_diff(full_st) < 1e-5
 
 
@@ -261,19 +272,22 @@ def test_s0_8_episode_respawn_mask_and_loop_closure():
 def test_s0_9_invariant3_fire_and_weapon_bitwise_unchanged():
     torch.manual_seed(0)
     m = CorticalLoop().eval()
+    with torch.no_grad():
+        m.w_nav.weight.normal_(0.5)
     f, v, a, first, respawn = _synth_batch(2, 8, seed=9)
     first[:, 0] = True
     with torch.no_grad():
-        # Stage 1: fire & weapon must be bitwise invariant to move_actions conditioning in move->turn decoder.
-        out_m0 = m.forward_logits(f, v, prev_actions=a, first=first, respawn=respawn, move_actions=torch.zeros(2, 8, dtype=torch.long))
-        out_m5 = m.forward_logits(f, v, prev_actions=a, first=first, respawn=respawn, move_actions=torch.full((2, 8), 5, dtype=torch.long))
+        # Fire & weapon must stay bitwise invariant to move_actions conditioning and non-zero p_pre.
+        out_m0 = m.forward_logits(f, v, prev_actions=a, first=first, respawn=respawn,
+                                  move_actions=torch.zeros(2, 8, dtype=torch.long), zero_plan=False)
+        out_m5 = m.forward_logits(f, v, prev_actions=a, first=first, respawn=respawn,
+                                  move_actions=torch.full((2, 8), 5, dtype=torch.long), zero_plan=False)
         assert torch.equal(out_m0[..., M_T:], out_m5[..., M_T:])
         assert not torch.equal(out_m0[..., HEAD_SIZES[0]:M_T], out_m5[..., HEAD_SIZES[0]:M_T])
 
-    _require_system2(m)
-    with torch.no_grad():
-        out_base = m.forward_logits(f, v, prev_actions=a, first=first, respawn=respawn)
+        out_base = m.forward_logits(f, v, prev_actions=a, first=first, respawn=respawn, zero_plan=False)
         out_zero = m.forward_logits(f, v, prev_actions=a, first=first, respawn=respawn, zero_plan=True)
+    assert not torch.equal(out_base[..., :M_T], out_zero[..., :M_T])
     assert torch.equal(out_base[..., M_T:], out_zero[..., M_T:])
 
 
@@ -283,14 +297,15 @@ def test_s1_zero_w_o_identity_and_full_grad_and_save_load(tmp_path):
     assert torch.count_nonzero(m.swa.w_o.weight) == 0
     f, v, a, first, respawn = _synth_batch(2, 8, seed=10)
     first[:, 0] = True
-    logits, st, aux = m.forward_aux(f, v, prev_actions=a, first=first, respawn=respawn, move_actions=a[..., 0])
+    logits, st, aux = m.forward_aux(
+        f, v, prev_actions=a, first=first, respawn=respawn, move_actions=a[..., 0], collect_diag=True
+    )
     assert m.last_diag['swa_o_ratio'] == 0.0
     assert 'aux_chunk' in aux and aux['aux_chunk'].shape == (2, 8, 4 * (HEAD_SIZES[0] + HEAD_SIZES[1]))
     m.zero_grad(set_to_none=True)
     logits.sum().backward()
     assert float(m.swa.w_o.weight.grad.abs().sum()) > 0.0
 
-    # Round-trip save/load preserves CorticalLoop weights and predictions.
     p = tmp_path / 'cl_s1.pt'
     save_model(m.eval(), str(p))
     m2 = load_model(str(p)).eval()
@@ -298,6 +313,86 @@ def test_s1_zero_w_o_identity_and_full_grad_and_save_load(tmp_path):
         l1, _ = m(f, v, prev_actions=a, first=first, respawn=respawn)
         l2, _ = m2(f, v, prev_actions=a, first=first, respawn=respawn)
     assert torch.equal(l1, l2)
+
+
+def test_s2_loop_depth_stability_k1_to_k8_and_slot_mass():
+    torch.manual_seed(0)
+    m = CorticalLoop().eval()
+    assert torch.count_nonzero(m.value_head.weight[:, m.hidden:]) == 0
+    assert torch.count_nonzero(m.w_nav.weight) == 0
+    f, v, a, first, respawn = _synth_batch(2, 16, seed=11)
+    first[:, 0] = True
+    with torch.no_grad():
+        for k in range(1, 9):
+            logits, st, aux = m.forward_aux(
+                f, v, prev_actions=a, first=first, respawn=respawn, num_loops=k, collect_diag=True
+            )
+            assert torch.isfinite(logits).all()
+            x_norms = m.last_xray['x_norms']
+            z_norms = m.last_xray['z_norms']
+            assert len(x_norms) == k and len(z_norms) == k
+            assert max(x_norms) < 20.0 and max(z_norms) < 250.0
+            assert z_norms[-1] / max(z_norms[0], 1e-6) <= k + 1.0
+            assert m.last_diag['slot_mass_min'] > (1.0 / 16.0)
+
+
+def test_s2_gradient_isolation_and_value_head_zero_init():
+    from doomagent.dm.fastloop_v6 import plan_vicreg_loss
+    torch.manual_seed(0)
+    m = CorticalLoop(aux=True, aux_chunk=True).train()
+    f, v, a, first, respawn = _synth_batch(2, 8, seed=12)
+    first[:, 0] = True
+    logits, st, aux = m.forward_aux(f, v, prev_actions=a, first=first, respawn=respawn, move_actions=a[..., 0])
+    lv, ldc = plan_vicreg_loss(aux['p_pre'].reshape(-1, m.d_plan))
+    loss = m.last_ttt_loss + lv + ldc
+    m.zero_grad(set_to_none=True)
+    loss.backward()
+    for mod in (m.backbone, m.l1, m.swa, m.head_move, m.head_turn, m.head_fire, m.head_weapon):
+        assert all(p.grad is None or float(p.grad.abs().sum()) == 0.0 for p in mod.parameters())
+    assert float(m.mem.W0_hot.grad.abs().sum()) > 0.0
+    assert float(m.mem.W0_cold.grad.abs().sum()) > 0.0
+    assert float(m.loop.w_init.weight.grad.abs().sum()) > 0.0
+
+
+def test_s2_xray_probe_ablations_and_stage1_compat(tmp_path):
+    from doomagent.dm import xray
+    torch.manual_seed(0)
+    m = CorticalLoop(aux=True, aux_chunk=True).eval()
+    p = xray.Probe(m)
+    f, v, a, first, respawn = _synth_batch(1, 8, seed=13)
+    first[:, 0] = True
+    p.begin(0, 8)
+    with torch.no_grad():
+        logits, h, _ = m.forward_aux(f, v, prev_actions=a, first=first, respawn=respawn)
+    p.capture_plan(m)
+    arrays, scalars = xray.live_snapshot(m, p, h)
+    p.end()
+    assert not m.collect_diag
+    assert arrays['swa_attn'].shape == (6, 16)
+    assert arrays['s_map'].shape == (8, 6, 8)
+    assert arrays['attention_overlay'].shape == (6, 8)
+    assert 'erank' in scalars and 'decision_flip_rate' in scalars and 'attn_entropy' in scalars
+
+    # Verify ablations run cleanly and affect output when w_nav is active.
+    with torch.no_grad():
+        m.w_nav.weight.normal_(0.2)
+        base, _ = m(f, v, prev_actions=a, first=first, respawn=respawn)
+        for flag in ('freeze_topdown', 'shuffle_slots', 'recall_once', 'zero_aimstrip'):
+            setattr(m, flag, True)
+            out_ab, _ = m(f, v, prev_actions=a, first=first, respawn=respawn)
+            assert torch.isfinite(out_ab).all()
+            setattr(m, flag, False)
+        m.plan_noise_std = 0.5
+        out_n, _ = m(f, v, prev_actions=a, first=first, respawn=respawn)
+        assert not torch.equal(base[..., :M_T], out_n[..., :M_T])
+        m.plan_noise_std = 0.0
+
+    # Stage 1 checkpoint compatibility (if bc_s1.pt exists, verify clean load into Stage 2).
+    import os
+    s1_ckpt = 'runs/dm/corticalloop_s1/bc_s1.pt'
+    if os.path.exists(s1_ckpt):
+        m_s1 = load_model(s1_ckpt).eval()
+        assert m_s1.zero_plan and m_s1.arch_version == 2
 
 
 def test_s1_bc_weights_filter_and_fut_chunk_hflip(tmp_path):

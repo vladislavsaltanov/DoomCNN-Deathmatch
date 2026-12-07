@@ -58,8 +58,13 @@ if __name__ == '__main__':  # worker processes re-import this file
     ap.add_argument('--reset-on-death', action='store_true', help='FastLoop: reset W_t to W_0 at every death')
     ap.add_argument('--freeze-memory', action='store_true', help='FastLoop: static W_0, no online TTT updates')
     ap.add_argument('--freeze-hot', action='store_true', help='v6: freeze W_hot = W0_hot (L1 + W_cold live)')
-    ap.add_argument('--freeze-cold', action='store_true', help='v6: freeze W_cold = W0_cold (L1 + W_hot live)')
-    ap.add_argument('--zero-l1', action='store_true', help='v6: fill the L1 window with f_t (no 4-frame dynamics)')
+    ap.add_argument('--freeze-cold', action='store_true', help='v6/cl: freeze W_cold = W0_cold (L1 + W_hot live)')
+    ap.add_argument('--zero-l1', action='store_true', help='v6/cl: zero L1 motion features')
+    ap.add_argument('--freeze-topdown', action='store_true', help='CorticalLoop: disable top-down spatial FiLM')
+    ap.add_argument('--shuffle-slots', action='store_true', help='CorticalLoop: shuffle E_slot embeddings')
+    ap.add_argument('--recall-once', action='store_true', help='CorticalLoop: active memory recall on k=1 only')
+    ap.add_argument('--zero-aimstrip', action='store_true', help='CorticalLoop: zero Aim Strip features')
+    ap.add_argument('--plan-noise-std', type=float, default=0.0, help='CorticalLoop: replace p_pre with Gaussian noise')
     a = ap.parse_args()
     from doomagent.dm.agent import DMChooser
     from doomagent.dm.config import test_plans
@@ -84,7 +89,10 @@ if __name__ == '__main__':  # worker processes re-import this file
         results[name] = evaluate_plan(plan, DMChooser(m.state_dict(), m.memory, cfg, num_loops=a.num_loops,
                                                       zero_plan=a.zero_plan, reset_on_death=a.reset_on_death,
                                                       frozen_memory=a.freeze_memory, freeze_hot=a.freeze_hot,
-                                                      freeze_cold=a.freeze_cold, zero_l1=a.zero_l1),
+                                                      freeze_cold=a.freeze_cold, zero_l1=a.zero_l1,
+                                                      freeze_topdown=a.freeze_topdown, shuffle_slots=a.shuffle_slots,
+                                                      recall_once=a.recall_once, zero_aimstrip=a.zero_aimstrip,
+                                                      plan_noise_std=a.plan_noise_std),
                                       cfg, workers=a.workers)
         print(name, 'frags', round(summarize(results[name])['frags']['mean'], 2), flush=True)
     for path in a.no_memory:  # the memory question: the same network with its GRU state zeroed before every step

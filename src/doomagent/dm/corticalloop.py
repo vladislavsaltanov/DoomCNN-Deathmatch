@@ -1,11 +1,12 @@
-"""CorticalLoop Stage 1 (System 1): IMPALA-GN-SiLU, Spatial L1 FIFO-3, Aim Strip, GatedCausalSWA, dependent move->turn.
+"""CorticalLoop (System 1 + System 2, Graph-Safe): ~2.48M architecture with clean 3-horizon memory.
 
-System 1 invariants:
-- Single current grayscale frame I_t in (B, T, 1, 240, 320); no Adaptive*Pool2d or FlashAttention.
-- Explicit reset separation: `life_reset = first | respawn` resets L1 and SWA (per-env pos via cummax, ep_id),
-  while `match_first` is accepted and carried through for Stage 2 cold memory without refactoring.
-- Combat isolation (Invariant 3): `head_fire` and `head_weapon` depend strictly on h_s1 (never on a_move or p_pre).
+Design invariants:
+- Single grayscale frame I_t in (B, T, 1, 240, 320); fixed pools only (no Adaptive*Pool2d, no FlashAttention).
+- Graph-safe forward when collect_diag=False: zero GPU->CPU syncs (.item()/.cpu()/float()), zero tensor-data Python `if`.
+- Reset separation: `life_reset` resets L1, SWA, W_hot, S_cold, M_buf, cnt; `is_new_match` also resets W_cold.
+- Combat isolation (Invariant 3): head_fire & head_weapon read strictly h_s1; System 2 gradients detach at Z_0/M_0.
 """
+import math
 from dataclasses import dataclass
 
 import torch
@@ -29,10 +30,24 @@ L1_CACHE_LEN = 3
 AIM_GRID = (3, 20)
 CHUNK_K = 4
 
+D_HOT = 64
+D_COLD = 128
+COLD_CHUNK = 8
+N_SLOTS = 8
+D_LOOP = 128
+LOOP_HEADS = 4
+LOOP_HEAD_DIM = D_LOOP // LOOP_HEADS
+LOOP_FFN_DIM = 384
+D_NAV = HEAD_SIZES[0] + HEAD_SIZES[1]
+
+
+def _rms_no_gain(x: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
+    return x * torch.rsqrt(x.float().pow(2).mean(dim=-1, keepdim=True) + eps).to(x.dtype)
+
 
 @dataclass
 class CorticalLoopState:
-    """Recurrent per-environment state carried across T=1 steps or T=32 chunks."""
+    """Recurrent per-environment state carried across T=1 steps, T=32 chunks, and CUDA Graph buffers."""
 
     l1_cache: torch.Tensor     # (B, 3, 24, 6, 8) fp32
     l1_valid: torch.Tensor     # (B,) int64 in [0, 3]
@@ -41,9 +56,14 @@ class CorticalLoopState:
     ep_id_cache: torch.Tensor  # (B, 15) int64 (-1 = empty)
     step_counter: torch.Tensor # (B,) int64
     ep_counter: torch.Tensor   # (B,) int64 (-1 = uninitialized)
+    w_hot: torch.Tensor        # (B, 64, 64) fp32
+    w_cold: torch.Tensor       # (B, 128, 128) fp32
+    s_cold: torch.Tensor       # (B, 128, 128) fp32
+    m_cold: torch.Tensor       # (B, 128, 128) fp32
+    cnt: torch.Tensor          # (B,) int64
 
     def detach(self) -> 'CorticalLoopState':
-        """[Query] Return a graph-detached state copy for truncated BPTT across chunks."""
+        """[Query] Graph-detached copy for truncated BPTT across chunks."""
         return CorticalLoopState(
             l1_cache=self.l1_cache.detach(),
             l1_valid=self.l1_valid.detach(),
@@ -52,7 +72,27 @@ class CorticalLoopState:
             ep_id_cache=self.ep_id_cache.detach(),
             step_counter=self.step_counter.detach(),
             ep_counter=self.ep_counter.detach(),
+            w_hot=self.w_hot.detach(),
+            w_cold=self.w_cold.detach(),
+            s_cold=self.s_cold.detach(),
+            m_cold=self.m_cold.detach(),
+            cnt=self.cnt.detach(),
         )
+
+    def copy_from_(self, other: 'CorticalLoopState') -> None:
+        """[Command] In-place copy into static GPU buffers (used at the end of CUDA Graph replay)."""
+        self.l1_cache.copy_(other.l1_cache)
+        self.l1_valid.copy_(other.l1_valid)
+        self.k_cache.copy_(other.k_cache)
+        self.v_cache.copy_(other.v_cache)
+        self.ep_id_cache.copy_(other.ep_id_cache)
+        self.step_counter.copy_(other.step_counter)
+        self.ep_counter.copy_(other.ep_counter)
+        self.w_hot.copy_(other.w_hot)
+        self.w_cold.copy_(other.w_cold)
+        self.s_cold.copy_(other.s_cold)
+        self.m_cold.copy_(other.m_cold)
+        self.cnt.copy_(other.cnt)
 
     def max_abs_diff(self, other: 'CorticalLoopState') -> float:
         """[Query] Maximum absolute difference across all tensors in the state."""
@@ -64,6 +104,11 @@ class CorticalLoopState:
             float((self.ep_id_cache - other.ep_id_cache).abs().max()),
             float((self.step_counter - other.step_counter).abs().max()),
             float((self.ep_counter - other.ep_counter).abs().max()),
+            float((self.w_hot.float() - other.w_hot.float()).abs().max()),
+            float((self.w_cold.float() - other.w_cold.float()).abs().max()),
+            float((self.s_cold.float() - other.s_cold.float()).abs().max()),
+            float((self.m_cold.float() - other.m_cold.float()).abs().max()),
+            float((self.cnt - other.cnt).abs().max()),
         ]
         return max(diffs)
 
@@ -103,7 +148,7 @@ class ImpalaBackbone(nn.Module):
         self.conv3 = nn.Conv2d(64, 96, 3, stride=1, padding=1)
         self.res3 = GNResBlock(96)
 
-        # Fixed-kernel pools avoid CUDA nondeterminism in Adaptive*Pool2d backward kernels.
+        # Fixed pools avoid nondeterministic Adaptive*Pool2d CUDA backward kernels.
         self.grid_max = nn.MaxPool2d(5, stride=5)
         self.grid_avg = nn.AvgPool2d(5, stride=5)
         self.grid_conv = nn.Conv2d(194, 96, 1)
@@ -124,7 +169,6 @@ class ImpalaBackbone(nn.Module):
 
     def forward(self, frames: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """[Query] frames (N, C>=1, 240, 320) -> F_s3 (N, 96, 30, 40), Z_0 (N, 96, 6, 8)."""
-        # Option A: always take the newest single grayscale frame.
         x = frames[:, -self.in_channels:] if frames.shape[1] > self.in_channels else frames
         x = x.float() / 255.0 if x.dtype == torch.uint8 else x.float()
         if self.training and self.grad_checkpoint:
@@ -154,9 +198,8 @@ class SpatialL1(nn.Module):
         B, T = z0.shape[:2]
         dev = z0.device
         f_seq = F.silu(self.norm_f(self.proj(z0.reshape(B * T, *z0.shape[2:])))).view(B, T, self.mid_ch, 6, 8)
-        all_f = torch.cat([cache0.to(f_seq.dtype), f_seq], dim=1)  # (B, 3 + T, 24, 6, 8)
+        all_f = torch.cat([cache0.to(f_seq.dtype), f_seq], dim=1)
 
-        # Track the most recent reset index inside all_f without crossing prior lives.
         base = (L1_CACHE_LEN - valid0.clamp(0, L1_CACHE_LEN)).to(torch.long)
         step_idx = torch.arange(L1_CACHE_LEN, L1_CACHE_LEN + T, device=dev, dtype=torch.long)[None, :]
         marks = torch.where(life_reset, step_idx, torch.zeros_like(step_idx))
@@ -217,7 +260,6 @@ class GatedCausalSWA(nn.Module):
         nn.init.zeros_(self.w_o.weight)
 
     def _apply_rope(self, x: torch.Tensor, pos: torch.Tensor) -> torch.Tensor:
-        # Compute RoPE angles in fp64 before casting to fp32 to keep long-rollout drift < 1e-5.
         dev = x.device
         half = self.head_dim // 2
         inv_freq = 1.0 / (self.rope_theta ** (torch.arange(0, self.head_dim, 2, device=dev, dtype=torch.float64) / self.head_dim))
@@ -237,8 +279,9 @@ class GatedCausalSWA(nn.Module):
         step_counter0: torch.Tensor,
         ep_counter0: torch.Tensor,
         key_dropout: float = 0.0,
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """[Query] e_s1 (B, T, 384) -> (h_s1, o_t, new_k_cache, new_v_cache, new_ep_cache, new_step, new_ep)."""
+        collect_diag: bool = False,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
+        """[Query] Graph-safe forward when collect_diag=False; returns optional SWA weights/gates for X-Ray."""
         B, T, _ = e_s1.shape
         dev = e_s1.device
 
@@ -247,7 +290,6 @@ class GatedCausalSWA(nn.Module):
         k = self.k_norm(self.w_k(x_hat).view(B, T, self.n_heads, self.head_dim))
         v = self.w_v(x_hat).view(B, T, self.n_heads, self.head_dim)
 
-        # Per-env position since last life_reset via cummax (identical between T=1 and T=32).
         t_idx = torch.arange(T, device=dev, dtype=torch.long)[None, :]
         base_reset = -step_counter0.to(torch.long)
         sentinel = base_reset[:, None] - (T + 1)
@@ -258,7 +300,6 @@ class GatedCausalSWA(nn.Module):
         q_rot = self._apply_rope(q, pos)
         k_rot = self._apply_rope(k, pos)
 
-        # Episode segment ids in chunk: increment monotonically on every life_reset.
         ep_chunk = ep_counter0.to(torch.long)[:, None] + life_reset.to(torch.long).cumsum(dim=1)
         ep_all = torch.cat([ep_cache0.to(torch.long), ep_chunk], dim=1)
         k_all = torch.cat([k_cache0.to(k_rot.dtype), k_rot], dim=1)
@@ -273,30 +314,417 @@ class GatedCausalSWA(nn.Module):
             keep_keys = torch.rand(B, T, L, device=dev) >= float(key_dropout)
             mask = mask & (keep_keys | diag)
 
-        attn = deterministic_sdpa(
-            q_rot.transpose(1, 2),
-            k_all.transpose(1, 2),
-            v_all.transpose(1, 2),
-            mask,
-        )
+        qh, kh, vh = q_rot.transpose(1, 2), k_all.transpose(1, 2), v_all.transpose(1, 2)
+        attn = deterministic_sdpa(qh, kh, vh, mask)
         attn_flat = attn.transpose(1, 2).reshape(B, T, self.d_model)
         g = torch.sigmoid(self.w_g(x_hat))
         o = self.w_o(g * attn_flat)
         h_s1 = e_s1 + o
+
+        swa_attn = None
+        if collect_diag:
+            # Extract last-step (B, 6, 16) attention window weights purely in diagnostic eager mode.
+            scores = torch.matmul(qh[:, :, -1:].float(), kh.float().transpose(-2, -1)) / math.sqrt(self.head_dim)
+            scores = scores.masked_fill(~mask[:, None, -1:], float('-inf'))
+            swa_attn = torch.softmax(scores, dim=-1)[:, :, 0, -self.window:].detach()
 
         new_k = k_all[:, -self.prefix_len:].detach().contiguous()
         new_v = v_all[:, -self.prefix_len:].detach().contiguous()
         new_ep = ep_all[:, -self.prefix_len:].detach().contiguous()
         new_step = pos[:, -1] + 1
         new_ep_counter = ep_chunk[:, -1]
-        return h_s1, o, new_k, new_v, new_ep, new_step, new_ep_counter
+        return h_s1, o, new_k, new_v, new_ep, new_step, new_ep_counter, swa_attn, (g.detach() if collect_diag else None)
+
+
+class DualSpatialMemory(nn.Module):
+    """System 2 hot (64x64 per-tick) and cold (128x128 chunked C=8) fast-weight memories.
+
+    Strictly graph-safe: all resets (life_reset vs is_new_match) and chunk triggers use torch.where.
+    Targets v_hot/v_cold are frozen orthogonal projections of the isolated descriptor u_t.
+    """
+
+    def __init__(self, d_hot: int = D_HOT, d_cold: int = D_COLD, chunk: int = COLD_CHUNK,
+                 eta_cold_max: float = 0.15):
+        super().__init__()
+        self.d_hot, self.d_cold, self.chunk = int(d_hot), int(d_cold), int(chunk)
+        self.eta_cold_max = float(eta_cold_max)
+        self.register_buffer('chunk_size', torch.tensor(float(chunk)), persistent=True)
+
+        # Isolated descriptor u_t from [Z_0.detach(), M_0.detach()] bypassing Z_0 adapter.
+        self.desc_conv = nn.Conv2d(128, 16, 1)
+        self.desc_pool = nn.AvgPool2d((3, 2), stride=(3, 2))
+        self.act_emb = nn.Linear(N_LOGITS, 32, bias=False)
+        self.d_desc = 128 + 32
+
+        self.W0_hot = nn.Parameter(0.02 * torch.randn(1, d_hot, d_hot))
+        self.W0_cold = nn.Parameter(0.02 * torch.randn(1, d_cold, d_cold))
+
+        self.proj_k_hot = nn.Linear(self.d_desc, d_hot)
+        self.proj_k_cold = nn.Linear(self.d_desc, d_cold)
+        self.proj_v_hot = nn.Linear(self.d_desc, d_hot, bias=False)
+        self.proj_v_cold = nn.Linear(self.d_desc, d_cold, bias=False)
+        for layer in (self.proj_v_hot, self.proj_v_cold):
+            nn.init.orthogonal_(layer.weight)
+            for p in layer.parameters():
+                p.requires_grad_(False)
+
+        self.gate_alpha_hot = nn.Linear(self.d_desc, 1)   # [0.95, 0.985]
+        self.gate_eta_hot = nn.Linear(self.d_desc, 1)     # (0, 0.5]
+        self.gate_alpha_cold = nn.Linear(self.d_desc, 1)  # per-chunk [0.960, 0.996]
+        self.gate_eta_cold = nn.Linear(self.d_desc, 1)    # (0, eta_cold_max]
+        self.gate_beta_cold = nn.Linear(self.d_desc, 1)   # [0.5, 0.9]
+        for g in (self.gate_alpha_hot, self.gate_eta_hot, self.gate_alpha_cold, self.gate_eta_cold, self.gate_beta_cold):
+            nn.init.zeros_(g.weight)
+            nn.init.zeros_(g.bias)
+        nn.init.constant_(self.gate_eta_hot.bias, 0.4)
+        nn.init.constant_(self.gate_eta_cold.bias, -1.4)
+
+    def descriptor(self, z0_det: torch.Tensor, m0_det: torch.Tensor, a_prev: torch.Tensor) -> torch.Tensor:
+        """[Query] Build isolated descriptor u_t (B, T, 160) from detached Z_0/M_0 and prev action."""
+        B, T = z0_det.shape[:2]
+        zm = torch.cat([z0_det.reshape(B * T, 96, 6, 8), m0_det.reshape(B * T, 32, 6, 8)], dim=1)
+        u_quad = self.desc_pool(self.desc_conv(zm)).flatten(1).view(B, T, 128)
+        return torch.cat([u_quad, self.act_emb(a_prev.to(u_quad.dtype))], dim=-1)
+
+    def forward_seq(
+        self,
+        u_t: torch.Tensor,
+        life_reset: torch.Tensor,
+        is_new_match: torch.Tensor,
+        w_hot0: torch.Tensor,
+        w_cold0: torch.Tensor,
+        s_cold0: torch.Tensor,
+        m_cold0: torch.Tensor,
+        cnt0: torch.Tensor,
+        freeze_hot: bool = False,
+        freeze_cold: bool = False,
+        collect_diag: bool = False,
+    ):
+        """[Query] Strict read->error->update over (B, T); graph-safe when collect_diag=False."""
+        B, T, _ = u_t.shape
+        dev = u_t.device
+        u_f = u_t.float()
+
+        k_hot = F.normalize(self.proj_k_hot(u_f), dim=-1, eps=1e-6)
+        k_cold = F.normalize(self.proj_k_cold(u_f), dim=-1, eps=1e-6)
+        # Frozen orthogonal value projections stay detached so TTT never collapses descriptors.
+        u_det = u_f.detach()
+        v_hot = F.normalize(self.proj_v_hot(u_det).detach(), dim=-1, eps=1e-6)
+        v_cold = F.normalize(self.proj_v_cold(u_det).detach(), dim=-1, eps=1e-6)
+
+        alpha_hot_all = 0.95 + 0.035 * torch.sigmoid(self.gate_alpha_hot(u_f))
+        eta_hot_all = 0.5 * torch.sigmoid(self.gate_eta_hot(u_f))
+        alpha_cold_all = 0.960 + 0.036 * torch.sigmoid(self.gate_alpha_cold(u_f))
+        eta_cold_all = self.eta_cold_max * torch.sigmoid(self.gate_eta_cold(u_f))
+        beta_cold_all = 0.5 + 0.4 * torch.sigmoid(self.gate_beta_cold(u_f))
+
+        w_hot = w_hot0.float()
+        w_cold = w_cold0.float()
+        s_cold = s_cold0.float()
+        m_cold = m_cold0.float()
+        cnt = cnt0.to(torch.long)
+
+        w0_hot = self.W0_hot.float().expand(B, -1, -1)
+        w0_cold = self.W0_cold.float().expand(B, -1, -1)
+
+        ws_hot, ws_cold, errs_hot, errs_cold = [], [], [], []
+        loss_hot = torch.zeros((), device=dev)
+        loss_cold = torch.zeros((), device=dev)
+        valid_sum = torch.zeros((), device=dev)
+        cold_updates = torch.zeros((), device=dev)
+
+        for t in range(T):
+            lr_t = life_reset[:, t]
+            nm_t = is_new_match[:, t]
+            valid_t = ~lr_t
+
+            # Lifecycle resets before read: W_cold persists through respawn, resets only on new match.
+            w_hot = torch.where(lr_t.view(B, 1, 1), w0_hot, w_hot)
+            w_cold = torch.where(nm_t.view(B, 1, 1), w0_cold, w_cold)
+            s_cold = torch.where(lr_t.view(B, 1, 1), torch.zeros_like(s_cold), s_cold)
+            m_cold = torch.where(lr_t.view(B, 1, 1), torch.zeros_like(m_cold), m_cold)
+            cnt = torch.where(lr_t, torch.zeros_like(cnt), cnt)
+
+            if freeze_hot:
+                w_hot = w0_hot
+            if freeze_cold:
+                w_cold = w0_cold
+
+            ws_hot.append(w_hot)
+            ws_cold.append(w_cold)
+
+            pred_hot = torch.bmm(w_hot, k_hot[:, t].unsqueeze(-1)).squeeze(-1)
+            pred_cold = torch.bmm(w_cold, k_cold[:, t].unsqueeze(-1)).squeeze(-1)
+            e_hot = (v_hot[:, t] - pred_hot).clamp(-1.0, 1.0)
+            e_cold = (v_cold[:, t] - pred_cold).clamp(-1.0, 1.0)
+            errs_hot.append(e_hot * valid_t.float().unsqueeze(-1))
+            errs_cold.append(e_cold * valid_t.float().unsqueeze(-1))
+
+            hh = F.huber_loss(pred_hot, v_hot[:, t], delta=1.0, reduction='none').mean(dim=-1)
+            hc = F.huber_loss(pred_cold, v_cold[:, t], delta=1.0, reduction='none').mean(dim=-1)
+            loss_hot = loss_hot + (hh * valid_t.float()).sum()
+            loss_cold = loss_cold + (hc * valid_t.float()).sum()
+            valid_sum = valid_sum + valid_t.float().sum()
+
+            if not freeze_hot:
+                ah = alpha_hot_all[:, t].view(B, 1, 1)
+                eh = eta_hot_all[:, t].view(B, 1, 1)
+                upd_h = ah * w_hot + (1.0 - ah) * w0_hot + eh * torch.bmm(e_hot.unsqueeze(-1), k_hot[:, t].unsqueeze(1))
+                w_hot = torch.where(valid_t.view(B, 1, 1), upd_h, w_hot)
+
+            if not freeze_cold:
+                ec = eta_cold_all[:, t].view(B, 1, 1)
+                m_cold = m_cold + valid_t.view(B, 1, 1).float() * ec * torch.bmm(
+                    e_cold.unsqueeze(-1), k_cold[:, t].unsqueeze(1)
+                )
+                cnt = cnt + valid_t.long()
+                fire = cnt >= self.chunk
+                g_chunk = m_cold / float(self.chunk)
+                bc = beta_cold_all[:, t].view(B, 1, 1)
+                s_new = bc * s_cold + (1.0 - bc) * g_chunk
+                ac_chunk = alpha_cold_all[:, t].view(B, 1, 1)
+                w_new = ac_chunk * w_cold + (1.0 - ac_chunk) * w0_cold + s_new
+                w_cold = torch.where(fire.view(B, 1, 1), w_new, w_cold)
+                s_cold = torch.where(fire.view(B, 1, 1), s_new, s_cold)
+                m_cold = torch.where(fire.view(B, 1, 1), torch.zeros_like(m_cold), m_cold)
+                cnt = torch.where(fire, torch.zeros_like(cnt), cnt)
+                if collect_diag:
+                    cold_updates = cold_updates + fire.float().sum()
+
+        ttt_loss = 0.5 * (loss_hot + loss_cold) / valid_sum.clamp_min(1.0)
+        diag = None
+        if collect_diag:
+            diag = {
+                'ttt_loss': float(ttt_loss.detach()),
+                'ttt_hot': float((loss_hot / valid_sum.clamp_min(1.0)).detach()),
+                'ttt_cold': float((loss_cold / valid_sum.clamp_min(1.0)).detach()),
+                'alpha_hot': float(alpha_hot_all[:, -1].mean().detach()),
+                'eta_hot': float(eta_hot_all[:, -1].mean().detach()),
+                'alpha_cold': float(alpha_cold_all[:, -1].mean().detach()),
+                'eta_cold': float(eta_cold_all[:, -1].mean().detach()),
+                'beta_cold': float(beta_cold_all[:, -1].mean().detach()),
+                'w_hot_norm': float(w_hot.flatten(1).norm(dim=-1).mean().detach()),
+                'w_cold_norm': float(w_cold.flatten(1).norm(dim=-1).mean().detach()),
+                's_cold_norm': float(s_cold.flatten(1).norm(dim=-1).mean().detach()),
+                'cold_updates': float(cold_updates.detach()),
+            }
+        return (
+            torch.stack(ws_hot, dim=1),
+            torch.stack(ws_cold, dim=1),
+            torch.stack(errs_hot, dim=1),
+            torch.stack(errs_cold, dim=1),
+            ttt_loss,
+            (w_hot.detach(), w_cold.detach(), s_cold.detach(), m_cold.detach(), cnt.detach()),
+            diag,
+        )
+
+
+class BidirectionalCorticalLoop(nn.Module):
+    """Iterative top-down FiLM + competitive slot cross-attention + per-slot active memory recall."""
+
+    def __init__(self, n_slots: int = N_SLOTS, d: int = D_LOOP, d_hot: int = D_HOT, d_cold: int = D_COLD,
+                 n_heads: int = LOOP_HEADS, ffn_dim: int = LOOP_FFN_DIM, num_loops: int = 4):
+        super().__init__()
+        self.n_slots, self.d, self.d_hot, self.d_cold = n_slots, d, d_hot, d_cold
+        self.n_heads, self.head_dim, self.num_loops = n_heads, d // n_heads, int(num_loops)
+
+        # Slot initialization: [AvgPool(Z_0_det)=96, e_hot=64, e_cold=128] = 288 -> 128 + orthogonal E_slot.
+        self.w_init = nn.Linear(96 + d_hot + d_cold, d)
+        self.e_slot = nn.Parameter(torch.empty(1, n_slots, d))
+        nn.init.orthogonal_(self.e_slot[0], gain=0.25)
+
+        # Step A: Spatial competitive FiLM + tied 2D ResBlock on 6x8 canvas.
+        self.film_norm = RMSNorm(d)
+        self.film_proj = nn.Linear(d, 192)
+        nn.init.zeros_(self.film_proj.weight)
+        nn.init.zeros_(self.film_proj.bias)
+        self.canvas_norm = nn.GroupNorm(8, 96)
+        self.canvas_res = GNResBlock(96)
+        self.alpha_z = nn.Parameter(torch.full((96,), 0.25))
+
+        # Step B: Competitive slot cross-attention (8 -> 48, 4 heads, d_h=32).
+        self.tok_norm_z = nn.GroupNorm(8, 96)
+        self.tok_conv = nn.Conv2d(130, d, 1)
+        self.vis_q_norm_in = RMSNorm(d)
+        self.vis_q = nn.Linear(d, d, bias=False)
+        self.vis_k = nn.Linear(d, d, bias=False)
+        self.vis_v = nn.Linear(d, d, bias=False)
+        self.vis_q_norm = RMSNorm(self.head_dim)
+        self.vis_k_norm = RMSNorm(self.head_dim)
+        self.vis_o = nn.Linear(d, d, bias=False)
+
+        # Step C: Per-slot active memory recall.
+        self.mem_norm = RMSNorm(d)
+        self.mem_q_hot = nn.Linear(d, d_hot, bias=False)
+        self.mem_q_cold = nn.Linear(d, d_cold, bias=False)
+        self.mem_proj = nn.Linear(d_hot + d_cold, d)
+
+        # Step D: Pre-Norm residual blocks with separate LayerScale (init 0.25) and SwiGLU(384).
+        self.alpha_vis = nn.Parameter(torch.full((d,), 0.25))
+        self.alpha_mem = nn.Parameter(torch.full((d,), 0.25))
+        self.alpha_2 = nn.Parameter(torch.full((d,), 0.25))
+        self.alpha_3 = nn.Parameter(torch.full((d,), 0.25))
+
+        self.sa_norm = RMSNorm(d)
+        self.sa_q = nn.Linear(d, d, bias=False)
+        self.sa_k = nn.Linear(d, d, bias=False)
+        self.sa_v = nn.Linear(d, d, bias=False)
+        self.sa_q_norm = RMSNorm(self.head_dim)
+        self.sa_k_norm = RMSNorm(self.head_dim)
+        self.sa_o = nn.Linear(d, d, bias=False)
+
+        self.ffn_norm = RMSNorm(d)
+        self.ffn_w_gate = nn.Linear(d, ffn_dim, bias=False)
+        self.ffn_w_up = nn.Linear(d, ffn_dim, bias=False)
+        self.ffn_w_down = nn.Linear(ffn_dim, d, bias=False)
+
+        # Readout: 1-query AttnPool over 8 slots -> RMSNorm -> readout_proj (bias=False).
+        self.pool_q = nn.Parameter(0.02 * torch.randn(1, 1, d))
+        self.out_norm = RMSNorm(d)
+        self.readout_proj = nn.Linear(d, d, bias=False)
+
+    def _slot_self_attn(self, x: torch.Tensor) -> torch.Tensor:
+        BT, N, D = x.shape
+        xn = self.sa_norm(x)
+        q = self.sa_q_norm(self.sa_q(xn).view(BT, N, self.n_heads, self.head_dim)).transpose(1, 2)
+        k = self.sa_k_norm(self.sa_k(xn).view(BT, N, self.n_heads, self.head_dim)).transpose(1, 2)
+        v = self.sa_v(xn).view(BT, N, self.n_heads, self.head_dim).transpose(1, 2)
+        mask = torch.ones(BT, self.n_heads, N, N, dtype=torch.bool, device=x.device)
+        out = deterministic_sdpa(q, k, v, mask).transpose(1, 2).reshape(BT, N, D)
+        return self.sa_o(out)
+
+    def _swiglu(self, x: torch.Tensor) -> torch.Tensor:
+        xn = self.ffn_norm(x)
+        return self.ffn_w_down(F.silu(self.ffn_w_gate(xn)) * self.ffn_w_up(xn))
+
+    def forward(
+        self,
+        z0_adapt: torch.Tensor,
+        z0_det: torch.Tensor,
+        m0_det: torch.Tensor,
+        coord_xy: torch.Tensor,
+        e_hot: torch.Tensor,
+        e_cold: torch.Tensor,
+        w_hot_all: torch.Tensor,
+        w_cold_all: torch.Tensor,
+        num_loops: int | None = None,
+        freeze_topdown: bool = False,
+        shuffle_slots: bool = False,
+        recall_once: bool = False,
+        collect_diag: bool = False,
+    ) -> tuple[torch.Tensor, dict | None]:
+        """[Query] Run K loop iterations -> p_pre (BT, 128) and optional X-Ray trace dict."""
+        BT = z0_adapt.shape[0]
+        dev = z0_adapt.device
+        K = self.num_loops if num_loops is None else int(num_loops)
+
+        z_pool = z0_det.mean(dim=(-2, -1))
+        init_in = torch.cat([z_pool, e_hot.to(z_pool.dtype), e_cold.to(z_pool.dtype)], dim=-1)
+        slot_emb = self.e_slot.to(z0_adapt.dtype)
+        if shuffle_slots:
+            perm = torch.randperm(self.n_slots, device=dev)
+            slot_emb = slot_emb[:, perm, :]
+        x = self.w_init(init_in).unsqueeze(1) + slot_emb
+        z = z0_adapt
+
+        coords = coord_xy.to(device=dev, dtype=z0_adapt.dtype).expand(BT, -1, -1, -1)
+        m0_in = m0_det.to(z0_adapt.dtype)
+        w_hot_bt = w_hot_all.to(z0_adapt.dtype)
+        w_cold_bt = w_cold_all.to(z0_adapt.dtype)
+
+        logits_prev = None
+        cached_mem = None
+        last_s = None
+        trace = {'dx': [], 'dz': [], 'slot_logits': [], 'slot_attn': [], 'x_norms': [], 'z_norms': []} if collect_diag else None
+
+        for k_it in range(K):
+            # Step A: Spatial competitive FiLM (uniform 1/8 on k=1).
+            if freeze_topdown:
+                z_next = z0_adapt
+                s_map = torch.full((BT, self.n_slots, 6, 8), 1.0 / self.n_slots, device=dev, dtype=z0_adapt.dtype)
+            else:
+                if logits_prev is None:
+                    s_map = torch.full((BT, self.n_slots, 6, 8), 1.0 / self.n_slots, device=dev, dtype=z0_adapt.dtype)
+                else:
+                    s_raw = torch.softmax(logits_prev.view(BT, self.n_slots, 6, 8), dim=1)
+                    s_map = 0.98 * s_raw + 0.02 / float(self.n_slots)
+                gb = self.film_proj(self.film_norm(x))
+                gamma, beta = gb.chunk(2, dim=-1)
+                gamma_hw = torch.einsum('bnhw,bnc->bchw', s_map, gamma)
+                beta_hw = torch.einsum('bnhw,bnc->bchw', s_map, beta)
+                z_tilde = (1.0 + torch.tanh(gamma_hw)) * self.canvas_norm(z) + beta_hw
+                z_next = z + self.alpha_z.view(1, 96, 1, 1) * self.canvas_res(z_tilde + 0.5 * z0_adapt)
+            last_s = s_map
+
+            # Step B: Competitive Slot Cross-Attention (8 -> 48).
+            tokens = self.tok_conv(torch.cat([self.tok_norm_z(z_next), m0_in, coords], dim=1)).flatten(2).transpose(1, 2)
+            q_vis = self.vis_q_norm(self.vis_q(self.vis_q_norm_in(x)).view(BT, self.n_slots, self.n_heads, self.head_dim))
+            k_vis = self.vis_k_norm(self.vis_k(tokens).view(BT, 48, self.n_heads, self.head_dim))
+            v_vis = self.vis_v(tokens).view(BT, 48, self.n_heads, self.head_dim)
+
+            logits_k = torch.einsum('bnhd,bmhd->bnm', q_vis, k_vis) / math.sqrt(float(self.d))
+            attn_slots = torch.softmax(logits_k, dim=1)
+            attn_mix = 0.98 * attn_slots + 0.02 / float(self.n_slots)
+            weights = attn_mix / attn_mix.sum(dim=-1, keepdim=True).clamp_min(1e-6)
+            x_vis = self.vis_o(torch.einsum('bnm,bmhd->bnhd', weights, v_vis).reshape(BT, self.n_slots, self.d))
+
+            # Step C: Per-slot Active Memory Recall.
+            if recall_once and cached_mem is not None:
+                x_mem = cached_mem
+            else:
+                xm = self.mem_norm(x)
+                q_h = F.normalize(self.mem_q_hot(xm), dim=-1, eps=1e-6)
+                q_c = F.normalize(self.mem_q_cold(xm), dim=-1, eps=1e-6)
+                r_h = torch.bmm(q_h, w_hot_bt.transpose(1, 2))
+                r_c = torch.bmm(q_c, w_cold_bt.transpose(1, 2))
+                x_mem = self.mem_proj(torch.cat([r_h, r_c], dim=-1))
+                if recall_once:
+                    cached_mem = x_mem
+
+            # Step D: Pre-Norm Residual with separate LayerScale and SwiGLU(384).
+            x_1 = x + self.alpha_vis.view(1, 1, -1) * x_vis + self.alpha_mem.view(1, 1, -1) * x_mem
+            x_2 = x_1 + self.alpha_2.view(1, 1, -1) * self._slot_self_attn(x_1)
+            x_next = x_2 + self.alpha_3.view(1, 1, -1) * self._swiglu(x_2)
+
+            if collect_diag:
+                trace['dx'].append(float((x_next - x).detach().float().norm(dim=-1).mean()))
+                trace['dz'].append(float((z_next - z).detach().float().flatten(1).norm(dim=-1).mean()))
+                trace['x_norms'].append(float(x_next.detach().float().norm(dim=-1).mean()))
+                trace['z_norms'].append(float(z_next.detach().float().flatten(1).norm(dim=-1).mean()))
+                trace['slot_logits'].append(logits_k[-1].detach().float().cpu())
+                trace['slot_attn'].append(weights[-1].detach().float().cpu())
+
+            x, z, logits_prev = x_next, z_next, logits_k
+
+        # AttnPool (1 learned query over 8 slots) -> RMSNorm -> readout_proj (bias=False).
+        pool_scores = torch.einsum('qd,bnd->bqn', self.pool_q[0], x) / math.sqrt(float(self.d))
+        pool_w = torch.softmax(pool_scores, dim=-1)  # (BT, 1, 8)
+        pooled = torch.bmm(pool_w, x).squeeze(1)     # (BT, 128)
+        p_pre = self.readout_proj(self.out_norm(pooled))
+
+        if collect_diag:
+            # Slot competition metrics: mean share of the 48 spatial cells won by each slot (sums to 1 over N=8).
+            p_slot = attn_mix.detach().float().mean(dim=-1)  # (BT, 8)
+            pool_p = pool_w[:, 0].detach().float()
+            ent = -(pool_p * pool_p.clamp_min(1e-8).log()).sum(dim=-1).mean()
+            xn = F.normalize(x.detach().float(), dim=-1, eps=1e-6)
+            cos_mat = torch.bmm(xn, xn.transpose(1, 2))
+            off_diag = (cos_mat.sum(dim=(1, 2)) - self.n_slots) / float(self.n_slots * (self.n_slots - 1))
+            trace['slot_mass_min'] = float(p_slot.mean(dim=0).min())
+            trace['slot_mass_mean'] = p_slot.mean(dim=0).cpu().tolist()
+            trace['slot_cos_mean'] = float(off_diag.mean())
+            trace['attn_entropy'] = float(ent)
+            trace['s_map_last'] = last_s[-1].detach().float().cpu()
+            trace['pool_weights_last'] = pool_p[-1].cpu()
+
+        return p_pre, trace
 
 
 class CorticalLoop(nn.Module):
-    """CorticalLoop Stage 1 architecture (System 1 only; System 2 interfaces prepared for Stage 2)."""
+    """CorticalLoop full architecture (System 1 + System 2), graph-safe and deterministically fp32."""
 
     arch = 'corticalloop'
-    arch_version = 1
+    arch_version = 2
 
     def __init__(
         self,
@@ -308,20 +736,42 @@ class CorticalLoop(nn.Module):
         aim_pool_kernel: tuple[int, int] = (10, 2),
         action_drop_p: float = 0.0,
         swa_key_dropout: float = 0.0,
+        num_loops: int = 4,
     ):
         super().__init__()
         self.cfg = cfg
         self.memory = True
         self.hidden = SWA_DIM
+        self.d_hot, self.d_cold, self.d_plan = D_HOT, D_COLD, D_LOOP
         self.aux_on = bool(aux)
         self.spatial_on = False
         self.ego_on = False
         self.aux_chunk_on = bool(aux_chunk)
         self.action_drop_p = float(action_drop_p)
         self.swa_key_dropout = float(swa_key_dropout)
-        self.zero_plan = True
-        self.last_diag: dict[str, float] = {}
+        self.num_loops_eval: int | None = None
+        self.random_loops = False
+        self.collect_diag = False
 
+        # Ablation flags (used in Stage 2/5 evals and X-Ray).
+        self.zero_plan = False
+        self.frozen_memory = False
+        self.freeze_hot = False
+        self.freeze_cold = False
+        self.zero_l1 = False
+        self.freeze_topdown = False
+        self.shuffle_slots = False
+        self.recall_once = False
+        self.zero_aimstrip = False
+        self.plan_noise_std = 0.0
+        self.s1_logit_drop_p = 0.0
+
+        self.last_diag: dict = {}
+        self.last_xray: dict = {}
+        self.last_ttt_loss: torch.Tensor | None = None
+        self.last_plan_pre: torch.Tensor | None = None
+
+        # System 1
         self.backbone = ImpalaBackbone(in_channels=in_channels, grad_checkpoint=grad_checkpoint)
         self.l1 = SpatialL1(in_ch=96, mid_ch=L1_CHANNELS, out_ch=32)
         self.u_nav_conv = nn.Conv2d(128, 24, 1)
@@ -332,23 +782,50 @@ class CorticalLoop(nn.Module):
         self.vis_proj = nn.Sequential(nn.Linear(fuse_in, SWA_DIM), nn.LayerNorm(SWA_DIM), nn.SiLU())
         self.prev_act_proj = nn.Linear(N_LOGITS, SWA_DIM, bias=False)
         self.vec_proj = nn.Linear(VEC_DIM, SWA_DIM, bias=False)
-
         self.swa = GatedCausalSWA(d_model=SWA_DIM, n_heads=SWA_HEADS, window=SWA_WINDOW, rope_theta=100.0)
 
-        # Dependent navigation decoder move -> turn; combat heads strictly read h_s1 only (Invariant 3).
+        # System 2: adapter, isolated memory, bidirectional cortical loop, zero-init W_nav.
+        self.z_adapt = nn.Conv2d(96, 96, 1)
+        self.mem = DualSpatialMemory(d_hot=D_HOT, d_cold=D_COLD, chunk=COLD_CHUNK, eta_cold_max=0.15)
+        self.loop = BidirectionalCorticalLoop(
+            n_slots=N_SLOTS, d=D_LOOP, d_hot=D_HOT, d_cold=D_COLD,
+            n_heads=LOOP_HEADS, ffn_dim=LOOP_FFN_DIM, num_loops=num_loops,
+        )
+        self.w_nav = nn.Linear(D_LOOP, D_NAV, bias=False)
+        nn.init.zeros_(self.w_nav.weight)
+
+        # Heads: dependent move -> turn; combat fire/weapon strictly from h_s1 only (Invariant 3).
         self.head_move = nn.Linear(SWA_DIM, HEAD_SIZES[0])
         self.move_embed = nn.Embedding(HEAD_SIZES[0], 32)
         self.head_turn = nn.Linear(SWA_DIM + 32, HEAD_SIZES[1])
         self.head_fire = nn.Linear(SWA_DIM, HEAD_SIZES[2])
         self.head_weapon = nn.Linear(SWA_DIM, HEAD_SIZES[3])
 
+        # Critic head: p_pre.detach() weights zero-initialized until ACP critic pretraining.
+        self.value_head = nn.Linear(SWA_DIM + D_LOOP, 1)
+        nn.init.zeros_(self.value_head.weight[:, SWA_DIM:])
+
         if self.aux_on:
             self.aux = nn.Linear(SWA_DIM, sum(AUX_SIZES.values()))
         if self.aux_chunk_on:
-            self.aux_chunk = nn.Linear(SWA_DIM, CHUNK_K * (HEAD_SIZES[0] + HEAD_SIZES[1]))
+            self.aux_chunk = nn.Linear(SWA_DIM, CHUNK_K * D_NAV)
+
+    def freeze_system1(self) -> list[str]:
+        """[Command] Freeze System 1 modules for Stage 3 System 2 BC."""
+        frozen = []
+        for name in ('backbone', 'l1', 'u_nav_conv', 'u_nav_norm', 'aim_strip', 'vis_proj',
+                     'prev_act_proj', 'vec_proj', 'swa', 'head_move', 'move_embed',
+                     'head_turn', 'head_fire', 'head_weapon', 'aux'):
+            mod = getattr(self, name, None)
+            if mod is not None:
+                mod.requires_grad_(False)
+                frozen.append(name)
+        return frozen
 
     def init_state(self, batch_size: int, device=None) -> CorticalLoopState:
-        """[Query] Fresh per-match state: zero caches, ep_id_cache=-1, step_counter=0, ep_counter=-1."""
+        """[Query] Fresh per-match state: zero L1/SWA/S_cold/M_cold/cnt, ep_id_cache=-1, W=W0."""
+        w_hot0 = self.mem.W0_hot.detach().float().to(device).expand(batch_size, -1, -1).contiguous()
+        w_cold0 = self.mem.W0_cold.detach().float().to(device).expand(batch_size, -1, -1).contiguous()
         return CorticalLoopState(
             l1_cache=torch.zeros(batch_size, L1_CACHE_LEN, L1_CHANNELS, 6, 8, device=device, dtype=torch.float32),
             l1_valid=torch.zeros(batch_size, device=device, dtype=torch.long),
@@ -357,9 +834,44 @@ class CorticalLoop(nn.Module):
             ep_id_cache=torch.full((batch_size, SWA_PREFIX), -1, device=device, dtype=torch.long),
             step_counter=torch.zeros(batch_size, device=device, dtype=torch.long),
             ep_counter=torch.full((batch_size,), -1, device=device, dtype=torch.long),
+            w_hot=w_hot0,
+            w_cold=w_cold0,
+            s_cold=torch.zeros(batch_size, D_COLD, D_COLD, device=device, dtype=torch.float32),
+            m_cold=torch.zeros(batch_size, D_COLD, D_COLD, device=device, dtype=torch.float32),
+            cnt=torch.zeros(batch_size, device=device, dtype=torch.long),
         )
 
-    def encode_features(
+    @staticmethod
+    def _resolve_resets(
+        B: int,
+        T: int,
+        dev: torch.device,
+        ep_counter: torch.Tensor,
+        first: torch.Tensor | None,
+        respawn: torch.Tensor | None,
+        match_first: torch.Tensor | None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """[Query] Resolve (life_reset, is_new_match) without tensor-data Python branches."""
+        f_b = torch.zeros(B, T, dtype=torch.bool, device=dev) if first is None else first.bool().to(dev)
+        if match_first is not None:
+            mf_b = match_first.bool().to(dev)
+            r_b = torch.zeros_like(f_b) if respawn is None else respawn.bool().to(dev)
+            life_reset = f_b | r_b | mf_b
+            is_new_match = mf_b
+        elif respawn is not None:
+            # Explicit first + respawn call: first=new match, respawn=death inside match (preserves W_cold).
+            r_b = respawn.bool().to(dev)
+            is_new_match = f_b
+            life_reset = f_b | r_b
+        else:
+            is_new_match = f_b
+            life_reset = f_b
+        uninit = (ep_counter < 0).to(dev)
+        life_reset[:, 0] |= uninit
+        is_new_match[:, 0] |= uninit
+        return life_reset, is_new_match
+
+    def encode_trunk(
         self,
         frames: torch.Tensor,
         vec: torch.Tensor,
@@ -368,28 +880,31 @@ class CorticalLoop(nn.Module):
         first: torch.Tensor | None = None,
         respawn: torch.Tensor | None = None,
         match_first: torch.Tensor | None = None,
-    ) -> tuple[torch.Tensor, CorticalLoopState, torch.Tensor, torch.Tensor]:
-        """[Query] Run System 1 trunk -> (h_s1 (B, T, 384), next_state, z0 (B, T, 96, 6, 8), m0 (B, T, 32, 6, 8))."""
+        num_loops: int | None = None,
+        collect_diag: bool | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, CorticalLoopState, torch.Tensor, torch.Tensor]:
+        """[Query] Run System 1 + System 2 -> (h_s1, p_pre, next_state, z0, m0). Graph-safe if collect_diag=False."""
         B, T = frames.shape[:2]
         dev = frames.device
+        diag_on = self.collect_diag if collect_diag is None else bool(collect_diag)
         st = self.init_state(B, device=dev) if state is None else state
 
-        life_reset = torch.zeros(B, T, dtype=torch.bool, device=dev)
-        if first is not None:
-            life_reset |= first.bool().to(dev)
-        if respawn is not None:
-            life_reset |= respawn.bool().to(dev)
-        # Ensure step 0 after init_state always opens a valid ep_id >= 0 even if first was omitted.
-        life_reset[:, 0] |= st.ep_counter < 0
-        _ = match_first  # Reserved for Stage 2 W_cold lifecycle; System 1 resets on life_reset.
+        life_reset, is_new_match = self._resolve_resets(
+            B, T, dev, st.ep_counter, first, respawn, match_first,
+        )
 
+        # System 1
         f_s3, z0_flat = self.backbone(frames.reshape(B * T, *frames.shape[2:]))
         z0 = z0_flat.view(B, T, 96, 6, 8)
         m0, _, l1_cache_new, l1_valid_new = self.l1(z0.detach(), life_reset, st.l1_cache, st.l1_valid)
+        if self.zero_l1:
+            m0 = torch.zeros_like(m0)
 
         zm = torch.cat([z0.reshape(B * T, 96, 6, 8), m0.reshape(B * T, 32, 6, 8)], dim=1)
         u_nav = F.silu(self.u_nav_norm(self.u_nav_conv(zm))).flatten(1)
         aim = self.aim_strip(f_s3)
+        if self.zero_aimstrip:
+            aim = torch.zeros_like(aim)
         vis = self.vis_proj(torch.cat([u_nav, aim], dim=-1)).view(B, T, SWA_DIM)
 
         if prev_actions is None:
@@ -402,7 +917,7 @@ class CorticalLoop(nn.Module):
                 a_prev = a_prev * keep
 
         e_s1 = vis + self.prev_act_proj(a_prev) + self.vec_proj(vec.to(device=dev, dtype=vis.dtype))
-        h_s1, o_t, k_new, v_new, ep_cache_new, step_new, ep_cnt_new = self.swa(
+        h_s1, o_t, k_new, v_new, ep_cache_new, step_new, ep_cnt_new, swa_attn, swa_g = self.swa(
             e_s1,
             life_reset,
             st.k_cache,
@@ -411,18 +926,64 @@ class CorticalLoop(nn.Module):
             st.step_counter,
             st.ep_counter,
             key_dropout=self.swa_key_dropout,
+            collect_diag=diag_on,
         )
 
-        with torch.no_grad():
-            e_norm = float(e_s1.float().norm(dim=-1).mean().clamp_min(1e-8))
-            o_norm = float(o_t.float().norm(dim=-1).mean())
-            self.last_diag = {
-                'swa_o_norm': o_norm,
-                'e_s1_norm': e_norm,
-                'swa_o_ratio': o_norm / e_norm,
-                'swa_gate_mean': float(torch.sigmoid(self.swa.w_g(self.swa.norm_in(e_s1))).mean()),
-                'l1_motion': float(m0.detach().float().abs().mean()),
-            }
+        # System 2 (strictly detached Z_0 and M_0 protect System 1 from TTT/VICReg/loop gradients).
+        z0_det = z0.detach()
+        m0_det = m0.detach()
+        a_prev_mem = (
+            torch.zeros(B, T, N_LOGITS, device=dev, dtype=torch.float32)
+            if prev_actions is None
+            else actions_to_onehot(prev_actions).to(device=dev, dtype=torch.float32).masked_fill(
+                life_reset.unsqueeze(-1), 0.0
+            )
+        )
+        u_t = self.mem.descriptor(z0_det, m0_det, a_prev_mem)
+        w_hot_all, w_cold_all, e_hot, e_cold, ttt_loss, mem_st, mem_diag = self.mem.forward_seq(
+            u_t,
+            life_reset,
+            is_new_match,
+            st.w_hot,
+            st.w_cold,
+            st.s_cold,
+            st.m_cold,
+            st.cnt,
+            freeze_hot=bool(self.frozen_memory or self.freeze_hot),
+            freeze_cold=bool(self.frozen_memory or self.freeze_cold),
+            collect_diag=diag_on,
+        )
+        self.last_ttt_loss = ttt_loss
+
+        BT = B * T
+        z0_adapt = self.z_adapt(z0_det.reshape(BT, 96, 6, 8))
+        k_use = self.num_loops_eval if num_loops is None else num_loops
+        if k_use is None and self.random_loops and self.training:
+            k_use = int(torch.randint(1, 7, (1,), device=dev).item())
+        p_pre_flat, loop_trace = self.loop(
+            z0_adapt,
+            z0_det.reshape(BT, 96, 6, 8),
+            m0_det.reshape(BT, 32, 6, 8),
+            self.backbone.coord_xy,
+            e_hot.reshape(BT, D_HOT),
+            e_cold.reshape(BT, D_COLD),
+            w_hot_all.reshape(BT, D_HOT, D_HOT),
+            w_cold_all.reshape(BT, D_COLD, D_COLD),
+            num_loops=k_use,
+            freeze_topdown=self.freeze_topdown,
+            shuffle_slots=self.shuffle_slots,
+            recall_once=self.recall_once,
+            collect_diag=diag_on,
+        )
+        if self.plan_noise_std > 0.0:
+            p_pre_flat = torch.randn_like(p_pre_flat) * float(self.plan_noise_std)
+        p_pre = p_pre_flat.view(B, T, D_LOOP)
+        self.last_plan_pre = p_pre
+
+        if diag_on:
+            self._collect_step_diagnostics(
+                e_s1, o_t, h_s1, m0_det, p_pre, swa_attn, swa_g, mem_diag, loop_trace,
+            )
 
         next_state = CorticalLoopState(
             l1_cache=l1_cache_new,
@@ -432,24 +993,160 @@ class CorticalLoop(nn.Module):
             ep_id_cache=ep_cache_new,
             step_counter=step_new,
             ep_counter=ep_cnt_new,
+            w_hot=mem_st[0],
+            w_cold=mem_st[1],
+            s_cold=mem_st[2],
+            m_cold=mem_st[3],
+            cnt=mem_st[4],
+        )
+        return h_s1, p_pre, next_state, z0, m0
+
+    def _collect_step_diagnostics(
+        self, e_s1, o_t, h_s1, m0_det, p_pre, swa_attn, swa_g, mem_diag, loop_trace,
+    ) -> None:
+        """[Command] Populate CPU X-Ray and scalar diagnostics strictly when collect_diag=True."""
+        with torch.no_grad():
+            e_norm = float(e_s1.float().norm(dim=-1).mean().clamp_min(1e-8))
+            o_norm = float(o_t.float().norm(dim=-1).mean())
+            pp = p_pre.reshape(-1, D_LOOP).float()
+            bt = pp.shape[0]
+            pre_std = float(pp.std(dim=0, unbiased=False).mean()) if bt > 1 else 0.0
+            dc_ratio = float(pp.mean(dim=0).pow(2).sum() / (pp.pow(2).sum(dim=1).mean() + 1e-8))
+            erank = 0.0
+            if bt > 1:
+                xc = pp - pp.mean(dim=0, keepdim=True)
+                sv = torch.linalg.svdvals(xc)
+                ev = sv ** 2
+                ev = ev / ev.sum().clamp_min(1e-12)
+                erank = float(torch.exp(-(ev * ev.clamp_min(1e-12).log()).sum()))
+            lg_base = self.decode_logits(h_s1, p_pre=p_pre, zero_plan=True)
+            lg_full = self.decode_logits(h_s1, p_pre=p_pre, zero_plan=False)
+            flips = ((lg_base[..., :HEAD_SIZES[0]].argmax(-1) != lg_full[..., :HEAD_SIZES[0]].argmax(-1))
+                     | (lg_base[..., HEAD_SIZES[0]:D_NAV].argmax(-1) != lg_full[..., HEAD_SIZES[0]:D_NAV].argmax(-1)))
+            self.last_diag = {
+                'swa_o_norm': o_norm,
+                'e_s1_norm': e_norm,
+                'swa_o_ratio': o_norm / e_norm,
+                'swa_gate_mean': float(swa_g.mean()),
+                'l1_motion': float(m0_det.float().abs().mean()),
+                'plan_pre_std': pre_std,
+                'plan_dc_ratio': dc_ratio,
+                'erank': erank,
+                'decision_flip_rate': float(flips.float().mean()),
+                'slot_mass_min': loop_trace['slot_mass_min'],
+                'slot_cos_mean': loop_trace['slot_cos_mean'],
+                'attn_entropy': loop_trace['attn_entropy'],
+                **mem_diag,
+            }
+            self.last_xray = {
+                'swa_attn': swa_attn[-1].cpu(),
+                'swa_gate': swa_g[-1, -1].cpu(),
+                's_map': loop_trace['s_map_last'],
+                'pool_weights': loop_trace['pool_weights_last'],
+                'slot_mass': loop_trace['slot_mass_mean'],
+                'dx': loop_trace['dx'],
+                'dz': loop_trace['dz'],
+                'x_norms': loop_trace['x_norms'],
+                'z_norms': loop_trace['z_norms'],
+                'slot_attn': loop_trace['slot_attn'],
+                'slot_logits': loop_trace['slot_logits'],
+            }
+
+    def encode_features(
+        self,
+        frames: torch.Tensor,
+        vec: torch.Tensor,
+        state: CorticalLoopState | None = None,
+        prev_actions: torch.Tensor | None = None,
+        first: torch.Tensor | None = None,
+        respawn: torch.Tensor | None = None,
+        match_first: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, CorticalLoopState, torch.Tensor, torch.Tensor]:
+        """[Query] Stage-1-compatible wrapper returning (h_s1, next_state, z0, m0)."""
+        h_s1, _, next_state, z0, m0 = self.encode_trunk(
+            frames, vec, state=state, prev_actions=prev_actions,
+            first=first, respawn=respawn, match_first=match_first,
         )
         return h_s1, next_state, z0, m0
 
     def decode_logits(
         self,
         h_s1: torch.Tensor,
+        p_pre: torch.Tensor | None = None,
         move_actions: torch.Tensor | None = None,
         zero_plan: bool | None = None,
     ) -> torch.Tensor:
-        """[Query] Decode (B, T, N_LOGITS) logits; turn conditions on move_actions (or argmax move)."""
-        _ = self.zero_plan if zero_plan is None else zero_plan  # Stage 1 has no System 2 plan residual.
+        """[Query] Decode (B, T, N_LOGITS); W_nav shifts move/turn only, combat heads ignore p_pre/a_move."""
+        zp = self.zero_plan if zero_plan is None else bool(zero_plan)
         lg_move = self.head_move(h_s1)
-        a_move = lg_move.argmax(dim=-1) if move_actions is None else move_actions.long()
-        turn_in = torch.cat([h_s1, self.move_embed(a_move)], dim=-1)
-        lg_turn = self.head_turn(turn_in)
+        if not zp and p_pre is not None:
+            delta_nav = self.w_nav(p_pre.to(h_s1.dtype))
+            delta_move, delta_turn = delta_nav[..., :HEAD_SIZES[0]], delta_nav[..., HEAD_SIZES[0]:]
+        else:
+            delta_move = delta_turn = None
+
+        if self.training and self.s1_logit_drop_p > 0.0 and not zp:
+            keep = (torch.rand(*lg_move.shape[:-1], 1, device=h_s1.device) >= self.s1_logit_drop_p).to(lg_move.dtype)
+            lg_move_base = lg_move * keep
+        else:
+            lg_move_base = lg_move
+            keep = None
+
+        if delta_move is not None:
+            lg_move_out = lg_move_base + delta_move
+        else:
+            lg_move_out = lg_move_base
+
+        a_move = lg_move_out.argmax(dim=-1) if move_actions is None else move_actions.long()
+        lg_turn = self.head_turn(torch.cat([h_s1, self.move_embed(a_move)], dim=-1))
+        if keep is not None:
+            lg_turn = lg_turn * keep
+        if delta_turn is not None:
+            lg_turn = lg_turn + delta_turn
+
+        # Invariant 3: combat heads depend strictly on h_s1.
         lg_fire = self.head_fire(h_s1)
         lg_weapon = self.head_weapon(h_s1)
-        return torch.cat([lg_move, lg_turn, lg_fire, lg_weapon], dim=-1)
+        return torch.cat([lg_move_out, lg_turn, lg_fire, lg_weapon], dim=-1)
+
+    def decode_all_turn_logits_step(
+        self,
+        h_s1: torch.Tensor,
+        p_pre: torch.Tensor | None = None,
+        zero_plan: bool | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """[Query] Graph-safe T=1 inference heads for CPU sampling: returns move, turn_all (B, 9, 15), fire, weapon, value."""
+        zp = self.zero_plan if zero_plan is None else bool(zero_plan)
+        h = h_s1[:, 0] if h_s1.ndim == 3 else h_s1
+        pp = (p_pre[:, 0] if p_pre.ndim == 3 else p_pre) if p_pre is not None else torch.zeros(
+            h.shape[0], D_LOOP, device=h.device, dtype=h.dtype
+        )
+        lg_move = self.head_move(h)
+        if not zp and p_pre is not None:
+            delta_nav = self.w_nav(pp.to(h.dtype))
+            lg_move = lg_move + delta_nav[:, :HEAD_SIZES[0]]
+            delta_turn = delta_nav[:, HEAD_SIZES[0]:].unsqueeze(1)
+        else:
+            delta_turn = None
+
+        B = h.shape[0]
+        n_move = HEAD_SIZES[0]
+        h_rep = h.unsqueeze(1).expand(B, n_move, SWA_DIM)
+        m_emb = self.move_embed.weight.unsqueeze(0).expand(B, -1, -1)
+        lg_turn_all = self.head_turn(torch.cat([h_rep, m_emb], dim=-1))
+        if delta_turn is not None:
+            lg_turn_all = lg_turn_all + delta_turn
+
+        lg_fire = self.head_fire(h)
+        lg_weapon = self.head_weapon(h)
+        val_in = torch.cat([h, (torch.zeros_like(pp) if zp else pp.detach()).to(h.dtype)], dim=-1)
+        value = self.value_head(val_in)
+        return lg_move, lg_turn_all, lg_fire, lg_weapon, value
+
+    def value(self, h_s1: torch.Tensor, p_pre: torch.Tensor | None = None) -> torch.Tensor:
+        """[Query] Critic scalar value from [h_s1, p_pre.detach()]."""
+        pp = torch.zeros(*h_s1.shape[:-1], D_LOOP, device=h_s1.device, dtype=h_s1.dtype) if p_pre is None else p_pre.detach().to(h_s1.dtype)
+        return self.value_head(torch.cat([h_s1, pp], dim=-1))
 
     def forward(
         self,
@@ -461,14 +1158,17 @@ class CorticalLoop(nn.Module):
         respawn: torch.Tensor | None = None,
         match_first: torch.Tensor | None = None,
         move_actions: torch.Tensor | None = None,
-        zero_plan: bool = True,
+        zero_plan: bool | None = None,
+        num_loops: int | None = None,
+        collect_diag: bool | None = None,
     ) -> tuple[torch.Tensor, CorticalLoopState]:
         """[Query] Step/chunk forward returning (logits, next_state)."""
-        h_s1, next_state, _, _ = self.encode_features(
+        h_s1, p_pre, next_state, _, _ = self.encode_trunk(
             frames, vec, state=state, prev_actions=prev_actions,
             first=first, respawn=respawn, match_first=match_first,
+            num_loops=num_loops, collect_diag=collect_diag,
         )
-        logits = self.decode_logits(h_s1, move_actions=move_actions, zero_plan=zero_plan)
+        logits = self.decode_logits(h_s1, p_pre=p_pre, move_actions=move_actions, zero_plan=zero_plan)
         return logits, next_state
 
     def forward_logits(
@@ -481,13 +1181,14 @@ class CorticalLoop(nn.Module):
         respawn: torch.Tensor | None = None,
         match_first: torch.Tensor | None = None,
         move_actions: torch.Tensor | None = None,
-        zero_plan: bool = True,
+        zero_plan: bool | None = None,
+        num_loops: int | None = None,
     ) -> torch.Tensor:
         """[Query] Convenience wrapper returning action logits only."""
         logits, _ = self.forward(
             frames, vec, state=state, prev_actions=prev_actions,
             first=first, respawn=respawn, match_first=match_first,
-            move_actions=move_actions, zero_plan=zero_plan,
+            move_actions=move_actions, zero_plan=zero_plan, num_loops=num_loops,
         )
         return logits
 
@@ -503,17 +1204,25 @@ class CorticalLoop(nn.Module):
         respawn: torch.Tensor | None = None,
         match_first: torch.Tensor | None = None,
         move_actions: torch.Tensor | None = None,
+        zero_plan: bool | None = None,
+        num_loops: int | None = None,
+        collect_diag: bool | None = None,
     ) -> tuple[torch.Tensor, CorticalLoopState, dict | None]:
         """[Query] Training forward returning action logits, next_state, and auxiliary heads dict."""
         _ = fut
-        h_s1, next_state, _, _ = self.encode_features(
+        h_s1, p_pre, next_state, z0, m0 = self.encode_trunk(
             frames, vec, state=state, prev_actions=prev_actions,
             first=first, respawn=respawn, match_first=match_first,
+            num_loops=num_loops, collect_diag=collect_diag,
         )
-        logits = self.decode_logits(h_s1, move_actions=move_actions, zero_plan=True)
+        logits = self.decode_logits(h_s1, p_pre=p_pre, move_actions=move_actions, zero_plan=zero_plan)
         out = {}
         if aux and self.aux_on:
             out.update(zip(AUX_SIZES, torch.split(self.aux(h_s1), list(AUX_SIZES.values()), dim=-1)))
         if aux and self.aux_chunk_on:
             out['aux_chunk'] = self.aux_chunk(h_s1)
-        return logits, next_state, (out or None)
+        out['p_pre'] = p_pre
+        out['z0'] = z0
+        out['m0'] = m0
+        out['h_s1'] = h_s1
+        return logits, next_state, out
