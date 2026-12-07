@@ -518,6 +518,11 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
             for k, x in getattr(model, 'last_diag', {}).items():  # v5/v6 memory diagnostics, floats only
                 if isinstance(x, float):
                     parts['fl_' + k] = x
+                    if k in ('ttt_hot', 'ttt_cold', 'w_hot_norm', 'w_cold_norm', 's_cold_norm', 'alpha_hot',
+                             'alpha_cold', 'eta_hot', 'eta_cold'):
+                        parts[k] = x
+                    elif k == 'plan_gate_sigmoid':  # the request calls the valve value plan_gate
+                        parts['plan_gate'] = x
             if not frozen:
                 fut = fut_input(mb['sp_fut_move'], mb['sp_fut_turn']) if model.spatial_on else None
                 with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev.type == 'cuda'):
