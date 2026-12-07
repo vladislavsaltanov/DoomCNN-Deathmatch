@@ -35,6 +35,13 @@ def _rms_norm_no_gain(x: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
     return x * torch.rsqrt(x.float().pow(2).mean(-1, keepdim=True) + eps).to(x.dtype)
 
 
+def plan_vicreg_loss(plan_pre: torch.Tensor, gamma: float = 0.75, eps: float = 1e-4):
+    """[Query] VICReg variance hinge and DC mean penalty on (N, D) plan_pre before the gate."""
+    x = plan_pre.float()
+    std = torch.sqrt(x.var(dim=0, unbiased=False) + eps)
+    return F.relu(gamma - std).mean(), x.mean(dim=0).pow(2).mean()
+
+
 class TemporalWindowL1(nn.Module):
     """4-frame ring buffer of detached visual features -> a compact motion-aware token."""
 
@@ -233,7 +240,7 @@ class LoopedDualMemoryPlanner(nn.Module):
     """K shared iterations over N branch tokens; each iteration reads W_hot and W_cold and mixes them."""
 
     def __init__(self, d: int = 128, d_hot: int = 64, n_branches: int = 8, n_heads: int = 4,
-                 num_loops: int = 4, loop_trunc: int = 2):
+                 num_loops: int = 4, loop_trunc: int = 2, readout_bias: bool = True):
         super().__init__()
         if d % n_heads:
             raise ValueError(f'd_plan ({d}) must be divisible by n_heads ({n_heads})')
@@ -258,8 +265,9 @@ class LoopedDualMemoryPlanner(nn.Module):
         self.norm_q = RMSNorm(self.head_dim)
         self.norm_k = RMSNorm(self.head_dim)
         self.proj_o = nn.Linear(d, d)
-        self.readout_proj = nn.Linear(2 * d, d)
+        self.readout_proj = nn.Linear(2 * d, d, bias=readout_bias)
         self.norm_plan = RMSNorm(d)
+        self.trace, self.trace_index = None, None  # xray: per-iteration X^(k) of one sample, CPU copies
         # STRM: fixed log-spaced EMA speeds, 0.25 (slow) .. 1.0 (instant)
         self.register_buffer('ema_rates', torch.exp(torch.linspace(math.log(0.25), 0.0, d)).view(1, 1, d),
                              persistent=False)
@@ -279,6 +287,8 @@ class LoopedDualMemoryPlanner(nn.Module):
               + self.surprise_proj_hot(surprise_hot.to(z_plan.dtype)).unsqueeze(1)
               + self.surprise_proj_cold(surprise_cold.to(z_plan.dtype)).unsqueeze(1))
         X = X0
+        if self.trace is not None:
+            self.trace = [X0[self.trace_index].detach().float().cpu()]
         W_hot_eff = self._scaled(W_hot.to(z_plan.dtype), self.d_hot)
         W_cold_eff = self._scaled(W_cold.to(z_plan.dtype), d)
         for it in range(K):
@@ -299,6 +309,8 @@ class LoopedDualMemoryPlanner(nn.Module):
                 u_bar = u + self.proj_o(attn)
                 a = self.ema_rates.to(X.dtype)
                 X = _rms_norm_no_gain((1.0 - a) * X + a * u_bar)
+            if self.trace is not None:
+                self.trace.append(X[self.trace_index].detach().float().cpu())
         return self.norm_plan(self.readout_proj(torch.cat([X.mean(dim=1), X.max(dim=1).values], dim=-1)))
 
 
@@ -311,12 +323,13 @@ class FastLoopNetV6(nn.Module):
     def __init__(self, cfg=DM, aux: bool = False, spatial: bool = False, hidden: int = 512,
                  d_hot: int = 64, d_cold: int = 128, d_plan: int = 128, n_branches: int = 8,
                  n_heads: int = 4, num_loops: int = 4, pool: str = 'flatten', ego: bool = False,
-                 chunk: int = 8, eta_cold_max: float = 0.15):
+                 chunk: int = 8, eta_cold_max: float = 0.15, no_plan_bias: bool = False):
         super().__init__()
         self.memory, self.aux_on, self.spatial_on, self.ego_on = True, aux, spatial, ego
         self.rnn_kind, self.hidden, self.pool_kind, self.residual = 'rg_lru', hidden, pool, False
         self.d_vis = 512
         self.d_hot, self.d_cold, self.d_plan = d_hot, d_cold, d_plan
+        self.no_plan_bias = bool(no_plan_bias)
         self.decoupled_plan, self.plan_gate_on = True, True
         self.modality_dropout = 0.0
         self.plan_drop = 0.0
@@ -349,12 +362,14 @@ class FastLoopNetV6(nn.Module):
         self.proj_z = nn.Linear(self.d_vis, d_plan)
         self.proj_l1 = nn.Linear(64, d_plan)
         self.planner = LoopedDualMemoryPlanner(d_plan, d_hot, n_branches=n_branches, n_heads=n_heads,
-                                               num_loops=num_loops, loop_trunc=2)
+                                               num_loops=num_loops, loop_trunc=2,
+                                               readout_bias=not no_plan_bias)
 
         self.head = nn.Linear(hidden, N_LOGITS)
-        self.plan_nav_head = nn.Linear(d_plan, HEAD_SIZES[0] + HEAD_SIZES[1])
+        self.plan_nav_head = nn.Linear(d_plan, HEAD_SIZES[0] + HEAD_SIZES[1], bias=not no_plan_bias)
         nn.init.normal_(self.plan_nav_head.weight, std=0.01)
-        nn.init.zeros_(self.plan_nav_head.bias)
+        if self.plan_nav_head.bias is not None:
+            nn.init.zeros_(self.plan_nav_head.bias)
         if aux:
             self.aux = nn.Linear(hidden, sum(AUX_SIZES.values()))
         if spatial:
@@ -504,13 +519,21 @@ class FastLoopNetV6(nn.Module):
         if self.training and self.plan_drop > 0.0:
             keep = (torch.rand(B, 1, device=dev) >= self.plan_drop).to(plan_vec.dtype)
             plan_vec = (plan_vec.view(B, T, -1) * keep[:, :, None]).view(BT, -1)
+        self.last_plan_pre = plan_vec  # before the gate: the VICReg target and the X-Ray's dc_ratio
         plan_vec = plan_vec * torch.sigmoid(self.plan_gate)
         if self.zero_plan:
             plan_vec = torch.zeros_like(plan_vec)
+        self.last_plan_post = plan_vec
 
         h_actor = h_1d_seq.reshape(BT, self.hidden)
         z_out = torch.cat([h_actor, plan_vec.to(h_actor.dtype)], dim=-1).view(B, T, -1)
         with torch.no_grad():
+            pp = self.last_plan_pre.float()
+            if BT > 1:
+                pre_std = float(pp.std(dim=0, unbiased=False).mean().item())
+                dc_ratio = float((pp.mean(dim=0).pow(2).sum() / (pp.pow(2).sum(dim=1).mean() + 1e-8)).item())
+            else:
+                pre_std, dc_ratio = 0.0, 1.0
             self.last_diag = {
                 'ttt_loss': float(self.last_ttt_loss.item()),
                 'ttt_hot': float(ttt_hot.item()), 'ttt_cold': float(ttt_cold.item()),
@@ -527,6 +550,7 @@ class FastLoopNetV6(nn.Module):
                 'plan_gate_sigmoid': float(torch.sigmoid(self.plan_gate).mean().item()),
                 'plan_std': float(plan_vec.float().std(dim=0).mean().item()) if BT > 1
                 else float(plan_vec.float().std().item()),
+                'plan_pre_std': pre_std, 'plan_dc_ratio': dc_ratio,
                 'h1d_slice': h_actor.detach(),
                 'plan_slice': plan_vec.detach(),
             }
