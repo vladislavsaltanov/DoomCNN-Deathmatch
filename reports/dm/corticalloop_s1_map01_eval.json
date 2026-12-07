@@ -1,0 +1,428 @@
+{
+  "model": "runs/dm/corticalloop_s1/bc_s1.pt",
+  "map": "OBSIDIAN MAP01",
+  "matches": 24,
+  "seeds": "50000:50024",
+  "summary": {
+    "frags": {
+      "mean": 2.5833333333333335,
+      "lo": 1.7916666666666667,
+      "hi": 3.4166666666666665
+    },
+    "deaths": {
+      "mean": 2.375,
+      "lo": 1.9583333333333333,
+      "hi": 2.7916666666666665
+    },
+    "kills": {
+      "mean": 2.5833333333333335,
+      "lo": 1.7916666666666667,
+      "hi": 3.4166666666666665
+    },
+    "suicides": {
+      "mean": 0.0,
+      "lo": 0.0,
+      "hi": 0.0
+    },
+    "kd": {
+      "mean": 1.3715277777777777,
+      "lo": 0.8055555555555557,
+      "hi": 2.0625
+    },
+    "hits": {
+      "mean": 27.333333333333332,
+      "lo": 20.414583333333333,
+      "hi": 35.0
+    },
+    "hits_per_shot": {
+      "mean": 0.48029350735585813,
+      "lo": 0.36782260667055994,
+      "hi": 0.5908032945311166
+    },
+    "damage": {
+      "mean": 287.7083333333333,
+      "lo": 214.578125,
+      "hi": 370.22395833333326
+    },
+    "items": {
+      "mean": 3.9583333333333335,
+      "lo": 2.7916666666666665,
+      "hi": 5.333333333333333
+    },
+    "path": {
+      "mean": 19259.23285102675,
+      "lo": 16503.96859959351,
+      "hi": 21665.143566482482
+    },
+    "stuck_share": {
+      "mean": 0.15376356166870941,
+      "lo": 0.07119474045576285,
+      "hi": 0.2533542820448802
+    },
+    "enemy_share": {
+      "mean": 0.43409460256934046,
+      "lo": 0.36344540624479854,
+      "hi": 0.5033214115484135
+    },
+    "bot_median": {
+      "mean": 2.5416666666666665,
+      "lo": 2.3333333333333335,
+      "hi": 2.75
+    },
+    "bot_best": {
+      "mean": 5.791666666666667,
+      "lo": 5.083333333333333,
+      "hi": 6.625
+    },
+    "reward": {
+      "mean": 2.5833333333333335,
+      "lo": 1.7916666666666667,
+      "hi": 3.4166666666666665
+    },
+    "kd_total": 1.087719298245614,
+    "shots": 99.0,
+    "length": 1049.5833333333333,
+    "first_share": 0.25,
+    "weapon_share": {
+      "1": 0.0438226504456247,
+      "2": 0.7224530543072012,
+      "3": 0.02056811475781924,
+      "4": 0.12093331517545054,
+      "5": 0.0,
+      "6": 0.09222286531390439,
+      "7": 0.0
+    }
+  },
+  "aim": {
+    "visible_steps": 10934,
+    "aim_abs_err_deg_mean": 14.986,
+    "aim_abs_err_deg_p50": 11.115,
+    "aim_within_5deg_share": 0.2826,
+    "aim_within_10deg_share": 0.4668,
+    "fire_steps_with_visible_bot": 2313,
+    "aim_err_on_fire_deg_mean": 9.411,
+    "aim_on_fire_within_5deg": 0.4306
+  },
+  "diag": {
+    "swa_o_norm": {
+      "mean": 9.136395,
+      "p50": 8.803482,
+      "p95": 13.798514,
+      "max": 18.728153
+    },
+    "e_s1_norm": {
+      "mean": 10.633686,
+      "p50": 10.629667,
+      "p95": 12.113684,
+      "max": 14.536792
+    },
+    "swa_o_ratio": {
+      "mean": 0.86344,
+      "p50": 0.838643,
+      "p95": 1.299593,
+      "max": 1.754787
+    },
+    "swa_gate_mean": {
+      "mean": 0.259279,
+      "p50": 0.26043,
+      "p95": 0.334863,
+      "max": 0.453866
+    },
+    "l1_motion": {
+      "mean": 0.386907,
+      "p50": 0.384965,
+      "p95": 0.432504,
+      "max": 0.463126
+    }
+  },
+  "per_match": [
+    {
+      "seed": 50000,
+      "frags": 2.0,
+      "kills": 2.0,
+      "deaths": 4.0,
+      "suicides": 0,
+      "shots": 104,
+      "hits": 26.0,
+      "hits_per_shot": 0.25,
+      "damage": 235.0,
+      "stuck_share": 0.0391
+    },
+    {
+      "seed": 50001,
+      "frags": 6.0,
+      "kills": 6.0,
+      "deaths": 2.0,
+      "suicides": 0,
+      "shots": 171,
+      "hits": 66.0,
+      "hits_per_shot": 0.386,
+      "damage": 650.0,
+      "stuck_share": 0.0114
+    },
+    {
+      "seed": 50002,
+      "frags": 4.0,
+      "kills": 4.0,
+      "deaths": 3.0,
+      "suicides": 0,
+      "shots": 174,
+      "hits": 53.0,
+      "hits_per_shot": 0.3046,
+      "damage": 535.0,
+      "stuck_share": 0.0257
+    },
+    {
+      "seed": 50003,
+      "frags": 2.0,
+      "kills": 2.0,
+      "deaths": 3.0,
+      "suicides": 0,
+      "shots": 60,
+      "hits": 27.0,
+      "hits_per_shot": 0.45,
+      "damage": 285.0,
+      "stuck_share": 0.001
+    },
+    {
+      "seed": 50004,
+      "frags": 5.0,
+      "kills": 5.0,
+      "deaths": 3.0,
+      "suicides": 0,
+      "shots": 104,
+      "hits": 61.0,
+      "hits_per_shot": 0.5865,
+      "damage": 590.0,
+      "stuck_share": 0.1811
+    },
+    {
+      "seed": 50005,
+      "frags": 3.0,
+      "kills": 3.0,
+      "deaths": 1.0,
+      "suicides": 0,
+      "shots": 211,
+      "hits": 21.0,
+      "hits_per_shot": 0.0995,
+      "damage": 345.0,
+      "stuck_share": 0.1286
+    },
+    {
+      "seed": 50006,
+      "frags": 0.0,
+      "kills": 0.0,
+      "deaths": 1.0,
+      "suicides": 0,
+      "shots": 2,
+      "hits": 1.0,
+      "hits_per_shot": 0.5,
+      "damage": 15.0,
+      "stuck_share": 0.8171
+    },
+    {
+      "seed": 50007,
+      "frags": 0.0,
+      "kills": 0.0,
+      "deaths": 2.0,
+      "suicides": 0,
+      "shots": 22,
+      "hits": 18.0,
+      "hits_per_shot": 0.8182,
+      "damage": 175.0,
+      "stuck_share": 0.2048
+    },
+    {
+      "seed": 50008,
+      "frags": 1.0,
+      "kills": 1.0,
+      "deaths": 3.0,
+      "suicides": 0,
+      "shots": 7,
+      "hits": 6.0,
+      "hits_per_shot": 0.8571,
+      "damage": 65.0,
+      "stuck_share": 0.0048
+    },
+    {
+      "seed": 50009,
+      "frags": 7.0,
+      "kills": 7.0,
+      "deaths": 1.0,
+      "suicides": 0,
+      "shots": 253,
+      "hits": 52.0,
+      "hits_per_shot": 0.2055,
+      "damage": 690.0,
+      "stuck_share": 0.0
+    },
+    {
+      "seed": 50010,
+      "frags": 2.0,
+      "kills": 2.0,
+      "deaths": 3.0,
+      "suicides": 0,
+      "shots": 52,
+      "hits": 42.0,
+      "hits_per_shot": 0.8077,
+      "damage": 400.0,
+      "stuck_share": 0.1802
+    },
+    {
+      "seed": 50011,
+      "frags": 4.0,
+      "kills": 4.0,
+      "deaths": 1.0,
+      "suicides": 0,
+      "shots": 236,
+      "hits": 21.0,
+      "hits_per_shot": 0.089,
+      "damage": 285.0,
+      "stuck_share": 0.0038
+    },
+    {
+      "seed": 50012,
+      "frags": 1.0,
+      "kills": 1.0,
+      "deaths": 3.0,
+      "suicides": 0,
+      "shots": 38,
+      "hits": 15.0,
+      "hits_per_shot": 0.3947,
+      "damage": 140.0,
+      "stuck_share": 0.0467
+    },
+    {
+      "seed": 50013,
+      "frags": 2.0,
+      "kills": 2.0,
+      "deaths": 1.0,
+      "suicides": 0,
+      "shots": 36,
+      "hits": 24.0,
+      "hits_per_shot": 0.6667,
+      "damage": 265.0,
+      "stuck_share": 0.3733
+    },
+    {
+      "seed": 50014,
+      "frags": 0.0,
+      "kills": 0.0,
+      "deaths": 2.0,
+      "suicides": 0,
+      "shots": 203,
+      "hits": 4.0,
+      "hits_per_shot": 0.0197,
+      "damage": 40.0,
+      "stuck_share": 0.0467
+    },
+    {
+      "seed": 50015,
+      "frags": 6.0,
+      "kills": 6.0,
+      "deaths": 3.0,
+      "suicides": 0,
+      "shots": 125,
+      "hits": 53.0,
+      "hits_per_shot": 0.424,
+      "damage": 500.0,
+      "stuck_share": 0.0
+    },
+    {
+      "seed": 50016,
+      "frags": 6.0,
+      "kills": 6.0,
+      "deaths": 3.0,
+      "suicides": 0,
+      "shots": 166,
+      "hits": 46.0,
+      "hits_per_shot": 0.2771,
+      "damage": 500.0,
+      "stuck_share": 0.0438
+    },
+    {
+      "seed": 50017,
+      "frags": 3.0,
+      "kills": 3.0,
+      "deaths": 4.0,
+      "suicides": 0,
+      "shots": 30,
+      "hits": 26.0,
+      "hits_per_shot": 0.8667,
+      "damage": 260.0,
+      "stuck_share": 0.3346
+    },
+    {
+      "seed": 50018,
+      "frags": 2.0,
+      "kills": 2.0,
+      "deaths": 3.0,
+      "suicides": 0,
+      "shots": 31,
+      "hits": 24.0,
+      "hits_per_shot": 0.7742,
+      "damage": 215.0,
+      "stuck_share": 0.4229
+    },
+    {
+      "seed": 50019,
+      "frags": 2.0,
+      "kills": 2.0,
+      "deaths": 2.0,
+      "suicides": 0,
+      "shots": 40,
+      "hits": 25.0,
+      "hits_per_shot": 0.625,
+      "damage": 245.0,
+      "stuck_share": 0.0095
+    },
+    {
+      "seed": 50020,
+      "frags": 1.0,
+      "kills": 1.0,
+      "deaths": 1.0,
+      "suicides": 0,
+      "shots": 8,
+      "hits": 6.0,
+      "hits_per_shot": 0.75,
+      "damage": 75.0,
+      "stuck_share": 0.7533
+    },
+    {
+      "seed": 50021,
+      "frags": 1.0,
+      "kills": 1.0,
+      "deaths": 2.0,
+      "suicides": 0,
+      "shots": 29,
+      "hits": 14.0,
+      "hits_per_shot": 0.4828,
+      "damage": 140.0,
+      "stuck_share": 0.0172
+    },
+    {
+      "seed": 50022,
+      "frags": 2.0,
+      "kills": 2.0,
+      "deaths": 4.0,
+      "suicides": 0,
+      "shots": 25,
+      "hits": 22.0,
+      "hits_per_shot": 0.88,
+      "damage": 220.0,
+      "stuck_share": 0.0029
+    },
+    {
+      "seed": 50023,
+      "frags": 0.0,
+      "kills": 0.0,
+      "deaths": 2.0,
+      "suicides": 0,
+      "shots": 249,
+      "hits": 3.0,
+      "hits_per_shot": 0.012,
+      "damage": 35.0,
+      "stuck_share": 0.0419
+    }
+  ]
+}
