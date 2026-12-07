@@ -73,6 +73,11 @@ class PPOCfg:
     temp: float = 1.0            # the policy is softmax(logits / temp)
     num_loops: int = 4           # FastLoop planner depth in collect/update/eval (v5)
     fastloop_v6: bool = False    # build FastLoopNetV6 (L1 window + hot/cold fast weights) instead of v5
+    no_plan_bias: bool = False   # v6.1: no bias in plan_nav_head and the planner readout
+    plan_var_w: float = 0.0      # v6.1: VICReg variance hinge weight on plan_pre (0.10 for v6.1)
+    plan_var_gamma: float = 0.75  # v6.1: variance target std
+    plan_dc_w: float = 0.0       # v6.1: DC mean penalty weight on plan_pre (0.10 for v6.1)
+    xray_every: int = 0          # write xray_latest.* every N updates for scripts/dm/xray_server.py --mode watch
     plan_gate_lr_mult: float = 50.0  # the plan valve gets its own Adam group at lr * this
     max_grad: float = 0.5
     target_kl: float = 0.03      # an update stops its epochs past this KL
@@ -472,7 +477,7 @@ def demo_loss(model, demo, temp, dev):
 
 
 def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_losses=None, prior=None, prior_w=0.0,
-           demo=None, demo_w=0.0):
+           demo=None, demo_w=0.0, xray=False, xray_dir=None):
     # one PPO update on a rollout; frozen: the critic only (warm-up); prior: the frozen start model, pulled towards
     # with weight prior_w. Returns mean numbers for the log.
     from doomagent.dm.train import _extra_losses
@@ -488,6 +493,10 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
     b['adv'], b['ret'] = win(adv), win(ret)
     n = b['adv'].shape[0]
     sums, count, stop = {}, 0, False
+    probe, snap_done = None, False
+    if xray and is_fl and not frozen:
+        from doomagent.dm.xray import Probe
+        probe = Probe(model)
     for _ in range(pc.epochs):
         kls = []
         for idx in torch.randperm(n, device=dev).split(pc.mb_windows):
@@ -501,13 +510,20 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
                 else:
                     pa = torch.zeros_like(mb['action'])
                     pa[:, 1:] = mb['action'][:, :-1]
+            snap = probe is not None and not snap_done
+            if snap:
+                probe.begin(L - 1, L)  # env 0, the last step; the whole window for std/dead
             with torch.set_grad_enabled(not frozen):
                 with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev.type == 'cuda'):
-                    z, _ = (model.trunk(mb['frames'], mb['vec'], h0, mb['first'],
-                                        match_first=mb.get('match_first'), prev_actions=pa)
-                            if is_fl else model.trunk(mb['frames'], mb['vec'], h0, mb['first']))
+                    if is_fl:
+                        z, h_out = model.trunk(mb['frames'], mb['vec'], h0, mb['first'],
+                                               match_first=mb.get('match_first'), prev_actions=pa)
+                    else:
+                        z, h_out = model.trunk(mb['frames'], mb['vec'], h0, mb['first'])
                 if is_fl and not frozen and z.requires_grad:
                     z.retain_grad()
+            if snap:
+                probe.capture_plan(model)
             v = critic(z.float(), mb['vec'], mb['critic'])
             v_loss = 0.5 * ((v - mb['ret']) ** 2).mean()
             opt_c.zero_grad()
@@ -519,7 +535,7 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
                 if isinstance(x, float):
                     parts['fl_' + k] = x
                     if k in ('ttt_hot', 'ttt_cold', 'w_hot_norm', 'w_cold_norm', 's_cold_norm', 'alpha_hot',
-                             'alpha_cold', 'eta_hot', 'eta_cold'):
+                             'alpha_cold', 'eta_hot', 'eta_cold', 'plan_pre_std', 'plan_dc_ratio'):
                         parts[k] = x
                     elif k == 'plan_gate_sigmoid':  # the request calls the valve value plan_gate
                         parts['plan_gate'] = x
@@ -541,6 +557,13 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
                 loss = pg - pc.ent * ent.sum(-1).mean() + ks_w * ks + ex
                 if pc.ttt_w > 0 and getattr(model, 'last_ttt_loss', None) is not None:
                     loss = loss + pc.ttt_w * model.last_ttt_loss
+                if (pc.plan_var_w > 0 or pc.plan_dc_w > 0) and getattr(model, 'last_plan_pre', None) is not None:
+                    from doomagent.dm.fastloop_v6 import plan_vicreg_loss
+                    pre = model.last_plan_pre  # from this minibatch's trunk, before the prior/demo forwards
+                    if pre.shape[0] > 1:
+                        lv, ldc = plan_vicreg_loss(pre, pc.plan_var_gamma)
+                        loss = loss + pc.plan_var_w * lv + pc.plan_dc_w * ldc
+                        parts['loss_var'], parts['loss_dc'] = float(lv.detach()), float(ldc.detach())
                 if prior is not None:
                     with torch.no_grad():
                         with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev.type == 'cuda'):
@@ -566,6 +589,12 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
                         g_h = float(z.grad[..., :model.hidden].float().norm().item())
                         g_p = float(z.grad[..., model.hidden:model.hidden + d_plan].float().norm().item())
                         parts['grad_ratio'] = g_p / max(g_h, 1e-12)
+                if snap:
+                    from doomagent.dm.xray import save_train_snapshot
+                    save_train_snapshot(xray_dir, model, probe, mb['frames'], 0, parts, h=h_out, mode='PPO TRAIN')
+                    probe.end()
+                    probe.close()
+                    snap_done = True
                 nn.utils.clip_grad_norm_(model.parameters(), pc.max_grad)
                 opt_a.step()
                 with torch.no_grad():
@@ -671,11 +700,13 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         v6 = fastloop_v6 or getattr(ref, 'arch_version', 0) == 6
         if v6:
             from doomagent.dm.fastloop_v6 import FastLoopNetV6
+            no_plan_bias = pc.no_plan_bias or getattr(ref, 'no_plan_bias', False)
             model = FastLoopNetV6(cfg, aux=True, spatial=True, hidden=ref.hidden if ref else 512,
                                   d_hot=getattr(ref, 'd_hot', 64), d_cold=getattr(ref, 'd_cold', 128),
                                   d_plan=getattr(ref, 'd_plan', 128),
                                   n_branches=ref.planner.n_branches if ref else 8,
-                                  pool=ref.pool_kind if ref else 'flatten').to(dev)
+                                  pool=ref.pool_kind if ref else 'flatten',
+                                  no_plan_bias=no_plan_bias).to(dev)
         else:
             from doomagent.dm.fastloop import FastLoopNet
             model = FastLoopNet(cfg, aux=True, spatial=True, hidden=ref.hidden if ref else 512,
@@ -718,7 +749,11 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
     step, best, last_eval, last_ckpt = 0, -math.inf, None, 0
     if os.path.exists(state_path):
         st = torch.load(state_path, map_location=dev, weights_only=True)
-        model.load_state_dict(st['model'])
+        target = model.state_dict()  # v6 <-> v6.1: the plan biases may appear or disappear
+        sd = {k: v for k, v in st['model'].items() if k in target and v.shape == target[k].shape}
+        if len(sd) != len(st['model']):
+            print(f'resume: dropped {len(st["model"]) - len(sd)} keys that v6.1 does not have', flush=True)
+        model.load_state_dict(sd, strict=False)
         critic.load_state_dict(st['critic'])
         try:
             opt_a.load_state_dict(st['opt_a'])
@@ -791,8 +826,9 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
             t0 = time.time()
             roll = col.collect(model, critic, pc.horizon, reward)
             t1 = time.time()
+            xn = bool(pc.xray_every) and (step // (pc.n_envs * pc.horizon)) % pc.xray_every == 0
             u = update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg, prior=prior, prior_w=prior_w, demo=demo,
-                       demo_w=demo_w)
+                       demo_w=demo_w, xray=xn, xray_dir=out)
             step += pc.n_envs * pc.horizon
             parts = roll['parts'].reshape(-1, N_PARTS).mean(0)
             row = dict(kind='update', step=step, phase='warmup' if frozen else 'ppo', lr=lr, ks_w=ks_w, prior_w=prior_w,

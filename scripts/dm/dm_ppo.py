@@ -26,6 +26,12 @@ if __name__ == '__main__':
                     help='FastLoop v5: reflex heads + loop residual only on move/turn, stop-grad to the CNN')
     ap.add_argument('--fastloop-v6', action='store_true',
                     help='FastLoopNet v6: 4-frame L1 window + hot/cold fast-weight memory')
+    ap.add_argument('--no-plan-bias', action='store_true',
+                    help='v6.1: no bias in plan_nav_head and the planner readout (anti-collapse)')
+    ap.add_argument('--plan-var-w', type=float, help='v6.1: VICReg variance hinge weight on plan_pre')
+    ap.add_argument('--plan-var-gamma', type=float, help='v6.1: variance target std (default 0.75)')
+    ap.add_argument('--plan-dc-w', type=float, help='v6.1: DC mean penalty weight on plan_pre')
+    ap.add_argument('--xray-every', type=int, help='write xray_latest.* every N updates for the X-Ray server')
     ap.add_argument('--d-fast', type=int, default=None, help='FastLoop memory width (default: from --init or 64)')
     ap.add_argument('--maps', nargs='+', help='train/val map mix (e.g. map02 map03 map04; map05 forbidden)')
     ap.add_argument('--pwad', help='extra WAD file for non-map02 maps in --maps')
@@ -59,7 +65,10 @@ if __name__ == '__main__':
     if a.scratch:
         pc = replace(pc, ks=0.0, ks_end=0.0, prior=0.0, prior_end=0.0, warmup=0, lr=2.5e-4, lr_end=0.1)
     pc = replace(pc, **{k: getattr(a, k) for k in num if getattr(a, k) is not None},
-                 demo_dirs=tuple(a.demo), no_map_pose=a.no_map_pose, region_once=a.region_once)
+                 demo_dirs=tuple(a.demo), no_map_pose=a.no_map_pose, region_once=a.region_once,
+                 no_plan_bias=a.no_plan_bias,
+                 **{k: getattr(a, k) for k in ('plan_var_w', 'plan_var_gamma', 'plan_dc_w', 'xray_every')
+                    if getattr(a, k) is not None})
     if a.maps_file:
         import json
 

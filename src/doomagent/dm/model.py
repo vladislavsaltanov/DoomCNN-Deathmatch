@@ -367,6 +367,8 @@ def init_from(model, state):
             warm_start_system1(model, state)
             return model
         target = model.state_dict()
+        if getattr(model, 'no_plan_bias', False) and 'plan_nav_head.bias' in state:
+            print('v6.1: dropping plan_nav_head.bias and planner.readout_proj.bias from the warm start', flush=True)
         fit = {k: v for k, v in state.items() if k in target and v.shape == target[k].shape}
         missing, unexpected = model.load_state_dict(fit, strict=False)
         allowed = ('aux.', 'spatial.', 'fwd.', 'ego.', 'plan_gate', 'plan_nav_head.', 'planner.', 'mem.',
@@ -407,6 +409,7 @@ def net_from_state(state, cfg=DM, memory=None):
                              n_heads=int(state['planner.n_heads_buf']),
                              chunk=int(state['mem.chunk_size']),
                              eta_cold_max=float(state.get('mem.eta_cold_max_buf', 0.5)),  # legacy v6 ckpt: 0.5
+                             no_plan_bias='plan_nav_head.bias' not in state,  # v6.1 has no plan biases
                              pool=pool_from_state(state), ego='ego.weight' in state)
     if 'fast_mem.W0' in state:
         from doomagent.dm.fastloop import FastLoopNet

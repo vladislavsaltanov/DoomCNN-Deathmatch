@@ -193,7 +193,8 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
           rnn='gru', hidden=512, rnn_residual=False, memory_dropout=0.0, no_map_pose=False, pool='flatten',
           aug_shift=0, aug_jitter=0.0, ego_w=0.0, arch='dmnet', fastloop_loops=4, plan_drop=0.0, plan_gate=False,
           decoupled_plan=False, reflex_w=0.0, ttt_w=0.0, d_fast=None, seq_matches=False, fastloop_v6=False,
-          freeze_system1=False, plan_gate_lr_mult=1.0, save_each=False, eta_cold_max=None, reset_cold_eta=False):
+          freeze_system1=False, plan_gate_lr_mult=1.0, save_each=False, eta_cold_max=None, reset_cold_eta=False,
+          no_plan_bias=False, plan_var_w=0.0, plan_var_gamma=0.75, plan_dc_w=0.0, xray_every=0):
     assert kind in ('m0', 'm1')
     torch.manual_seed(seed)
     dev, memory = pick_device(), kind == 'm1'
@@ -207,6 +208,7 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
             decoupled_plan = decoupled_plan or getattr(ref, 'decoupled_plan', False)
             d_fast = d_fast or getattr(ref, 'd_fast', 64)
             fastloop_v6 = fastloop_v6 or getattr(ref, 'arch_version', 0) == 6
+            no_plan_bias = no_plan_bias or getattr(ref, 'no_plan_bias', False)
     d_fast = d_fast or 64
     if decoupled_plan and arch != 'fastloop':
         raise ValueError('--decoupled-plan needs --arch fastloop (or a fastloop --init)')
@@ -247,7 +249,8 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
                                   d_hot=getattr(ref, 'd_hot', 64), d_cold=getattr(ref, 'd_cold', 128),
                                   d_plan=getattr(ref, 'd_plan', 128),
                                   n_branches=ref.planner.n_branches if ref is not None else 8,
-                                  num_loops=fastloop_loops, pool=pool, ego=ego_w > 0).to(dev)
+                                  num_loops=fastloop_loops, pool=pool, ego=ego_w > 0,
+                                  no_plan_bias=no_plan_bias).to(dev)
         else:
             from doomagent.dm.fastloop import FastLoopNet
             model = FastLoopNet(cfg, aux=aux_w > 0, spatial=spatial_w > 0, hidden=hidden,
@@ -299,16 +302,21 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
                   plan_drop=plan_drop, plan_gate=plan_gate, decoupled_plan=decoupled_plan, reflex_w=reflex_w,
                   ttt_w=ttt_w, d_fast=d_fast, seq_matches=seq_matches, fastloop_v6=fastloop_v6,
                   freeze_system1=freeze_system1, plan_gate_lr_mult=plan_gate_lr_mult, save_each=save_each,
-                  eta_cold_max=eta_cold_max, reset_cold_eta=reset_cold_eta,
+                  eta_cold_max=eta_cold_max, reset_cold_eta=reset_cold_eta, no_plan_bias=no_plan_bias,
+                  plan_var_w=plan_var_w, plan_var_gamma=plan_var_gamma, plan_dc_w=plan_dc_w, xray_every=xray_every,
                   val=[(v.name, len(s)) for v, s in val], train_files=train_files,
                   holdout_files=hold_files)
     live, log, best, t0, stop = Live(out, n_batches, epochs), [], -float('inf'), time.time(), False
+    probe = None
+    if xray_every and is_fl:
+        from doomagent.dm.xray import Probe
+        probe = Probe(model)
     for epoch in range(1, epochs + 1):
         sums, n = dict(ce=0.0, acc=0.0, ce_move=0.0, ce_turn=0.0, aux=0.0, spatial=0.0, ego=0.0), 0
         fl_sums = dict(ttt_loss=0.0, w_norm=0.0, plan_std=0.0, grad_W0=0.0, grad_proj_k=0.0, grad_planner=0.0,
                        grad_s2=0.0, ttt_hot=0.0, ttt_cold=0.0, w_hot_norm=0.0, w_cold_norm=0.0, s_cold_norm=0.0,
                        alpha_hot=0.0, alpha_cold=0.0, eta_hot=0.0, eta_cold=0.0, beta_cold=0.0,
-                       plan_gate_sigmoid=0.0)
+                       plan_gate_sigmoid=0.0, plan_pre_std=0.0, plan_dc_ratio=0.0, plan_var=0.0, plan_dc=0.0)
         h_seq = None
         it = seq.epoch(seed + epoch) if seq is not None else dl
         for i, batch in enumerate(it, 1):
@@ -320,6 +328,9 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
             if aug:
                 batch = _augment(batch)
             f, v, a, m = _to_model(batch, memory, dev)
+            snap = probe is not None and i % xray_every == 0
+            if snap:
+                probe.begin(f.shape[1] - 1, f.shape[1])  # env 0, the last step; the whole window for std/dead
             pa, first_b, mfirst_b, h_in = None, None, None, None
             if is_fl:
                 if seq is not None:
@@ -346,6 +357,17 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
                     loss = loss + ttt_w * model.last_ttt_loss  # v5: W0/proj_k/gates learn transitions
                 le, ep = _extra_losses(model, aux, batch, m, dev, aux_w, spatial_w, no_map_pose, ego_w)
                 loss = loss + le
+            if snap:
+                probe.capture_plan(model)
+            if is_fl and (plan_var_w > 0 or plan_dc_w > 0) and getattr(model, 'last_plan_pre', None) is not None:
+                from doomagent.dm.fastloop_v6 import plan_vicreg_loss
+                pre = model.last_plan_pre
+                sel = m.reshape(-1)
+                pre = pre[sel] if sel.shape[0] == pre.shape[0] else pre
+                if pre.shape[0] > 1:  # a variance needs at least two steps
+                    lv, ldc = plan_vicreg_loss(pre, plan_var_gamma)
+                    loss = loss + plan_var_w * lv + plan_dc_w * ldc
+                    parts['loss_var'], parts['loss_dc'] = float(lv.detach()), float(ldc.detach())
             if seq is not None:
                 h_seq = h_out.detach()
             parts['aux'], parts['spatial'], parts['ego'] = ep.get('aux', 0.0), ep.get('spatial', 0.0), ep.get('ego', 0.0)
@@ -370,13 +392,21 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
                 if p_grads:
                     fl_sums['grad_planner'] += float(torch.sqrt(sum(p_grads)).item())
                 for key in ('ttt_hot', 'ttt_cold', 'w_hot_norm', 'w_cold_norm', 's_cold_norm', 'alpha_hot',
-                            'alpha_cold', 'eta_hot', 'eta_cold', 'beta_cold', 'plan_gate_sigmoid'):
+                            'alpha_cold', 'eta_hot', 'eta_cold', 'beta_cold', 'plan_gate_sigmoid',
+                            'plan_pre_std', 'plan_dc_ratio'):
                     fl_sums[key] += model.last_diag.get(key, 0.0)
+                fl_sums['plan_var'] += parts.get('loss_var', 0.0)
+                fl_sums['plan_dc'] += parts.get('loss_dc', 0.0)
                 s2_prefixes = ('mem.', 'planner.', 'l1.', 'proj_z.', 'proj_l1.', 'plan_nav_head.', 'plan_gate')
                 s2 = [p.grad.detach().float().pow(2).sum() for n_, p in model.named_parameters()
                       if p.requires_grad and p.grad is not None and n_.startswith(s2_prefixes)]
                 if s2:
                     fl_sums['grad_s2'] += float(torch.sqrt(sum(s2)).item())
+            if snap:
+                from doomagent.dm.xray import save_train_snapshot
+                save_train_snapshot(out, model, probe, f, epoch * n_batches + i, parts, h=h_out,
+                                    mode='BC TRAIN')
+                probe.end()
             torch.nn.utils.clip_grad_norm_(model.parameters(), clip)
             opt.step()
             sched.step()
@@ -496,6 +526,15 @@ if __name__ == '__main__':  # loader and evaluation processes re-import this fil
                     help='v6: override the cold update-rate cap (old checkpoints keep their 0.5)')
     ap.add_argument('--reset-cold-eta', action='store_true',
                     help='v6: reset gate_eta_cold to its fresh init (eta_cold = eta_cold_max / 2)')
+    ap.add_argument('--no-plan-bias', action='store_true',
+                    help='v6.1: no bias in plan_nav_head and the planner readout (anti-collapse)')
+    ap.add_argument('--plan-var-w', type=float, default=0.0,
+                    help='v6.1: weight of the VICReg variance hinge on plan_pre (0.10 for v6.1)')
+    ap.add_argument('--plan-var-gamma', type=float, default=0.75, help='v6.1: variance target std (default 0.75)')
+    ap.add_argument('--plan-dc-w', type=float, default=0.0,
+                    help='v6.1: weight of the DC mean penalty on plan_pre (0.10 for v6.1)')
+    ap.add_argument('--xray-every', type=int, default=0,
+                    help='write xray_latest.* every N batches for scripts/dm/xray_server.py --mode watch')
     ap.add_argument('--decoupled-plan', action='store_true',
                     help='FastLoop v5: reflex heads + loop residual only on move/turn, stop-grad to the CNN')
     ap.add_argument('--seq-matches', action='store_true',
@@ -525,7 +564,9 @@ if __name__ == '__main__':  # loader and evaluation processes re-import this fil
                                    d_fast=a.d_fast, seq_matches=a.seq_matches, fastloop_v6=a.fastloop_v6,
                                    freeze_system1=a.freeze_system1, plan_gate_lr_mult=a.plan_gate_lr_mult,
                                    save_each=a.save_each, eta_cold_max=a.eta_cold_max,
-                                   reset_cold_eta=a.reset_cold_eta,
+                                   reset_cold_eta=a.reset_cold_eta, no_plan_bias=a.no_plan_bias,
+                                   plan_var_w=a.plan_var_w, plan_var_gamma=a.plan_var_gamma, plan_dc_w=a.plan_dc_w,
+                                   xray_every=a.xray_every,
                                    workers=a.workers, eval_workers=a.eval_workers,
                                    max_minutes=a.max_minutes, live_dir=None if a.no_live else 'runs/dm/live',
                                    aux_w=a.aux, spatial_w=a.spatial,

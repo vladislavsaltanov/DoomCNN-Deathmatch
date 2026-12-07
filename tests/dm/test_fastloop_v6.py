@@ -346,3 +346,79 @@ def test_v6_eta_cold_cap_and_legacy_checkpoint():
     sd.pop('mem.eta_cold_max_buf')  # v6 checkpoints before the cold fix have no cap buffer
     legacy = net_from_state(sd)
     assert legacy.mem.eta_cold_max == pytest.approx(0.5)
+
+
+def test_v6_1_no_plan_bias_stepwise_equals_chunked():
+    torch.manual_seed(0)
+    m = _v6(no_plan_bias=True).eval()
+    assert m.plan_nav_head.bias is None and m.planner.readout_proj.bias is None
+    B, T = 2, 40
+    f, v, a, first, mf = _batch(B, T, seed=21)
+    first[:, 17] = True
+    first[:, 29] = True
+    mf[:, 29] = True
+    step, h_step = _run_stepwise(m, f, v, a, first, mf)
+    full, h_full = _run_chunks(m, f, v, a, first, mf, [(0, 40)])
+    half, h_half = _run_chunks(m, f, v, a, first, mf, [(0, 20), (20, 40)])
+    assert float((step - full).abs().max()) < 1e-5 and float((half - full).abs().max()) < 1e-5
+    for k, x in _state_parts(m, h_full).items():
+        assert float((x - _state_parts(m, h_step)[k]).abs().max()) < 1e-5, k
+        assert float((x - _state_parts(m, h_half)[k]).abs().max()) < 1e-5, k
+
+
+def test_v6_1_vicreg_gradients_stop_at_system1():
+    from doomagent.dm.fastloop_v6 import plan_vicreg_loss
+    torch.manual_seed(0)
+    m = _v6(no_plan_bias=True)
+    m.train()
+    f, v, a, first, mf = _batch(1, 8, seed=22)
+    m.trunk(f, v, prev_actions=a, first=first, match_first=mf)
+    lv, ldc = plan_vicreg_loss(m.last_plan_pre)
+    _zero(m)
+    (lv + ldc).backward()
+    assert _grad(m.body[0].weight) == 0 and _grad(m.fc[0].weight) == 0 and _grad(m.gru.wr.weight) == 0
+    assert _grad(m.plan_gate) == 0 and _grad(m.plan_nav_head.weight) == 0
+    for p in (m.planner.inj_proj.weight, m.l1.proj.weight, m.mem.W0_hot, m.mem.W0_cold,
+              m.mem.proj_k_hot.weight, m.proj_z.weight, m.proj_l1.weight):
+        assert _grad(p) > 0
+
+
+def test_v6_1_anti_collapse_contract():
+    from doomagent.dm.fastloop_v6 import plan_vicreg_loss
+    torch.manual_seed(0)
+    p = torch.nn.Parameter(torch.full((32, 128), 0.9) + 0.001 * torch.randn(32, 128))
+    opt = torch.optim.Adam([p], lr=0.1)
+    for _ in range(30):
+        lv, ldc = plan_vicreg_loss(p)
+        opt.zero_grad()
+        (0.10 * lv + 0.10 * ldc).backward()
+        opt.step()
+    x = p.detach()
+    std = float(x.std(dim=0, unbiased=False).mean())
+    dc = float(x.mean(dim=0).pow(2).sum() / (x.pow(2).sum(dim=1).mean() + 1e-8))
+    assert std >= 0.7 and dc < 0.10
+
+
+def test_v6_1_save_load_and_bias_detection():
+    import tempfile
+
+    from doomagent.dm.model import load_model, net_from_state, save_model
+    torch.manual_seed(0)
+    m = _v6(no_plan_bias=True).eval()
+    assert 'plan_nav_head.bias' not in m.state_dict() and 'planner.readout_proj.bias' not in m.state_dict()
+    d = tempfile.mkdtemp(dir='runs/dm')
+    try:
+        p = os.path.join(d, 'v61.pt')
+        save_model(m, p)
+        m2 = load_model(p).eval()
+        assert m2.no_plan_bias and m2.plan_nav_head.bias is None and m2.planner.readout_proj.bias is None
+        f, v, a, first, mf = _batch(1, 3, seed=23)
+        with torch.no_grad():
+            assert float((m.trunk(f, v, prev_actions=a, first=first, match_first=mf)[0]
+                          - m2.trunk(f, v, prev_actions=a, first=first, match_first=mf)[0]).abs().max()) == 0.0
+        old = net_from_state({k: t.clone() for k, t in _v6().state_dict().items()})
+        assert not old.no_plan_bias and old.plan_nav_head.bias is not None
+    finally:
+        if os.path.exists(os.path.join(d, 'v61.pt')):
+            os.remove(os.path.join(d, 'v61.pt'))
+        os.rmdir(d)
