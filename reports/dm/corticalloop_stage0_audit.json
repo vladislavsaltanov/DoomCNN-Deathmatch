@@ -1,0 +1,899 @@
+{
+  "groups": {
+    "r0": {
+      "dataset": "r0",
+      "episodes": 300,
+      "total_steps": 314780,
+      "frame_npy_signatures": {
+        "(240, 320):uint8": 300
+      },
+      "key_presence": {
+        "actions": 300,
+        "executed": 300,
+        "vec": 300,
+        "first": 300,
+        "rewards": 300,
+        "modes": 300,
+        "pose": 300,
+        "stats": 300,
+        "counters": 300,
+        "bot_visible": 300,
+        "weapon": 300,
+        "enemy_x": 300,
+        "items": 300,
+        "depth": 300,
+        "goal": 300,
+        "egomap": 300,
+        "burst": 300,
+        "seed": 300,
+        "variant": 300,
+        "scenario": 300
+      },
+      "pose": {
+        "x_quantiles": {
+          "min": -687.9962,
+          "p10": -171.3418,
+          "p25": 335.5103,
+          "p30": 429.2426,
+          "p50": 802.8883,
+          "p75": 1135.6313,
+          "p90": 1540.7568,
+          "p99": 1849.5936,
+          "max": 1935.9983
+        },
+        "y_quantiles": {
+          "min": -655.984,
+          "p10": -247.7177,
+          "p25": -122.7011,
+          "p30": -89.5798,
+          "p50": 347.8573,
+          "p75": 886.2851,
+          "p90": 1200.0187,
+          "p99": 1479.8707,
+          "max": 1583.9999
+        },
+        "angle_quantiles": {
+          "min": 0.0,
+          "p10": 29.1797,
+          "p25": 88.0994,
+          "p30": 99.2834,
+          "p50": 173.4357,
+          "p75": 264.0289,
+          "p90": 332.3639,
+          "p99": 358.0829,
+          "max": 359.9945
+        },
+        "step_dxy_first0_quantiles": {
+          "min": 0.0,
+          "p10": 5.1643,
+          "p25": 11.6203,
+          "p30": 13.2568,
+          "p50": 18.9515,
+          "p75": 25.7199,
+          "p90": 30.6293,
+          "p99": 37.1825,
+          "max": 70.9226
+        },
+        "step_dxy_first1_quantiles": {
+          "min": 41.4699,
+          "p10": 573.1839,
+          "p25": 883.0962,
+          "p30": 959.4509,
+          "p50": 1237.0101,
+          "p75": 1635.4625,
+          "p90": 2048.3642,
+          "p99": 2510.4143,
+          "max": 2744.8383
+        },
+        "jumps_first0_gt96": 0,
+        "jumps_first0_gt112": 0,
+        "jumps_first0_gt256": 0,
+        "jump_gt96_examples": []
+      },
+      "first_and_w16": {
+        "first_total": 1186,
+        "first_at_step0": 300,
+        "first_mid_match": 886,
+        "first_mid_with_death_inc": 886,
+        "first_mid_with_hp100": 886,
+        "w16_filled_life_share": 0.9438,
+        "w16_filled_match_share": 0.9857
+      },
+      "combat_aim_stuck": {
+        "bot_visible_share": 0.4981,
+        "enemy_x_nonneg_share": 0.4981,
+        "vis_and_enemy_x": 156796,
+        "vis_not_enemy_x": 0,
+        "enemy_x_not_vis": 0,
+        "fire_share": 0.2205,
+        "fire_when_bot_visible_share": 1.0,
+        "hit_inc_steps": 26187,
+        "hit_inc_when_vis_share": 0.8919,
+        "hit_inc_after_fire_share": 0.9604,
+        "frag_inc_steps": 3446,
+        "weapon_switch_steps": 8544,
+        "dmg_taken_steps": 5641,
+        "pos_stuck_share_eligible": 0.0239,
+        "pos_stuck_share_all": 0.0054
+      },
+      "episode_quality": {
+        "frags": {
+          "min": 0.0,
+          "p10": 6.0,
+          "p25": 8.0,
+          "p30": 9.0,
+          "p50": 11.0,
+          "p75": 14.0,
+          "p90": 17.0,
+          "p99": 20.0,
+          "max": 21.0
+        },
+        "deaths": {
+          "min": 0.0,
+          "p10": 2.0,
+          "p25": 3.0,
+          "p30": 3.0,
+          "p50": 3.0,
+          "p75": 4.0,
+          "p90": 5.0,
+          "p99": 7.0,
+          "max": 7.0
+        },
+        "net_frags": {
+          "min": -4.0,
+          "p10": 1.0,
+          "p25": 4.0,
+          "p30": 5.0,
+          "p50": 7.0,
+          "p75": 11.0,
+          "p90": 14.0,
+          "p99": 16.01,
+          "max": 19.0
+        },
+        "hits": {
+          "min": 16.0,
+          "p10": 53.8,
+          "p25": 79.75,
+          "p30": 84.7,
+          "p50": 106.0,
+          "p75": 130.0,
+          "p90": 151.0,
+          "p99": 190.0,
+          "max": 206.0
+        },
+        "length": {
+          "min": 1048.0,
+          "p10": 1049.0,
+          "p25": 1049.0,
+          "p30": 1049.0,
+          "p50": 1049.0,
+          "p75": 1050.0,
+          "p90": 1050.0,
+          "p99": 1050.0,
+          "max": 1050.0
+        },
+        "stay_share": {
+          "min": 0.0419,
+          "p10": 0.062,
+          "p25": 0.0735,
+          "p30": 0.0762,
+          "p50": 0.0848,
+          "p75": 0.0972,
+          "p90": 0.1069,
+          "p99": 0.1259,
+          "max": 0.1457
+        },
+        "pos_stuck_share": {
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0057,
+          "p30": 0.0069,
+          "p50": 0.0129,
+          "p75": 0.0257,
+          "p90": 0.0462,
+          "p99": 0.1591,
+          "max": 0.261
+        }
+      },
+      "loop_closure": {
+        "R112_exc256_lag400": {
+          "positive_steps": 59668,
+          "eligible_history_steps": 295910,
+          "rate_over_all": 0.1896,
+          "rate_over_eligible": 0.2016
+        },
+        "R64_exc256_lag400": {
+          "positive_steps": 41948,
+          "eligible_history_steps": 295910,
+          "rate_over_all": 0.1333,
+          "rate_over_eligible": 0.1418
+        },
+        "R48_exc256_lag400": {
+          "positive_steps": 35212,
+          "eligible_history_steps": 295910,
+          "rate_over_all": 0.1119,
+          "rate_over_eligible": 0.119
+        },
+        "R112_exc256_lag200": {
+          "positive_steps": 53421,
+          "eligible_history_steps": 295910,
+          "rate_over_all": 0.1697,
+          "rate_over_eligible": 0.1805
+        }
+      },
+      "loop_closure_R112_by_variant": {
+        "base": {
+          "rate_over_all": 0.1896,
+          "rate_over_eligible": 0.2016,
+          "steps": 314780
+        }
+      },
+      "fp16_cache_gb_all": 3.828,
+      "fp16_cache_gb_after_30pct_drop": 2.679
+    },
+    "r1": {
+      "dataset": "r1",
+      "episodes": 192,
+      "total_steps": 201466,
+      "frame_npy_signatures": {
+        "(240, 320):uint8": 192
+      },
+      "key_presence": {
+        "actions": 192,
+        "executed": 192,
+        "vec": 192,
+        "first": 192,
+        "rewards": 192,
+        "modes": 192,
+        "pose": 192,
+        "stats": 192,
+        "counters": 192,
+        "bot_visible": 192,
+        "weapon": 192,
+        "enemy_x": 192,
+        "items": 192,
+        "depth": 192,
+        "goal": 192,
+        "egomap": 192,
+        "burst": 192,
+        "seed": 192,
+        "variant": 192,
+        "scenario": 192
+      },
+      "pose": {
+        "x_quantiles": {
+          "min": -687.992,
+          "p10": -121.6399,
+          "p25": 379.8389,
+          "p30": 467.0654,
+          "p50": 828.9477,
+          "p75": 1157.7458,
+          "p90": 1556.1227,
+          "p99": 1856.0,
+          "max": 1935.9991
+        },
+        "y_quantiles": {
+          "min": -655.9907,
+          "p10": -244.893,
+          "p25": -122.44,
+          "p30": -90.4636,
+          "p50": 322.3689,
+          "p75": 885.8996,
+          "p90": 1192.2605,
+          "p99": 1450.254,
+          "max": 1583.9996
+        },
+        "angle_quantiles": {
+          "min": 0.0055,
+          "p10": 30.9567,
+          "p25": 89.2529,
+          "p30": 100.1871,
+          "p50": 173.3148,
+          "p75": 262.1942,
+          "p90": 331.8887,
+          "p99": 358.0389,
+          "max": 359.9945
+        },
+        "step_dxy_first0_quantiles": {
+          "min": 0.0,
+          "p10": 5.0689,
+          "p25": 11.5838,
+          "p30": 13.2465,
+          "p50": 18.991,
+          "p75": 25.7291,
+          "p90": 30.5995,
+          "p99": 37.3477,
+          "max": 71.1946
+        },
+        "step_dxy_first1_quantiles": {
+          "min": 228.5976,
+          "p10": 601.3577,
+          "p25": 914.6752,
+          "p30": 992.5744,
+          "p50": 1264.3903,
+          "p75": 1603.4408,
+          "p90": 2028.6643,
+          "p99": 2507.8955,
+          "max": 2662.4867
+        },
+        "jumps_first0_gt96": 0,
+        "jumps_first0_gt112": 0,
+        "jumps_first0_gt256": 0,
+        "jump_gt96_examples": []
+      },
+      "first_and_w16": {
+        "first_total": 732,
+        "first_at_step0": 192,
+        "first_mid_match": 540,
+        "first_mid_with_death_inc": 540,
+        "first_mid_with_hp100": 540,
+        "w16_filled_life_share": 0.9457,
+        "w16_filled_match_share": 0.9857
+      },
+      "combat_aim_stuck": {
+        "bot_visible_share": 0.4916,
+        "enemy_x_nonneg_share": 0.4916,
+        "vis_and_enemy_x": 99032,
+        "vis_not_enemy_x": 0,
+        "enemy_x_not_vis": 0,
+        "fire_share": 0.2303,
+        "fire_when_bot_visible_share": 1.0,
+        "hit_inc_steps": 17749,
+        "hit_inc_when_vis_share": 0.8905,
+        "hit_inc_after_fire_share": 0.9696,
+        "frag_inc_steps": 2222,
+        "weapon_switch_steps": 5053,
+        "dmg_taken_steps": 3430,
+        "pos_stuck_share_eligible": 0.0239,
+        "pos_stuck_share_all": 0.0056
+      },
+      "episode_quality": {
+        "frags": {
+          "min": 1.0,
+          "p10": 6.0,
+          "p25": 8.0,
+          "p30": 9.0,
+          "p50": 11.0,
+          "p75": 14.0,
+          "p90": 16.0,
+          "p99": 20.09,
+          "max": 22.0
+        },
+        "deaths": {
+          "min": 1.0,
+          "p10": 2.0,
+          "p25": 2.0,
+          "p30": 2.0,
+          "p50": 3.0,
+          "p75": 4.0,
+          "p90": 5.0,
+          "p99": 7.0,
+          "max": 8.0
+        },
+        "net_frags": {
+          "min": -3.0,
+          "p10": 2.0,
+          "p25": 5.0,
+          "p30": 6.0,
+          "p50": 8.0,
+          "p75": 11.0,
+          "p90": 13.0,
+          "p99": 18.0,
+          "max": 19.0
+        },
+        "hits": {
+          "min": 10.0,
+          "p10": 59.0,
+          "p25": 83.75,
+          "p30": 90.0,
+          "p50": 115.0,
+          "p75": 136.25,
+          "p90": 154.6,
+          "p99": 190.35,
+          "max": 204.0
+        },
+        "length": {
+          "min": 1048.0,
+          "p10": 1049.0,
+          "p25": 1049.0,
+          "p30": 1049.0,
+          "p50": 1049.0,
+          "p75": 1050.0,
+          "p90": 1050.0,
+          "p99": 1050.0,
+          "max": 1050.0
+        },
+        "stay_share": {
+          "min": 0.0381,
+          "p10": 0.0601,
+          "p25": 0.0724,
+          "p30": 0.0753,
+          "p50": 0.0838,
+          "p75": 0.0981,
+          "p90": 0.1105,
+          "p99": 0.1327,
+          "max": 0.1495
+        },
+        "pos_stuck_share": {
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0069,
+          "p30": 0.0077,
+          "p50": 0.0125,
+          "p75": 0.0241,
+          "p90": 0.045,
+          "p99": 0.1559,
+          "max": 0.1691
+        }
+      },
+      "loop_closure": {
+        "R112_exc256_lag400": {
+          "positive_steps": 38036,
+          "eligible_history_steps": 189802,
+          "rate_over_all": 0.1888,
+          "rate_over_eligible": 0.2004
+        },
+        "R64_exc256_lag400": {
+          "positive_steps": 26525,
+          "eligible_history_steps": 189802,
+          "rate_over_all": 0.1317,
+          "rate_over_eligible": 0.1398
+        },
+        "R48_exc256_lag400": {
+          "positive_steps": 22218,
+          "eligible_history_steps": 189802,
+          "rate_over_all": 0.1103,
+          "rate_over_eligible": 0.1171
+        },
+        "R112_exc256_lag200": {
+          "positive_steps": 34378,
+          "eligible_history_steps": 189802,
+          "rate_over_all": 0.1706,
+          "rate_over_eligible": 0.1811
+        }
+      },
+      "loop_closure_R112_by_variant": {
+        "mix_train_00_sarg": {
+          "rate_over_all": 0.1694,
+          "rate_over_eligible": 0.1796,
+          "steps": 12588
+        },
+        "mix_train_01_troo": {
+          "rate_over_all": 0.1597,
+          "rate_over_eligible": 0.1705,
+          "steps": 12590
+        },
+        "mix_train_02_spos": {
+          "rate_over_all": 0.1383,
+          "rate_over_eligible": 0.1496,
+          "steps": 12587
+        },
+        "mix_train_03_poss": {
+          "rate_over_all": 0.1835,
+          "rate_over_eligible": 0.1946,
+          "steps": 12593
+        },
+        "spr_train_bos2": {
+          "rate_over_all": 0.1895,
+          "rate_over_eligible": 0.2016,
+          "steps": 12590
+        },
+        "spr_train_poss": {
+          "rate_over_all": 0.2442,
+          "rate_over_eligible": 0.2587,
+          "steps": 12596
+        },
+        "spr_train_spos": {
+          "rate_over_all": 0.1866,
+          "rate_over_eligible": 0.1982,
+          "steps": 12591
+        },
+        "spr_train_troo": {
+          "rate_over_all": 0.1833,
+          "rate_over_eligible": 0.1933,
+          "steps": 12594
+        },
+        "tex_train_00": {
+          "rate_over_all": 0.1779,
+          "rate_over_eligible": 0.1887,
+          "steps": 12592
+        },
+        "tex_train_01": {
+          "rate_over_all": 0.2059,
+          "rate_over_eligible": 0.2172,
+          "steps": 12591
+        },
+        "tex_train_02": {
+          "rate_over_all": 0.1914,
+          "rate_over_eligible": 0.2027,
+          "steps": 12594
+        },
+        "tex_train_03": {
+          "rate_over_all": 0.2078,
+          "rate_over_eligible": 0.221,
+          "steps": 12591
+        },
+        "tex_train_04": {
+          "rate_over_all": 0.2258,
+          "rate_over_eligible": 0.2389,
+          "steps": 12593
+        },
+        "tex_train_05": {
+          "rate_over_all": 0.1748,
+          "rate_over_eligible": 0.1861,
+          "steps": 12592
+        },
+        "tex_train_06": {
+          "rate_over_all": 0.2046,
+          "rate_over_eligible": 0.2147,
+          "steps": 12592
+        },
+        "tex_train_07": {
+          "rate_over_all": 0.178,
+          "rate_over_eligible": 0.1893,
+          "steps": 12592
+        }
+      },
+      "fp16_cache_gb_all": 2.45,
+      "fp16_cache_gb_after_30pct_drop": 1.715
+    },
+    "obs_v4_demo": {
+      "dataset": "obs_v4_demo",
+      "episodes": 46,
+      "total_steps": 48271,
+      "frame_npy_signatures": {
+        "(240, 320):uint8": 46
+      },
+      "key_presence": {
+        "actions": 46,
+        "executed": 46,
+        "vec": 46,
+        "first": 46,
+        "rewards": 46,
+        "modes": 46,
+        "pose": 46,
+        "stats": 46,
+        "counters": 46,
+        "bot_visible": 46,
+        "weapon": 46,
+        "enemy_x": 46,
+        "items": 46,
+        "depth": 46,
+        "goal": 46,
+        "egomap": 46,
+        "burst": 46,
+        "seed": 46,
+        "variant": 46,
+        "scenario": 46
+      },
+      "pose": {
+        "x_quantiles": {
+          "min": -1976.0,
+          "p10": -1017.666,
+          "p25": -638.8204,
+          "p30": -563.359,
+          "p50": -246.5922,
+          "p75": 296.7321,
+          "p90": 737.3377,
+          "p99": 1400.0197,
+          "max": 1912.0
+        },
+        "y_quantiles": {
+          "min": -1855.8038,
+          "p10": -950.2778,
+          "p25": -487.0773,
+          "p30": -403.1593,
+          "p50": -44.1967,
+          "p75": 389.6769,
+          "p90": 711.5637,
+          "p99": 1346.1024,
+          "max": 1784.0
+        },
+        "angle_quantiles": {
+          "min": 0.0,
+          "p10": 33.0963,
+          "p25": 95.5316,
+          "p30": 117.4768,
+          "p50": 182.2028,
+          "p75": 268.9618,
+          "p90": 322.9376,
+          "p99": 357.8555,
+          "max": 359.989
+        },
+        "step_dxy_first0_quantiles": {
+          "min": 0.0,
+          "p10": 7.1111,
+          "p25": 14.368,
+          "p30": 16.2452,
+          "p50": 23.0103,
+          "p75": 30.4271,
+          "p90": 32.7358,
+          "p99": 35.4073,
+          "max": 103.7598
+        },
+        "step_dxy_first1_quantiles": {
+          "min": 179.7168,
+          "p10": 760.7299,
+          "p25": 1048.038,
+          "p30": 1104.4101,
+          "p50": 1360.0692,
+          "p75": 1837.2048,
+          "p90": 2239.1124,
+          "p99": 2760.8091,
+          "max": 3251.9633
+        },
+        "jumps_first0_gt96": 1,
+        "jumps_first0_gt112": 0,
+        "jumps_first0_gt256": 0,
+        "jump_gt96_examples": [
+          {
+            "file": "ep_newmap_MAP13_30080.npz",
+            "step": 916,
+            "dxy": 103.76,
+            "deaths_prev": 7.0,
+            "deaths_curr": 7.0,
+            "health_prev": 100.0,
+            "health_curr": 100.0
+          }
+        ]
+      },
+      "first_and_w16": {
+        "first_total": 174,
+        "first_at_step0": 46,
+        "first_mid_match": 128,
+        "first_mid_with_death_inc": 128,
+        "first_mid_with_hp100": 128,
+        "w16_filled_life_share": 0.9462,
+        "w16_filled_match_share": 0.9857
+      },
+      "combat_aim_stuck": {
+        "bot_visible_share": 0.5334,
+        "enemy_x_nonneg_share": 0.5334,
+        "vis_and_enemy_x": 25746,
+        "vis_not_enemy_x": 0,
+        "enemy_x_not_vis": 0,
+        "fire_share": 0.2002,
+        "fire_when_bot_visible_share": 1.0,
+        "hit_inc_steps": 2840,
+        "hit_inc_when_vis_share": 0.8655,
+        "hit_inc_after_fire_share": 0.9599,
+        "frag_inc_steps": 413,
+        "weapon_switch_steps": 1385,
+        "dmg_taken_steps": 906,
+        "pos_stuck_share_eligible": 0.0206,
+        "pos_stuck_share_all": 0.0037
+      },
+      "episode_quality": {
+        "frags": {
+          "min": 0.0,
+          "p10": 4.0,
+          "p25": 6.0,
+          "p30": 6.0,
+          "p50": 7.0,
+          "p75": 10.75,
+          "p90": 16.0,
+          "p99": 19.55,
+          "max": 20.0
+        },
+        "deaths": {
+          "min": 0.0,
+          "p10": 1.0,
+          "p25": 1.0,
+          "p30": 1.5,
+          "p50": 2.5,
+          "p75": 4.0,
+          "p90": 6.5,
+          "p99": 10.0,
+          "max": 10.0
+        },
+        "net_frags": {
+          "min": -6.0,
+          "p10": -2.0,
+          "p25": 3.0,
+          "p30": 3.5,
+          "p50": 5.0,
+          "p75": 9.0,
+          "p90": 13.5,
+          "p99": 18.55,
+          "max": 19.0
+        },
+        "hits": {
+          "min": 14.0,
+          "p10": 34.0,
+          "p25": 47.25,
+          "p30": 51.0,
+          "p50": 72.5,
+          "p75": 111.0,
+          "p90": 140.0,
+          "p99": 193.95,
+          "max": 207.0
+        },
+        "length": {
+          "min": 1047.0,
+          "p10": 1049.0,
+          "p25": 1049.0,
+          "p30": 1049.0,
+          "p50": 1049.0,
+          "p75": 1050.0,
+          "p90": 1050.0,
+          "p99": 1050.0,
+          "max": 1050.0
+        },
+        "stay_share": {
+          "min": 0.02,
+          "p10": 0.0372,
+          "p25": 0.0431,
+          "p30": 0.0443,
+          "p50": 0.0553,
+          "p75": 0.0656,
+          "p90": 0.0772,
+          "p99": 0.1399,
+          "max": 0.1819
+        },
+        "pos_stuck_share": {
+          "min": 0.0,
+          "p10": 0.0,
+          "p25": 0.0,
+          "p30": 0.0,
+          "p50": 0.0012,
+          "p75": 0.0101,
+          "p90": 0.0184,
+          "p99": 0.1977,
+          "max": 0.3295
+        }
+      },
+      "loop_closure": {
+        "R112_exc256_lag400": {
+          "positive_steps": 14387,
+          "eligible_history_steps": 45502,
+          "rate_over_all": 0.298,
+          "rate_over_eligible": 0.3162
+        },
+        "R64_exc256_lag400": {
+          "positive_steps": 10961,
+          "eligible_history_steps": 45502,
+          "rate_over_all": 0.2271,
+          "rate_over_eligible": 0.2409
+        },
+        "R48_exc256_lag400": {
+          "positive_steps": 9380,
+          "eligible_history_steps": 45502,
+          "rate_over_all": 0.1943,
+          "rate_over_eligible": 0.2061
+        },
+        "R112_exc256_lag200": {
+          "positive_steps": 10669,
+          "eligible_history_steps": 45502,
+          "rate_over_all": 0.221,
+          "rate_over_eligible": 0.2345
+        }
+      },
+      "loop_closure_R112_by_variant": {
+        "newmap_MAP03": {
+          "rate_over_all": 0.2919,
+          "rate_over_eligible": 0.3011,
+          "steps": 2100
+        },
+        "newmap_MAP04": {
+          "rate_over_all": 0.0624,
+          "rate_over_eligible": 0.0687,
+          "steps": 2099
+        },
+        "newmap_MAP06": {
+          "rate_over_all": 0.3202,
+          "rate_over_eligible": 0.3328,
+          "steps": 2099
+        },
+        "newmap_MAP07": {
+          "rate_over_all": 0.3543,
+          "rate_over_eligible": 0.3654,
+          "steps": 2100
+        },
+        "newmap_MAP08": {
+          "rate_over_all": 0.1397,
+          "rate_over_eligible": 0.162,
+          "steps": 2097
+        },
+        "newmap_MAP10": {
+          "rate_over_all": 0.2973,
+          "rate_over_eligible": 0.3091,
+          "steps": 2099
+        },
+        "newmap_MAP11": {
+          "rate_over_all": 0.2549,
+          "rate_over_eligible": 0.2693,
+          "steps": 2099
+        },
+        "newmap_MAP12": {
+          "rate_over_all": 0.3049,
+          "rate_over_eligible": 0.312,
+          "steps": 2099
+        },
+        "newmap_MAP13": {
+          "rate_over_all": 0.042,
+          "rate_over_eligible": 0.0496,
+          "steps": 2095
+        },
+        "newmap_MAP14": {
+          "rate_over_all": 0.327,
+          "rate_over_eligible": 0.3482,
+          "steps": 2098
+        },
+        "newmap_MAP15": {
+          "rate_over_all": 0.4076,
+          "rate_over_eligible": 0.4172,
+          "steps": 2100
+        },
+        "newmap_MAP16": {
+          "rate_over_all": 0.4578,
+          "rate_over_eligible": 0.4722,
+          "steps": 2099
+        },
+        "newmap_MAP18": {
+          "rate_over_all": 0.3311,
+          "rate_over_eligible": 0.3415,
+          "steps": 2099
+        },
+        "newmap_MAP19": {
+          "rate_over_all": 0.3832,
+          "rate_over_eligible": 0.4083,
+          "steps": 2098
+        },
+        "newmap_MAP20": {
+          "rate_over_all": 0.3216,
+          "rate_over_eligible": 0.3343,
+          "steps": 2099
+        },
+        "newmap_MAP21": {
+          "rate_over_all": 0.171,
+          "rate_over_eligible": 0.1898,
+          "steps": 2099
+        },
+        "newmap_MAP22": {
+          "rate_over_all": 0.1711,
+          "rate_over_eligible": 0.1837,
+          "steps": 2098
+        },
+        "newmap_MAP24": {
+          "rate_over_all": 0.3167,
+          "rate_over_eligible": 0.3266,
+          "steps": 2100
+        },
+        "newmap_MAP25": {
+          "rate_over_all": 0.4636,
+          "rate_over_eligible": 0.4744,
+          "steps": 2099
+        },
+        "newmap_MAP26": {
+          "rate_over_all": 0.501,
+          "rate_over_eligible": 0.5292,
+          "steps": 2098
+        },
+        "newmap_MAP28": {
+          "rate_over_all": 0.2273,
+          "rate_over_eligible": 0.246,
+          "steps": 2099
+        },
+        "newmap_MAP29": {
+          "rate_over_all": 0.367,
+          "rate_over_eligible": 0.4006,
+          "steps": 2098
+        },
+        "newmap_MAP30": {
+          "rate_over_all": 0.341,
+          "rate_over_eligible": 0.3573,
+          "steps": 2100
+        }
+      },
+      "fp16_cache_gb_all": 0.587,
+      "fp16_cache_gb_after_30pct_drop": 0.411
+    }
+  },
+  "totals": {
+    "episodes": 538,
+    "total_steps": 564517,
+    "cache_bytes_per_step_fp16": 13056,
+    "fp16_cache_gb_all": 6.864,
+    "fp16_cache_gb_after_30pct_drop": 4.805
+  }
+}
