@@ -587,6 +587,8 @@ class FastLoopNetV6(nn.Module):
         if aux and self.ego_on:
             out['ego_visited'], out['ego_path'] = torch.split(self.ego(h), [EGO_VISITED, EGO_OUT - EGO_VISITED],
                                                               dim=-1)
+        if aux:  # the v6.1 VICReg target, with its graph; losses read model.last_plan_pre too
+            out['plan_pre'] = self.last_plan_pre
         return self.policy_logits(z), out or None
 
     def forward(self, frames, vec, h=None, first=None, match_first=None, prev_actions=None):
