@@ -331,5 +331,18 @@ def test_v6_1050_steps_stay_finite_and_in_range():
         assert torch.isfinite(logits).all() and torch.isfinite(h).all()
         d = m.last_diag
         assert 0.85 <= d['alpha_hot'] <= 0.96 and 0.995 <= d['alpha_cold'] <= 0.9995
+        assert 0.0 < d['eta_cold'] <= 0.15 + 1e-9  # the cold update-rate cap
     assert math.isfinite(d['w_hot_norm']) and math.isfinite(d['w_cold_norm'])
-    assert d['w_hot_norm'] < 1e3 and d['w_cold_norm'] < 1e3 and d['s_cold_norm'] < 1e4
+    assert d['w_hot_norm'] < 1e3 and d['w_cold_norm'] < 4.0 and d['s_cold_norm'] < 1.0
+
+
+def test_v6_eta_cold_cap_and_legacy_checkpoint():
+    from doomagent.dm.model import net_from_state
+    torch.manual_seed(0)
+    m = _v6()
+    assert m.mem.eta_cold_max == pytest.approx(0.15)
+    assert abs(m.reset_cold_eta() - 0.075) < 1e-9
+    sd = {k: v.clone() for k, v in m.state_dict().items()}
+    sd.pop('mem.eta_cold_max_buf')  # v6 checkpoints before the cold fix have no cap buffer
+    legacy = net_from_state(sd)
+    assert legacy.mem.eta_cold_max == pytest.approx(0.5)

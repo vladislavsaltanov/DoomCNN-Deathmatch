@@ -406,6 +406,7 @@ def net_from_state(state, cfg=DM, memory=None):
                              n_branches=state['planner.branch_emb'].shape[1],
                              n_heads=int(state['planner.n_heads_buf']),
                              chunk=int(state['mem.chunk_size']),
+                             eta_cold_max=float(state.get('mem.eta_cold_max_buf', 0.5)),  # legacy v6 ckpt: 0.5
                              pool=pool_from_state(state), ego='ego.weight' in state)
     if 'fast_mem.W0' in state:
         from doomagent.dm.fastloop import FastLoopNet
@@ -428,5 +429,9 @@ def net_from_state(state, cfg=DM, memory=None):
 def load_model(path, cfg=DM, map_location='cpu'):
     d = torch.load(path, map_location=map_location)
     m = net_from_state(d['state'], cfg, d['memory'])
-    m.load_state_dict(d['state'])
+    state = d['state']
+    if 'mem.eta_cold_max_buf' in m.state_dict() and 'mem.eta_cold_max_buf' not in state:
+        # v6 checkpoints saved before the cold fix carry no cap buffer: keep the legacy 0.5 that net_from_state chose
+        state = {**state, 'mem.eta_cold_max_buf': m.state_dict()['mem.eta_cold_max_buf']}
+    m.load_state_dict(state)
     return m

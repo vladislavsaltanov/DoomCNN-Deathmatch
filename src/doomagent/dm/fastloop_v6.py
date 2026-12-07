@@ -79,11 +79,15 @@ class DualFastWeightMemory(nn.Module):
     """
 
     def __init__(self, d_vis: int = 512, d_hot: int = 64, d_cold: int = 128, l1_dim: int = 64,
-                 action_dim: int = N_LOGITS, chunk: int = 8, delta_hot: float = 1.0, delta_cold: float = 1.0):
+                 action_dim: int = N_LOGITS, chunk: int = 8, delta_hot: float = 1.0, delta_cold: float = 1.0,
+                 eta_cold_max: float = 0.15):
         super().__init__()
         self.d_vis, self.d_hot, self.d_cold, self.chunk = d_vis, d_hot, d_cold, int(chunk)
         self.delta_hot, self.delta_cold = delta_hot, delta_cold
+        self.eta_cold_max = float(eta_cold_max)
         self.register_buffer('chunk_size', torch.tensor(float(chunk)), persistent=True)
+        # persisted so an old checkpoint keeps the cap it was trained with (v6 before the cold fix used 0.5)
+        self.register_buffer('eta_cold_max_buf', torch.tensor(float(eta_cold_max)), persistent=True)
         self.W0_hot = nn.Parameter(0.02 * torch.randn(1, d_hot, d_hot))
         self.W0_cold = nn.Parameter(0.02 * torch.randn(1, d_cold, d_cold))
         self.proj_k_hot = nn.Linear(d_vis + l1_dim + action_dim, d_hot)
@@ -97,7 +101,7 @@ class DualFastWeightMemory(nn.Module):
         self.gate_alpha_hot = nn.Linear(d_vis + 1, 1)   # 0.85 + 0.11 * sigmoid, start 0.905
         self.gate_eta_hot = nn.Linear(d_vis + 1, 1)     # 0.5 * sigmoid, start 0.30
         self.gate_alpha_cold = nn.Linear(d_vis + 1, 1)  # 0.995 + 0.0045 * sigmoid, start 0.99725
-        self.gate_eta_cold = nn.Linear(d_vis + 1, 1)    # 0.5 * sigmoid, start 0.10
+        self.gate_eta_cold = nn.Linear(d_vis + 1, 1)    # eta_cold_max * sigmoid, start 0.03 (0.075 after reset)
         self.gate_beta_cold = nn.Linear(d_vis + 1, 1)   # 0.5 + 0.4 * sigmoid, start 0.70
         nn.init.zeros_(self.gate_alpha_hot.weight)
         nn.init.zeros_(self.gate_alpha_hot.bias)
@@ -180,7 +184,7 @@ class DualFastWeightMemory(nn.Module):
                 alpha_hot = 0.85 + 0.11 * torch.sigmoid(self.gate_alpha_hot(g_in_hot))
                 eta_hot = 0.5 * torch.sigmoid(self.gate_eta_hot(g_in_hot))
                 alpha_step = 0.995 + 0.0045 * torch.sigmoid(self.gate_alpha_cold(g_in_cold))
-                eta_cold = 0.5 * torch.sigmoid(self.gate_eta_cold(g_in_cold))
+                eta_cold = self.eta_cold_max * torch.sigmoid(self.gate_eta_cold(g_in_cold))
                 beta_cold = 0.5 + 0.4 * torch.sigmoid(self.gate_beta_cold(g_in_cold))
 
                 if not self.freeze_hot:
@@ -194,7 +198,9 @@ class DualFastWeightMemory(nn.Module):
                     cnt = cnt + valid.float()
                     fire = cnt >= self.chunk
                     G = M_buf / self.chunk
-                    S_new = beta_cold.view(B, 1, 1) * S_cold + G
+                    # true EMA momentum: the (1 - beta) factor keeps the steady-state gain at 1, not 1/(1-beta)
+                    S_new = (beta_cold.view(B, 1, 1) * S_cold
+                             + (1.0 - beta_cold).view(B, 1, 1) * G)
                     alpha_chunk = alpha_step.view(B, 1, 1) ** self.chunk
                     W_new = alpha_chunk * W_cold + (1.0 - alpha_chunk) * W0_cold + S_new
                     W_cold = torch.where(fire.view(B, 1, 1), W_new, W_cold)
@@ -305,7 +311,7 @@ class FastLoopNetV6(nn.Module):
     def __init__(self, cfg=DM, aux: bool = False, spatial: bool = False, hidden: int = 512,
                  d_hot: int = 64, d_cold: int = 128, d_plan: int = 128, n_branches: int = 8,
                  n_heads: int = 4, num_loops: int = 4, pool: str = 'flatten', ego: bool = False,
-                 chunk: int = 8):
+                 chunk: int = 8, eta_cold_max: float = 0.15):
         super().__init__()
         self.memory, self.aux_on, self.spatial_on, self.ego_on = True, aux, spatial, ego
         self.rnn_kind, self.hidden, self.pool_kind, self.residual = 'rg_lru', hidden, pool, False
@@ -339,7 +345,7 @@ class FastLoopNetV6(nn.Module):
 
         self.l1 = TemporalWindowL1(self.d_vis, 64, L1_STACK)
         self.mem = DualFastWeightMemory(self.d_vis, d_hot=d_hot, d_cold=d_cold, l1_dim=64,
-                                        action_dim=N_LOGITS, chunk=chunk)
+                                        action_dim=N_LOGITS, chunk=chunk, eta_cold_max=eta_cold_max)
         self.proj_z = nn.Linear(self.d_vis, d_plan)
         self.proj_l1 = nn.Linear(64, d_plan)
         self.planner = LoopedDualMemoryPlanner(d_plan, d_hot, n_branches=n_branches, n_heads=n_heads,
@@ -419,6 +425,12 @@ class FastLoopNetV6(nn.Module):
             if isinstance(mod, nn.modules.batchnorm._BatchNorm):
                 mod.eval()
         return frozen
+
+    def reset_cold_eta(self):
+        """[Query] Put the cold update-rate gate back at its fresh init: eta_cold = eta_cold_max * 0.5."""
+        nn.init.zeros_(self.mem.gate_eta_cold.weight)
+        nn.init.zeros_(self.mem.gate_eta_cold.bias)
+        return float(self.mem.eta_cold_max * 0.5)
 
     def encode(self, frames: torch.Tensor) -> torch.Tensor:
         """[Query] Encode (N, stack, H, W) frames into (N, d_vis) visual embeddings."""

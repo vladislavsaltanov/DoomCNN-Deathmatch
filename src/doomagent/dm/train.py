@@ -193,7 +193,7 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
           rnn='gru', hidden=512, rnn_residual=False, memory_dropout=0.0, no_map_pose=False, pool='flatten',
           aug_shift=0, aug_jitter=0.0, ego_w=0.0, arch='dmnet', fastloop_loops=4, plan_drop=0.0, plan_gate=False,
           decoupled_plan=False, reflex_w=0.0, ttt_w=0.0, d_fast=None, seq_matches=False, fastloop_v6=False,
-          freeze_system1=False, plan_gate_lr_mult=1.0, save_each=False):
+          freeze_system1=False, plan_gate_lr_mult=1.0, save_each=False, eta_cold_max=None, reset_cold_eta=False):
     assert kind in ('m0', 'm1')
     torch.manual_seed(seed)
     dev, memory = pick_device(), kind == 'm1'
@@ -267,6 +267,15 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
         init_from(model, load_model(init, cfg).state_dict())  # a start without spatial heads gets fresh ones
     if conv_init:
         load_conv(model, conv_init)
+    if eta_cold_max is not None:
+        if not hasattr(model, 'mem') or not hasattr(model.mem, 'eta_cold_max'):
+            raise ValueError('--eta-cold-max is for FastLoopNet v6')
+        model.mem.eta_cold_max = float(eta_cold_max)
+        model.mem.eta_cold_max_buf.fill_(float(eta_cold_max))
+    if reset_cold_eta:
+        if not hasattr(model, 'reset_cold_eta'):
+            raise ValueError('--reset-cold-eta is for FastLoopNet v6')
+        model.reset_cold_eta()
     if freeze_system1:
         if not hasattr(model, 'freeze_system1'):
             raise ValueError('--freeze-system1 is for FastLoopNet v6')
@@ -290,6 +299,7 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
                   plan_drop=plan_drop, plan_gate=plan_gate, decoupled_plan=decoupled_plan, reflex_w=reflex_w,
                   ttt_w=ttt_w, d_fast=d_fast, seq_matches=seq_matches, fastloop_v6=fastloop_v6,
                   freeze_system1=freeze_system1, plan_gate_lr_mult=plan_gate_lr_mult, save_each=save_each,
+                  eta_cold_max=eta_cold_max, reset_cold_eta=reset_cold_eta,
                   val=[(v.name, len(s)) for v, s in val], train_files=train_files,
                   holdout_files=hold_files)
     live, log, best, t0, stop = Live(out, n_batches, epochs), [], -float('inf'), time.time(), False
@@ -482,6 +492,10 @@ if __name__ == '__main__':  # loader and evaluation processes re-import this fil
                     help='v6 BC: plan_gate lr multiplier (default 1.0; PPO uses its own flag)')
     ap.add_argument('--save-each', action='store_true',
                     help='save <out>_ep<epoch>.pt at every logged epoch')
+    ap.add_argument('--eta-cold-max', type=float, default=None,
+                    help='v6: override the cold update-rate cap (old checkpoints keep their 0.5)')
+    ap.add_argument('--reset-cold-eta', action='store_true',
+                    help='v6: reset gate_eta_cold to its fresh init (eta_cold = eta_cold_max / 2)')
     ap.add_argument('--decoupled-plan', action='store_true',
                     help='FastLoop v5: reflex heads + loop residual only on move/turn, stop-grad to the CNN')
     ap.add_argument('--seq-matches', action='store_true',
@@ -510,7 +524,8 @@ if __name__ == '__main__':  # loader and evaluation processes re-import this fil
                                    decoupled_plan=a.decoupled_plan, reflex_w=a.reflex_w, ttt_w=a.ttt_w,
                                    d_fast=a.d_fast, seq_matches=a.seq_matches, fastloop_v6=a.fastloop_v6,
                                    freeze_system1=a.freeze_system1, plan_gate_lr_mult=a.plan_gate_lr_mult,
-                                   save_each=a.save_each,
+                                   save_each=a.save_each, eta_cold_max=a.eta_cold_max,
+                                   reset_cold_eta=a.reset_cold_eta,
                                    workers=a.workers, eval_workers=a.eval_workers,
                                    max_minutes=a.max_minutes, live_dir=None if a.no_live else 'runs/dm/live',
                                    aux_w=a.aux, spatial_w=a.spatial,
