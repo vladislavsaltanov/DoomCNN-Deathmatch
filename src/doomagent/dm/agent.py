@@ -45,11 +45,13 @@ class DMAgent:
     def _step(self, frames, vec, first):
         n = int(self.reset_every_step)  # True: every step; N: the memory is emptied after every N steps
         is_fastloop = getattr(self.model, 'arch', 'dmnet') == 'fastloop'
-        if (not is_fastloop and first) or (n and self.since_reset >= n):
+        is_cl = getattr(self.model, 'arch', 'dmnet') == 'corticalloop'
+        is_episodic = is_fastloop or is_cl
+        if (not is_episodic and first) or (n and self.since_reset >= n):
             self.h, self.since_reset = None, 0  # a new life starts with an empty memory
             self._match_start = True
             self._prev_action = None
-        if is_fastloop and self.reset_on_death and first:
+        if is_episodic and self.reset_on_death and first:
             self.h = None  # ablation: W_t -> W0 at every death
             self._match_start = True
             self._prev_action = None
@@ -57,6 +59,15 @@ class DMAgent:
         f = torch.from_numpy(np.ascontiguousarray(frames))[None, None].to(self.dev)
         v = torch.as_tensor(np.asarray(vec, np.float32))[None, None].to(self.dev)
         m = self.model
+        if is_cl:
+            first_t = torch.tensor([[bool(first)]], device=self.dev)
+            mfirst_t = torch.tensor([[bool(self._match_start or self.h is None)]], device=self.dev)
+            h_s1, h_out, _, _ = m.encode_features(f, v, self.h, prev_actions=self._prev_action,
+                                                  first=first_t, match_first=mfirst_t)
+            logits = m.decode_logits(h_s1, zero_plan=self.zero_plan)[0, 0].float()
+            self._match_start = False
+            self.h = h_out
+            return logits, h_s1[0, 0], h_s1, None, None
         if is_fastloop:
             first_t = torch.tensor([[bool(first)]], device=self.dev)
             mfirst_t = torch.tensor([[bool(self._match_start or self.h is None)]], device=self.dev)
@@ -82,7 +93,7 @@ class DMAgent:
     def act(self, frames, vec, first):
         # (move, turn, fire, weapon): the most likely value of each head
         act = tuple(int(lg.argmax()) for lg in split_logits(self._step(frames, vec, first)[0]))
-        if getattr(self.model, 'arch', 'dmnet') == 'fastloop':
+        if getattr(self.model, 'arch', 'dmnet') in ('fastloop', 'corticalloop'):
             self._prev_action = torch.tensor([[act]], device=self.dev, dtype=torch.long)
         return act
 
@@ -90,7 +101,7 @@ class DMAgent:
         logits, feat, hid, z, prev = self._step(frames, vec, first)
         probs = [torch.softmax(lg, 0).cpu().numpy() for lg in split_logits(logits)]
         act = tuple(int(p.argmax()) for p in probs)
-        if getattr(self.model, 'arch', 'dmnet') == 'fastloop':
+        if getattr(self.model, 'arch', 'dmnet') in ('fastloop', 'corticalloop'):
             self._prev_action = torch.tensor([[act]], device=self.dev, dtype=torch.long)
         cpu = lambda t: None if t is None else t.reshape(-1).cpu().numpy()  # noqa: E731
         return dict(action=act, probs=probs, feat=cpu(feat), h=cpu(hid),
@@ -141,9 +152,10 @@ class DMChooser:
         return act
 
     def take_trace(self):
-        out = dict(feat=np.array(self._feat, np.float16).reshape(-1, 512),
+        dim = len(self._feat[0]) if self._feat else int(getattr(getattr(self.agent, 'model', None), 'hidden', 512))
+        out = dict(feat=np.array(self._feat, np.float16).reshape(-1, dim),
                    h=(np.array(self._h, np.float16).reshape(len(self._h), -1) if self._h
-                      else np.zeros((0, 512), np.float16)) if self.memory else None)
+                      else np.zeros((0, dim), np.float16)) if self.memory else None)
         self._feat, self._h = [], []
         return out
 

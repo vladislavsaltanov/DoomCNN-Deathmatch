@@ -193,14 +193,18 @@ def split_logits(logits):
     return list(torch.split(logits, HEAD_SIZES, dim=-1))
 
 
-def bc_loss(logits, actions, mask, weights=(1.0, 1.0, 1.0, 1.0)):
+def bc_loss(logits, actions, mask, weights=(1.0, 1.0, 1.0, 1.0), label_smoothing=0.0, sample_weight=None):
     # sum over the heads of the cross-entropy over the steps in mask; actions (..., 4)
-    m = mask.reshape(-1).float()
+    m_bool = mask.reshape(-1).bool()
+    m = m_bool.float()
+    w = m if sample_weight is None else (m * sample_weight.reshape(-1).float().to(m.device))
     n = m.sum().clamp_min(1.0)
-    loss, parts, all_ok = 0.0, {}, torch.ones_like(m, dtype=torch.bool)
+    wn = w.sum().clamp_min(1.0)
+    loss, parts, all_ok = 0.0, {}, torch.ones_like(m_bool)
     for k, (name, lg) in enumerate(zip(HEADS, split_logits(logits))):
         a = actions[..., k].reshape(-1)
-        ce = (F.cross_entropy(lg.reshape(-1, lg.shape[-1]), a, reduction='none') * m).sum() / n
+        ce = (F.cross_entropy(lg.reshape(-1, lg.shape[-1]), a, reduction='none',
+                              label_smoothing=float(label_smoothing)) * w).sum() / wn
         ok = lg.reshape(-1, lg.shape[-1]).argmax(1) == a
         all_ok &= ok
         loss = loss + weights[k] * ce
@@ -398,7 +402,13 @@ def init_from(model, state):
 
 
 def net_from_state(state, cfg=DM, memory=None):
-    # a DMNet, FastLoopNet (v3-v5) or FastLoopNetV6 shaped like a state dict
+    # a DMNet, FastLoopNet (v3-v5), FastLoopNetV6 or CorticalLoop shaped like a state dict
+    if 'swa.w_q.weight' in state:
+        from doomagent.dm.corticalloop import CorticalLoop
+        pool_k = (10, 1) if state['vis_proj.0.weight'].shape[1] > 1700 else (10, 2)
+        return CorticalLoop(cfg, in_channels=state['backbone.conv1.weight'].shape[1],
+                            aux='aux.weight' in state, aux_chunk='aux_chunk.weight' in state,
+                            aim_pool_kernel=pool_k)
     if 'mem.W0_hot' in state:
         from doomagent.dm.fastloop_v6 import FastLoopNetV6
         return FastLoopNetV6(cfg, aux='aux.weight' in state, spatial='spatial.weight' in state,

@@ -9,6 +9,7 @@ from doomagent.dm.actions import MOVE_MIRROR, TURN_MIRROR
 from doomagent.dm.auxtargets import (AUX_SIZES, DEPTH_SHAPE, ENEMY_X_BINS, ITEM_KINDS, heading_bin,
                                      pos_cell, pose_targets_valid)
 from doomagent.dm.config import DM
+from doomagent.dm.corticalloop_ops import compute_bc_sample_weights, future_action_targets
 from doomagent.dm.spatial import GOAL_BINS, MAP_N, MOTION_MIRROR, ODO_K, ego_horizons, ego_targets, spatial_targets
 
 MOVE_T, TURN_T = torch.tensor(MOVE_MIRROR), torch.tensor(TURN_MIRROR)
@@ -82,16 +83,24 @@ SP_STEP = ('sp_map', 'sp_map_ok', 'sp_odo', 'sp_odo_ok', 'sp_fut', 'sp_fut_ok', 
 
 class _Matches(Dataset):
     # labels in RAM; frames through memmaps opened lazily in each loader process
-    def __init__(self, files, stack):
+    def __init__(self, files, stack, k_future=0, event_weights=False):
         self.stack, self.files, self._mm = stack, list(files), {}
+        self.k_future, self.event_weights = int(k_future), bool(event_weights)
         self.eps = []
         for p in self.files:
             with np.load(p) as z:  # deterministic handle close; the loaded label arrays stay in RAM
                 executed = z['executed'] if 'executed' in z.files else z['actions']
-                self.eps.append(dict(actions=z['actions'], executed=executed, vec=z['vec'].astype(np.float32),
-                                     first=z['first'], starts=life_starts(z['first']), pose=np.asarray(z['pose'], np.float64),
-                                     **_aux(z),
-                                     **spatial_targets(z)))
+                ep = dict(actions=z['actions'], executed=executed, vec=z['vec'].astype(np.float32),
+                          first=z['first'], starts=life_starts(z['first']), pose=np.asarray(z['pose'], np.float64),
+                          **_aux(z),
+                          **spatial_targets(z))
+                if self.k_future > 0:
+                    ep['fut_act'], ep['fut_ok'] = future_action_targets(z['actions'], z['first'], k=self.k_future)
+                if self.event_weights:
+                    ep['sample_weight'] = compute_bc_sample_weights(
+                        z['first'], executed, z['pose'], z['stats'], z['counters'], z['bot_visible'], z['weapon']
+                    )
+                self.eps.append(ep)
 
     def __getstate__(self):
         return dict(self.__dict__, _mm={})
@@ -137,8 +146,9 @@ class MatchSegments(_Matches):
     # frames, the window's L + stack - 1 distinct frames 'uframes' and the stack indices 'fidx' into them
     # (expand_frames), a quarter of the reading, copying and augmenting. ego: also the egocentric memory targets
     # (dm.spatial.ego_targets) of every step, from the window's own poses
-    def __init__(self, files, seg_len=DM.seg_len, burn_in=DM.burn_in, stack=DM.stack, compact=False, ego=False):
-        super().__init__(files, stack)
+    def __init__(self, files, seg_len=DM.seg_len, burn_in=DM.burn_in, stack=DM.stack, compact=False, ego=False,
+                 k_future=0, event_weights=False):
+        super().__init__(files, stack, k_future=k_future, event_weights=event_weights)
         self.seg_len, self.compact, self.ego, self.burn_in = seg_len, compact, ego, burn_in
         if ego:
             ego_horizons(seg_len, burn_in)
@@ -187,6 +197,15 @@ class MatchSegments(_Matches):
                 pad = np.zeros((L,) + src.shape[1:], src.dtype)
                 pad[:e - s] = src
                 out[k] = torch.from_numpy(pad)
+        if 'fut_act' in ep:
+            fa = np.zeros((L,) + ep['fut_act'].shape[1:], np.int64)
+            fok = np.zeros((L,) + ep['fut_ok'].shape[1:], bool)
+            fa[:e - s], fok[:e - s] = ep['fut_act'][s:e], ep['fut_ok'][s:e]
+            out['fut_act'], out['fut_ok'] = torch.from_numpy(fa), torch.from_numpy(fok)
+        if 'sample_weight' in ep:
+            sw = np.zeros(L, np.float32)
+            sw[:e - s] = ep['sample_weight'][s:e]
+            out['sample_weight'] = torch.from_numpy(sw)
         return out
 
     def _stacked(self, fr, starts, s, e):
@@ -225,9 +244,10 @@ class SequentialMatchLoader(MatchSegments):
     gets h_out.detach() between chunks; a group starts from the model's init state.
     """
 
-    def __init__(self, files, seg_len=DM.seg_len, stack=DM.stack, bs=16, dir_weights=None, seed=0, compact=True):
-        super().__init__(files, seg_len, 0, stack, compact=compact)
-        self.bs = bs
+    def __init__(self, files, seg_len=DM.seg_len, stack=DM.stack, bs=16, dir_weights=None, seed=0,
+                 compact=True, k_future=0, event_weights=False, hflip=True):
+        super().__init__(files, seg_len, 0, stack, compact=compact, k_future=k_future, event_weights=event_weights)
+        self.bs, self.hflip = bs, bool(hflip)
         self.schedule = self._schedule(dir_weights, seed)
         self.groups = [self.schedule[i:i + bs] for i in range(0, len(self.schedule), bs)]
         self.n_batches = sum(max(self._n_chunks(m) for m in g) for g in self.groups)
@@ -279,7 +299,7 @@ class SequentialMatchLoader(MatchSegments):
     def epoch(self, seed):
         rng = np.random.default_rng(seed)
         for g in self.groups:
-            flips = [bool(rng.random() < 0.5) for _ in g]
+            flips = [bool(rng.random() < 0.5) if self.hflip else False for _ in g]
             n = max(self._n_chunks(m) for m in g)
             last = [self._chunk(m, self._n_chunks(m) - 1, False) for m in g]
             try:
@@ -298,6 +318,10 @@ class SequentialMatchLoader(MatchSegments):
                             z['valid'] = torch.zeros_like(z['valid'])
                             z['first'] = torch.zeros_like(z['first'])
                             z['match_first'] = torch.zeros_like(z['match_first'])
+                            if 'sample_weight' in z:
+                                z['sample_weight'] = torch.zeros_like(z['sample_weight'])
+                            if 'fut_ok' in z:
+                                z['fut_ok'] = torch.zeros_like(z['fut_ok'])
                         lanes.append(self._sample(z))
                     yield default_collate(lanes)
             finally:  # a finished group is never revisited in this epoch: drop its maps (~1.2 GB per 16)
@@ -327,6 +351,11 @@ def mirror_batch(b):
         p[..., 0] = MOVE_T.to(p.device)[p[..., 0]]
         p[..., 1] = TURN_T.to(p.device)[p[..., 1]]
         out['prev_action'] = p
+    if 'fut_act' in b:
+        fa = b['fut_act'].clone()
+        fa[..., 0] = MOVE_T.to(fa.device)[fa[..., 0]]
+        fa[..., 1] = TURN_T.to(fa.device)[fa[..., 1]]
+        out['fut_act'] = fa
     if 'aux_x' in b:  # the enemy column flips; the map cell and heading of a mirrored world do not exist
         out['aux_x'] = torch.where(b['aux_x'] >= 0, ENEMY_X_BINS - 1 - b['aux_x'], b['aux_x'])
         out['aux_pos'] = torch.full_like(b['aux_pos'], -1)

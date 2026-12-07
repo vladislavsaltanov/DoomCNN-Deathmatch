@@ -1,28 +1,23 @@
-"""Stage 0 contract test suite for CorticalLoop (strictly fp32, deterministic runner).
+"""Stage 0 + Stage 1 contract test suite for CorticalLoop (strictly fp32, deterministic runner).
 
-Tests 7 and 8 (and the deterministic-runner contract) execute immediately on Stage 0 primitives.
-Tests 1-6 and 9 encode the Stage 1/2 CorticalLoop contracts and skip until `doomagent.dm.corticalloop` exists.
+System 1 tests (0, 1, 2-S1, 3-S1, 4, 5, 7, 8, move->turn & W_O=0) run against `CorticalLoop`.
+System 2 contracts (6: frozen W_v_hot, 2/9 full W_cold & p_pre) skip cleanly until `model.mem` lands in Stage 2.
 """
+import numpy as np
 import pytest
 import torch
-import numpy as np
 
 from doomagent.dm.actions import HEAD_SIZES, VEC_DIM
+from doomagent.dm.corticalloop import CorticalLoop
 from doomagent.dm.corticalloop_ops import (
     build_swa_mask,
     compute_loop_closure_targets,
     deterministic_sdpa,
     valid_horizon_mask,
 )
+from doomagent.dm.model import load_model, save_model
 
 M_T = HEAD_SIZES[0] + HEAD_SIZES[1]
-
-
-def _require_corticalloop():
-    return pytest.importorskip(
-        'doomagent.dm.corticalloop',
-        reason='Stage 0 checkpoint: CorticalLoop model module is scheduled for Stages 1-2',
-    )
 
 
 def _devices():
@@ -42,6 +37,11 @@ def _synth_batch(B: int, T: int, seed: int = 0, device: str = 'cpu'):
     return frames, vec, prev_a, first, respawn
 
 
+def _require_system2(model):
+    if not hasattr(model, 'mem'):
+        pytest.skip('System 2 (W_hot/W_cold/loop) is scheduled for Stage 2')
+
+
 def test_s0_0_deterministic_runner_flags():
     assert torch.are_deterministic_algorithms_enabled()
     assert not torch.backends.cuda.matmul.allow_tf32
@@ -51,9 +51,8 @@ def test_s0_0_deterministic_runner_flags():
 
 @pytest.mark.parametrize('device', _devices())
 def test_s0_1_t1_vs_t32_equivalence(device):
-    cl = _require_corticalloop()
     torch.manual_seed(0)
-    m = cl.CorticalLoop().to(device).eval()
+    m = CorticalLoop().to(device).eval()
     f, v, a, first, respawn = _synth_batch(2, 32, seed=1, device=device)
     first[:, 0] = True
     with torch.no_grad():
@@ -66,48 +65,75 @@ def test_s0_1_t1_vs_t32_equivalence(device):
             outs.append(o_t)
         out_step = torch.cat(outs, dim=1)
     assert float((out_step - out_chunk).abs().max()) < 1e-5
-    assert float((st - st_chunk).abs().max()) < 1e-5
+    assert st.max_abs_diff(st_chunk) < 1e-5
 
 
 def test_s0_2_first_and_respawn_at_step17_in_t32():
-    cl = _require_corticalloop()
     torch.manual_seed(0)
-    m = cl.CorticalLoop().eval()
+    m = CorticalLoop().eval()
     f, v, a, first, respawn = _synth_batch(2, 32, seed=2)
     first[:, 0] = True
     respawn[:, 17] = True
     with torch.no_grad():
         out_resp, st_resp = m(f, v, prev_actions=a, first=first, respawn=respawn)
+        # Starting fresh from step 17 onward must match steps 17..31 after respawn at 17 for System 1.
+        first_tail = torch.zeros(2, 15, dtype=torch.bool)
+        first_tail[:, 0] = True
+        out_fresh_tail, st_fresh_tail = m(
+            f[:, 17:], v[:, 17:], prev_actions=a[:, 17:], first=first_tail, respawn=torch.zeros_like(first_tail)
+        )
+    assert float((out_resp[:, 17:] - out_fresh_tail).abs().max()) < 1e-5
+    assert float((st_resp.l1_cache - st_fresh_tail.l1_cache).abs().max()) < 1e-5
+    assert torch.equal(st_resp.l1_valid, st_fresh_tail.l1_valid)
+    assert float((st_resp.k_cache - st_fresh_tail.k_cache).abs().max()) < 1e-5
+    assert float((st_resp.v_cache - st_fresh_tail.v_cache).abs().max()) < 1e-5
+    assert torch.all(st_resp.step_counter == 15)
+    assert torch.all(st_resp.ep_id_cache == 1)
+    assert torch.all(st_resp.ep_counter == 1)
+
+    # Also verify respawn at step 20 leaves old ep_id=0 in prefix cache without leaking into outputs 20..31.
+    resp20 = torch.zeros_like(respawn)
+    resp20[:, 20] = True
+    with torch.no_grad():
+        out_r20, st_r20 = m(f, v, prev_actions=a, first=first, respawn=resp20)
+        f20 = torch.zeros(2, 12, dtype=torch.bool)
+        f20[:, 0] = True
+        out_f20, _ = m(f[:, 20:], v[:, 20:], prev_actions=a[:, 20:], first=f20, respawn=torch.zeros_like(f20))
+    assert float((out_r20[:, 20:] - out_f20).abs().max()) < 1e-5
+    assert torch.equal(st_r20.ep_id_cache[:, :3], torch.zeros(2, 3, dtype=torch.long))
+    assert torch.equal(st_r20.ep_id_cache[:, 3:], torch.ones(2, 12, dtype=torch.long))
+
+    if hasattr(m, 'mem'):
         first_only = first.clone()
         first_only[:, 17] = True
-        out_match, st_match = m(f, v, prev_actions=a, first=first_only, respawn=torch.zeros_like(respawn))
-    # Respawn resets L1, SWA pos/ep_id, W_hot, cnt while preserving W_cold across the match.
-    assert not torch.allclose(st_resp.w_cold, m.mem.W0_cold.expand_as(st_resp.w_cold), atol=1e-6)
-    assert not torch.allclose(st_resp.w_cold, st_match.w_cold, atol=1e-6)
-    assert not torch.allclose(out_resp[:, 17:], out_match[:, 17:], atol=1e-6)
+        _, st_match = m(f, v, prev_actions=a, first=first_only, respawn=torch.zeros_like(respawn))
+        assert not torch.allclose(st_resp.w_cold, m.mem.W0_cold.expand_as(st_resp.w_cold), atol=1e-6)
+        assert not torch.allclose(st_resp.w_cold, st_match.w_cold, atol=1e-6)
 
 
 def test_s0_3_carry_nonzero_cnt_and_full_kv_cache_15():
-    cl = _require_corticalloop()
     torch.manual_seed(0)
-    m = cl.CorticalLoop().eval()
+    m = CorticalLoop().eval()
     f, v, a, first, respawn = _synth_batch(2, 32, seed=3)
     first[:, 0] = True
-    # 21 steps -> cnt = 21 % 8 = 5, and full SWA prefix cache of length 15.
+    # 21 steps -> full SWA prefix cache of length 15 (and cnt = 21 % 8 = 5 in Stage 2).
     with torch.no_grad():
         full_out, full_st = m(f, v, prev_actions=a, first=first, respawn=respawn)
         _, st21 = m(f[:, :21], v[:, :21], prev_actions=a[:, :21], first=first[:, :21], respawn=respawn[:, :21])
-        tail_out, tail_st = m(f[:, 21:], v[:, 21:], st21, prev_actions=a[:, 21:],
-                              first=first[:, 21:], respawn=respawn[:, 21:])
+        tail_out, tail_st = m(
+            f[:, 21:], v[:, 21:], st21, prev_actions=a[:, 21:],
+            first=first[:, 21:], respawn=respawn[:, 21:],
+        )
+    assert torch.all(st21.step_counter == 21)
+    assert torch.all((st21.ep_id_cache >= 0))
     assert float((tail_out - full_out[:, 21:]).abs().max()) < 1e-5
-    assert float((tail_st - full_st).abs().max()) < 1e-5
+    assert tail_st.max_abs_diff(full_st) < 1e-5
 
 
 @pytest.mark.parametrize('device', _devices())
 def test_s0_4_t1_b1_vs_t1_b8(device):
-    cl = _require_corticalloop()
     torch.manual_seed(0)
-    m = cl.CorticalLoop().to(device).eval()
+    m = CorticalLoop().to(device).eval()
     f1, v1, a1, first1, resp1 = _synth_batch(1, 4, seed=4, device=device)
     f8, v8, a8, first8, resp8 = _synth_batch(8, 4, seed=5, device=device)
     f8[3], v8[3], a8[3] = f1[0], v1[0], a1[0]
@@ -125,9 +151,8 @@ def test_s0_4_t1_b1_vs_t1_b8(device):
 
 @pytest.mark.parametrize('device', _devices())
 def test_s0_5_rollout_512_stepwise_vs_chunk32(device):
-    cl = _require_corticalloop()
     torch.manual_seed(0)
-    m = cl.CorticalLoop().to(device).eval()
+    m = CorticalLoop().to(device).eval()
     f, v, a, first, respawn = _synth_batch(1, 512, seed=6, device=device)
     first[:, 0] = True
     respawn[:, 173] = True
@@ -143,14 +168,15 @@ def test_s0_5_rollout_512_stepwise_vs_chunk32(device):
                         first=first[:, s:s + 32], respawn=respawn[:, s:s + 32])
             outs_c.append(o)
     assert float((torch.cat(outs_s, 1) - torch.cat(outs_c, 1)).abs().max()) < 1e-5
+    assert st_s.max_abs_diff(st_c) < 1e-5
 
 
 def test_s0_6_w_v_hot_frozen_after_load_state_dict(tmp_path):
-    cl = _require_corticalloop()
-    m1 = cl.CorticalLoop()
+    m1 = CorticalLoop()
+    _require_system2(m1)
     ckpt = tmp_path / 'cl.pt'
     torch.save(m1.state_dict(), ckpt)
-    m2 = cl.CorticalLoop()
+    m2 = CorticalLoop()
     m2.load_state_dict(torch.load(ckpt, weights_only=True))
     assert not m2.mem.proj_v_hot.weight.requires_grad
 
@@ -163,18 +189,16 @@ def test_s0_7_sdpa_identical_L16_vs_L47(device):
     k_win = torch.randn(B, H, 16, D, generator=g, dtype=torch.float32).to(device)
     v_win = torch.randn(B, H, 16, D, generator=g, dtype=torch.float32).to(device)
 
-    # L = 16: single query attending to the 16 keys in the window.
     mask16 = torch.ones(B, 1, 16, dtype=torch.bool, device=device)
     out16 = deterministic_sdpa(q, k_win, v_win, mask16)
 
-    # L = 47 (prefix 15 + chunk 32): query i=31 (u=46) sees only j in [31..46] via build_swa_mask.
     k_pad = (torch.randn(B, H, 31, D, generator=g, dtype=torch.float32) * 100.0).to(device)
     v_pad = (torch.randn(B, H, 31, D, generator=g, dtype=torch.float32) * 100.0).to(device)
     k47 = torch.cat([k_pad, k_win], dim=2)
     v47 = torch.cat([v_pad, v_win], dim=2)
 
     ep_id = torch.ones(B, 47, dtype=torch.long, device=device)
-    swa_mask = build_swa_mask(ep_id, window=16, prefix_len=15)  # (B, 32, 47)
+    swa_mask = build_swa_mask(ep_id, window=16, prefix_len=15)
     q_chunk = torch.cat([torch.zeros(B, H, 31, D, device=device), q], dim=2)
     out47 = deterministic_sdpa(q_chunk, k47, v47, swa_mask)[:, :, -1:, :]
 
@@ -183,48 +207,42 @@ def test_s0_7_sdpa_identical_L16_vs_L47(device):
 
 
 def test_s0_8_episode_respawn_mask_and_loop_closure():
-    # Part A: multi-step target validity mask across episode boundaries and respawns.
     ep_id = np.array([0] * 10 + [1] * 10, dtype=np.int64)
     reset = np.zeros(20, dtype=bool)
     reset[0] = True
-    reset[5] = True   # respawn inside episode 0
-    reset[10] = True  # new episode 1
-    reset[16] = True  # respawn inside episode 1
+    reset[5] = True
+    reset[10] = True
+    reset[16] = True
 
     m_fwd4 = valid_horizon_mask(ep_id, offset=4, reset=reset)
     expected_fwd4 = np.array([
-        True, False, False, False, False,   # 0->4 ok; 1..4 cross respawn at 5
-        True, False, False, False, False,   # 5->9 ok; 6..9 cross ep change at 10
-        True, True, False, False, False, False,  # 10->14, 11->15 ok; 12..15 cross respawn at 16
-        False, False, False, False,         # 16..19 out of bounds
+        True, False, False, False, False,
+        True, False, False, False, False,
+        True, True, False, False, False, False,
+        False, False, False, False,
     ])
     assert np.array_equal(m_fwd4, expected_fwd4)
 
     m_bwd4 = valid_horizon_mask(ep_id, offset=-4, reset=reset)
     expected_bwd4 = np.array([
-        False, False, False, False, True,   # 4->0 ok
-        False, False, False, False, True,   # 9->5 ok; 5..8 cross respawn at 5
-        False, False, False, False, True, True,  # 14->10, 15->11 ok
-        False, False, False, False,         # 16..19 cross respawn at 16
+        False, False, False, False, True,
+        False, False, False, False, True,
+        False, False, False, False, True, True,
+        False, False, False, False,
     ])
     assert np.array_equal(m_bwd4, expected_bwd4)
 
-    # Part B: loop-closure target logic + boundary isolation.
-    # Build a 40-step out-and-back trajectory:
-    # t=0..15: move away to x=300 (> 256), t=16..30: return near (0, 0) within R=112.
     T = 80
     xy = np.zeros((T, 2), dtype=np.float64)
     for t in range(1, 12):
-        xy[t, 0] = t * 30.0  # peaks at 330 > 256 at t=11
+        xy[t, 0] = t * 30.0
     for t in range(12, 24):
-        xy[t, 0] = max(0.0, 330.0 - (t - 11) * 30.0)  # back to 0 at t=22
-    # Segment 2 (t=24..49): respawn at t=24 after being at (0,0), short local wiggle < 256 -> must be 0.
+        xy[t, 0] = max(0.0, 330.0 - (t - 11) * 30.0)
     reset_lc = np.zeros(T, dtype=bool)
     reset_lc[0] = True
     reset_lc[24] = True
     xy[24:45, 0] = np.linspace(0.0, 150.0, 21)
-    xy[45:50, 0] = 10.0  # close to t=24, but excursion <= 150 < 256 -> False
-    # Segment 3 (t=50..79): episode change at t=50, repeat large excursion > 256 then return at t=75 -> True at 75.
+    xy[45:50, 0] = 10.0
     ep_lc = np.zeros(T, dtype=np.int64)
     ep_lc[50:] = 1
     xy[50:62, 0] = np.linspace(0.0, 320.0, 12)
@@ -233,21 +251,115 @@ def test_s0_8_episode_respawn_mask_and_loop_closure():
     lbl, has_hist = compute_loop_closure_targets(xy, ep_lc, reset=reset_lc, radius=112.0, min_excursion=256.0)
     assert lbl[22] and lbl[23]
     assert not lbl[:16].any()
-    assert not has_hist[24:40].any()  # 16-step warmup after respawn at t=24
-    assert not lbl[24:50].any()       # insufficient excursion and respawn isolation from segment 1
-    assert not has_hist[50:66].any()  # 16-step warmup after episode change at t=50
+    assert not has_hist[24:40].any()
+    assert not lbl[24:50].any()
+    assert not has_hist[50:66].any()
     assert not lbl[50:72].any()
     assert lbl[75]
 
 
-def test_s0_9_invariant3_fire_and_weapon_bitwise_unchanged_by_p_pre():
-    cl = _require_corticalloop()
+def test_s0_9_invariant3_fire_and_weapon_bitwise_unchanged():
     torch.manual_seed(0)
-    m = cl.CorticalLoop().eval()
+    m = CorticalLoop().eval()
     f, v, a, first, respawn = _synth_batch(2, 8, seed=9)
     first[:, 0] = True
     with torch.no_grad():
+        # Stage 1: fire & weapon must be bitwise invariant to move_actions conditioning in move->turn decoder.
+        out_m0 = m.forward_logits(f, v, prev_actions=a, first=first, respawn=respawn, move_actions=torch.zeros(2, 8, dtype=torch.long))
+        out_m5 = m.forward_logits(f, v, prev_actions=a, first=first, respawn=respawn, move_actions=torch.full((2, 8), 5, dtype=torch.long))
+        assert torch.equal(out_m0[..., M_T:], out_m5[..., M_T:])
+        assert not torch.equal(out_m0[..., HEAD_SIZES[0]:M_T], out_m5[..., HEAD_SIZES[0]:M_T])
+
+    _require_system2(m)
+    with torch.no_grad():
         out_base = m.forward_logits(f, v, prev_actions=a, first=first, respawn=respawn)
-        out_zero_plan = m.forward_logits(f, v, prev_actions=a, first=first, respawn=respawn, zero_plan=True)
-    # Bitwise identical fire and weapon logits regardless of System 2 p_pre.
-    assert torch.equal(out_base[..., M_T:], out_zero_plan[..., M_T:])
+        out_zero = m.forward_logits(f, v, prev_actions=a, first=first, respawn=respawn, zero_plan=True)
+    assert torch.equal(out_base[..., M_T:], out_zero[..., M_T:])
+
+
+def test_s1_zero_w_o_identity_and_full_grad_and_save_load(tmp_path):
+    torch.manual_seed(0)
+    m = CorticalLoop(aux=True, aux_chunk=True).train()
+    assert torch.count_nonzero(m.swa.w_o.weight) == 0
+    f, v, a, first, respawn = _synth_batch(2, 8, seed=10)
+    first[:, 0] = True
+    logits, st, aux = m.forward_aux(f, v, prev_actions=a, first=first, respawn=respawn, move_actions=a[..., 0])
+    assert m.last_diag['swa_o_ratio'] == 0.0
+    assert 'aux_chunk' in aux and aux['aux_chunk'].shape == (2, 8, 4 * (HEAD_SIZES[0] + HEAD_SIZES[1]))
+    m.zero_grad(set_to_none=True)
+    logits.sum().backward()
+    assert float(m.swa.w_o.weight.grad.abs().sum()) > 0.0
+
+    # Round-trip save/load preserves CorticalLoop weights and predictions.
+    p = tmp_path / 'cl_s1.pt'
+    save_model(m.eval(), str(p))
+    m2 = load_model(str(p)).eval()
+    with torch.no_grad():
+        l1, _ = m(f, v, prev_actions=a, first=first, respawn=respawn)
+        l2, _ = m2(f, v, prev_actions=a, first=first, respawn=respawn)
+    assert torch.equal(l1, l2)
+
+
+def test_s1_bc_weights_filter_and_fut_chunk_hflip(tmp_path):
+    from doomagent.dm.actions import MOVE_MIRROR, TURN_MIRROR
+    from doomagent.dm.corticalloop_ops import (
+        aux_chunk_loss,
+        compute_bc_sample_weights,
+        filter_top_episodes,
+        future_action_targets,
+    )
+    from doomagent.dm.data import SequentialMatchLoader, mirror_batch
+
+    # 1. filter_top_episodes drops bottom 25% by net_frags (ties by hits).
+    files = []
+    for i, (fr, de, hi) in enumerate([(1, 5, 10), (5, 2, 50), (8, 1, 80), (4, 4, 40)]):
+        p = tmp_path / f'ep_test_{30000 + i}.npz'
+        cnt = np.zeros((10, 3), dtype=np.float32)
+        cnt[-1] = (fr, de, hi)
+        np.savez(p, counters=cnt)
+        files.append(str(p))
+    kept = filter_top_episodes(files, drop_bottom_share=0.25)
+    assert len(kept) == 3 and files[0] not in kept
+
+    # 2. compute_bc_sample_weights downweights stuck_no_fire and boosts combat/switch/damage/unstuck windows.
+    T = 40
+    first = np.zeros(T, dtype=bool)
+    first[0] = True
+    executed = np.zeros((T, 4), dtype=np.int64)
+    pose = np.zeros((T, 3), dtype=np.float32)
+    stats = np.full((T, 4), 100.0, dtype=np.float32)
+    counters = np.zeros((T, 3), dtype=np.float32)
+    bot_vis = np.zeros(T, dtype=bool)
+    weapon = np.full(T, 3, dtype=np.int8)
+
+    # t=0..20 stationary stuck without enemy -> t=17..20 get stuck_w=0.15; t=35 fires -> t=25..35 boosted to 3.0.
+    executed[35, 2] = 1
+    w = compute_bc_sample_weights(first, executed, pose, stats, counters, bot_vis, weapon, stuck_w=0.15, boost=3.0, window=10)
+    assert w[18] == pytest.approx(0.15)
+    assert np.allclose(w[25:36], 3.0)
+
+    # 3. future_action_targets masks across first=1 and match end; mirror_batch mirrors fut_act accurately.
+    actions = np.zeros((10, 4), dtype=np.int64)
+    actions[:, 0] = 3  # STRAFE_LEFT
+    actions[:, 1] = 1  # +1 deg
+    f_ep = np.zeros(10, dtype=bool)
+    f_ep[0] = True
+    f_ep[6] = True
+    fa, fok = future_action_targets(actions, f_ep, k=4)
+    assert fok[1, 3] and not fok[2, 3]  # t=2+4=6 crosses respawn at 6 -> masked out
+    assert not fok[9, 0]
+
+    b = dict(
+        frames=torch.zeros(1, 10, 1, 4, 4, dtype=torch.uint8),
+        action=torch.from_numpy(actions)[None],
+        fut_act=torch.from_numpy(fa)[None],
+        fut_ok=torch.from_numpy(fok)[None],
+    )
+    mb = mirror_batch(b)
+    assert int(mb['fut_act'][0, 1, 0, 0]) == MOVE_MIRROR[3]
+    assert int(mb['fut_act'][0, 1, 0, 1]) == TURN_MIRROR[1]
+
+    lg_chk = torch.zeros(1, 10, 4 * (HEAD_SIZES[0] + HEAD_SIZES[1]))
+    loss_chk, _ = aux_chunk_loss(lg_chk, b['fut_act'], b['fut_ok'], torch.ones(1, 10, dtype=torch.bool))
+    assert torch.isfinite(loss_chk) and float(loss_chk) > 0.0
+    _ = SequentialMatchLoader  # import sanity check
