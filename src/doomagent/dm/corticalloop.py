@@ -875,29 +875,18 @@ class CorticalLoop(nn.Module):
         is_new_match[:, 0] |= uninit
         return life_reset, is_new_match
 
-    def encode_trunk(
+    def _encode_s1(
         self,
         frames: torch.Tensor,
         vec: torch.Tensor,
-        state: CorticalLoopState | None = None,
-        prev_actions: torch.Tensor | None = None,
-        first: torch.Tensor | None = None,
-        respawn: torch.Tensor | None = None,
-        match_first: torch.Tensor | None = None,
-        num_loops: int | None = None,
-        collect_diag: bool | None = None,
-    ) -> tuple[torch.Tensor, torch.Tensor, CorticalLoopState, torch.Tensor, torch.Tensor]:
-        """[Query] Run System 1 + System 2 -> (h_s1, p_pre, next_state, z0, m0). Graph-safe if collect_diag=False."""
+        st: CorticalLoopState,
+        life_reset: torch.Tensor,
+        prev_actions: torch.Tensor | None,
+        collect_diag: bool,
+    ):
+        """[Query] Core System 1 pass returning features and updated S1/SWA/L1 states."""
         B, T = frames.shape[:2]
         dev = frames.device
-        diag_on = self.collect_diag if collect_diag is None else bool(collect_diag)
-        st = self.init_state(B, device=dev) if state is None else state
-
-        life_reset, is_new_match = self._resolve_resets(
-            B, T, dev, st.ep_counter, first, respawn, match_first,
-        )
-
-        # System 1
         f_s3, z0_flat = self.backbone(frames.reshape(B * T, *frames.shape[2:]))
         z0 = z0_flat.view(B, T, 96, 6, 8)
         m0, _, l1_cache_new, l1_valid_new = self.l1(z0.detach(), life_reset, st.l1_cache, st.l1_valid)
@@ -930,8 +919,81 @@ class CorticalLoop(nn.Module):
             st.step_counter,
             st.ep_counter,
             key_dropout=self.swa_key_dropout,
-            collect_diag=diag_on,
+            collect_diag=collect_diag,
         )
+        return (
+            z0, m0, h_s1, e_s1, o_t,
+            l1_cache_new, l1_valid_new,
+            k_new, v_new, ep_cache_new, step_new, ep_cnt_new,
+            swa_attn, swa_g,
+        )
+
+    @torch.no_grad()
+    def encode_s1(
+        self,
+        frames: torch.Tensor,
+        vec: torch.Tensor,
+        state: CorticalLoopState | None = None,
+        prev_actions: torch.Tensor | None = None,
+        first: torch.Tensor | None = None,
+        respawn: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, CorticalLoopState]:
+        """[Query] Run System 1 only (backbone + L1 + SWA) for offline Stage 3 fp16 feature caching."""
+        B, T = frames.shape[:2]
+        dev = frames.device
+        st = self.init_state(B, device=dev) if state is None else state
+        life_reset, _ = self._resolve_resets(B, T, dev, st.ep_counter, first, respawn, None)
+        (
+            z0, m0, h_s1, _, _,
+            l1_cache_new, l1_valid_new,
+            k_new, v_new, ep_cache_new, step_new, ep_cnt_new,
+            _, _,
+        ) = self._encode_s1(frames, vec, st, life_reset, prev_actions, False)
+        next_state = CorticalLoopState(
+            l1_cache=l1_cache_new,
+            l1_valid=l1_valid_new,
+            k_cache=k_new,
+            v_cache=v_new,
+            ep_id_cache=ep_cache_new,
+            step_counter=step_new,
+            ep_counter=ep_cnt_new,
+            w_hot=st.w_hot,
+            w_cold=st.w_cold,
+            s_cold=st.s_cold,
+            m_cold=st.m_cold,
+            cnt=st.cnt,
+        )
+        return z0, m0, h_s1, next_state
+
+    def encode_trunk(
+        self,
+        frames: torch.Tensor,
+        vec: torch.Tensor,
+        state: CorticalLoopState | None = None,
+        prev_actions: torch.Tensor | None = None,
+        first: torch.Tensor | None = None,
+        respawn: torch.Tensor | None = None,
+        match_first: torch.Tensor | None = None,
+        num_loops: int | None = None,
+        collect_diag: bool | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, CorticalLoopState, torch.Tensor, torch.Tensor]:
+        """[Query] Run System 1 + System 2 -> (h_s1, p_pre, next_state, z0, m0). Graph-safe if collect_diag=False."""
+        B, T = frames.shape[:2]
+        dev = frames.device
+        diag_on = self.collect_diag if collect_diag is None else bool(collect_diag)
+        st = self.init_state(B, device=dev) if state is None else state
+
+        life_reset, is_new_match = self._resolve_resets(
+            B, T, dev, st.ep_counter, first, respawn, match_first,
+        )
+
+        # System 1
+        (
+            z0, m0, h_s1, e_s1, o_t,
+            l1_cache_new, l1_valid_new,
+            k_new, v_new, ep_cache_new, step_new, ep_cnt_new,
+            swa_attn, swa_g,
+        ) = self._encode_s1(frames, vec, st, life_reset, prev_actions, diag_on)
 
         # System 2 (strictly detached Z_0 and M_0 protect System 1 from TTT/VICReg/loop gradients).
         z0_det = z0.detach()
