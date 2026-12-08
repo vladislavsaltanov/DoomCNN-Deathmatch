@@ -1,10 +1,10 @@
 {
   "B": 8,
-  "eager_t1_ms": 41.417,
-  "cuda_graph_t1_ms": 4.83,
-  "speedup": 8.57,
-  "cpu_sample_ms": 0.377,
+  "eager_t1_ms": 44.763,
+  "cuda_graph_t1_ms": 5.154,
+  "speedup": 8.69,
+  "cpu_sample_ms": 0.397,
   "max_vram_allocated_gb": 0.143,
-  "max_vram_reserved_gb": 0.176,
+  "max_vram_reserved_gb": 0.178,
   "rss_delta_mb": 0.0
 }
