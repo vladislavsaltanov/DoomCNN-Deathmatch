@@ -431,23 +431,36 @@ class DualSpatialMemory(nn.Module):
         w0_hot = self.W0_hot.float().expand(B, -1, -1)
         w0_cold = self.W0_cold.float().expand(B, -1, -1)
 
-        ws_hot, ws_cold, errs_hot, errs_cold = [], [], [], []
-        loss_hot = torch.zeros((), device=dev)
-        loss_cold = torch.zeros((), device=dev)
-        valid_sum = torch.zeros((), device=dev)
+        # Hoist loop-invariant masks, zeros, and base decay matrices out of the sequential loop.
+        valid_mask = ~life_reset
+        valid_f = valid_mask.float()
+        valid_sum = valid_f.sum()
+        lr_b = life_reset.view(B, T, 1, 1)
+        nm_b = is_new_match.view(B, T, 1, 1)
+        v_b = valid_mask.view(B, T, 1, 1)
+        v_f = valid_f.view(B, T, 1, 1)
+        base_hot = (1.0 - alpha_hot_all.view(B, T, 1, 1)) * w0_hot.unsqueeze(1)
+        base_cold = (1.0 - alpha_cold_all.view(B, T, 1, 1)) * w0_cold.unsqueeze(1)
+        zeros_sc = torch.zeros_like(s_cold)
+        zeros_mc = torch.zeros_like(m_cold)
+        zeros_cnt = torch.zeros_like(cnt)
+
+        ws_hot, ws_cold, preds_hot, preds_cold, errs_hot, errs_cold = [], [], [], [], [], []
         cold_updates = torch.zeros((), device=dev)
 
         for t in range(T):
-            lr_t = life_reset[:, t]
-            nm_t = is_new_match[:, t]
-            valid_t = ~lr_t
+            lr_bt = lr_b[:, t]
+            nm_bt = nm_b[:, t]
+            valid_bt = v_b[:, t]
+            valid_ft = v_f[:, t]
+            valid_t = valid_mask[:, t]
 
             # Lifecycle resets before read: W_cold persists through respawn, resets only on new match.
-            w_hot = torch.where(lr_t.view(B, 1, 1), w0_hot, w_hot)
-            w_cold = torch.where(nm_t.view(B, 1, 1), w0_cold, w_cold)
-            s_cold = torch.where(lr_t.view(B, 1, 1), torch.zeros_like(s_cold), s_cold)
-            m_cold = torch.where(lr_t.view(B, 1, 1), torch.zeros_like(m_cold), m_cold)
-            cnt = torch.where(lr_t, torch.zeros_like(cnt), cnt)
+            w_hot = torch.where(lr_bt, w0_hot, w_hot)
+            w_cold = torch.where(nm_bt, w0_cold, w_cold)
+            s_cold = torch.where(lr_bt, zeros_sc, s_cold)
+            m_cold = torch.where(lr_bt, zeros_mc, m_cold)
+            cnt = torch.where(life_reset[:, t], zeros_cnt, cnt)
 
             if freeze_hot:
                 w_hot = w0_hot
@@ -457,44 +470,47 @@ class DualSpatialMemory(nn.Module):
             ws_hot.append(w_hot)
             ws_cold.append(w_cold)
 
-            pred_hot = torch.bmm(w_hot, k_hot[:, t].unsqueeze(-1)).squeeze(-1)
-            pred_cold = torch.bmm(w_cold, k_cold[:, t].unsqueeze(-1)).squeeze(-1)
+            kh_t = k_hot[:, t]
+            kc_t = k_cold[:, t]
+            pred_hot = torch.bmm(w_hot, kh_t.unsqueeze(-1)).squeeze(-1)
+            pred_cold = torch.bmm(w_cold, kc_t.unsqueeze(-1)).squeeze(-1)
+            preds_hot.append(pred_hot)
+            preds_cold.append(pred_cold)
+
             e_hot = (v_hot[:, t] - pred_hot).clamp(-1.0, 1.0)
             e_cold = (v_cold[:, t] - pred_cold).clamp(-1.0, 1.0)
-            errs_hot.append(e_hot * valid_t.float().unsqueeze(-1))
-            errs_cold.append(e_cold * valid_t.float().unsqueeze(-1))
-
-            hh = F.huber_loss(pred_hot, v_hot[:, t], delta=1.0, reduction='none').mean(dim=-1)
-            hc = F.huber_loss(pred_cold, v_cold[:, t], delta=1.0, reduction='none').mean(dim=-1)
-            loss_hot = loss_hot + (hh * valid_t.float()).sum()
-            loss_cold = loss_cold + (hc * valid_t.float()).sum()
-            valid_sum = valid_sum + valid_t.float().sum()
+            errs_hot.append(e_hot * valid_f[:, t].unsqueeze(-1))
+            errs_cold.append(e_cold * valid_f[:, t].unsqueeze(-1))
 
             if not freeze_hot:
                 ah = alpha_hot_all[:, t].view(B, 1, 1)
                 eh = eta_hot_all[:, t].view(B, 1, 1)
-                upd_h = ah * w_hot + (1.0 - ah) * w0_hot + eh * torch.bmm(e_hot.unsqueeze(-1), k_hot[:, t].unsqueeze(1))
-                w_hot = torch.where(valid_t.view(B, 1, 1), upd_h, w_hot)
+                upd_h = ah * w_hot + base_hot[:, t] + eh * torch.bmm(e_hot.unsqueeze(-1), kh_t.unsqueeze(1))
+                w_hot = torch.where(valid_bt, upd_h, w_hot)
 
             if not freeze_cold:
                 ec = eta_cold_all[:, t].view(B, 1, 1)
-                m_cold = m_cold + valid_t.view(B, 1, 1).float() * ec * torch.bmm(
-                    e_cold.unsqueeze(-1), k_cold[:, t].unsqueeze(1)
-                )
+                m_cold = m_cold + valid_ft * ec * torch.bmm(e_cold.unsqueeze(-1), kc_t.unsqueeze(1))
                 cnt = cnt + valid_t.long()
                 fire = cnt >= self.chunk
+                fire_b = fire.view(B, 1, 1)
                 g_chunk = m_cold / float(self.chunk)
                 bc = beta_cold_all[:, t].view(B, 1, 1)
                 s_new = bc * s_cold + (1.0 - bc) * g_chunk
                 ac_chunk = alpha_cold_all[:, t].view(B, 1, 1)
-                w_new = ac_chunk * w_cold + (1.0 - ac_chunk) * w0_cold + s_new
-                w_cold = torch.where(fire.view(B, 1, 1), w_new, w_cold)
-                s_cold = torch.where(fire.view(B, 1, 1), s_new, s_cold)
-                m_cold = torch.where(fire.view(B, 1, 1), torch.zeros_like(m_cold), m_cold)
-                cnt = torch.where(fire, torch.zeros_like(cnt), cnt)
+                w_new = ac_chunk * w_cold + base_cold[:, t] + s_new
+                w_cold = torch.where(fire_b, w_new, w_cold)
+                s_cold = torch.where(fire_b, s_new, s_cold)
+                m_cold = torch.where(fire_b, zeros_mc, m_cold)
+                cnt = torch.where(fire, zeros_cnt, cnt)
                 if collect_diag:
                     cold_updates = cold_updates + fire.float().sum()
 
+        # Vectorized Huber losses over (B, T) outside the recurrent loop.
+        pred_hot_seq = torch.stack(preds_hot, dim=1)
+        pred_cold_seq = torch.stack(preds_cold, dim=1)
+        loss_hot = (F.huber_loss(pred_hot_seq, v_hot, delta=1.0, reduction='none').mean(dim=-1) * valid_f).sum()
+        loss_cold = (F.huber_loss(pred_cold_seq, v_cold, delta=1.0, reduction='none').mean(dim=-1) * valid_f).sum()
         ttt_loss = 0.5 * (loss_hot + loss_cold) / valid_sum.clamp_min(1.0)
         diag = None
         if collect_diag:
@@ -689,6 +705,13 @@ class BidirectionalCorticalLoop(nn.Module):
             x_1 = x + self.alpha_vis.view(1, 1, -1) * x_vis + self.alpha_mem.view(1, 1, -1) * x_mem
             x_2 = x_1 + self.alpha_2.view(1, 1, -1) * self._slot_self_attn(x_1)
             x_next = x_2 + self.alpha_3.view(1, 1, -1) * self._swiglu(x_2)
+
+            # Contractive update (Stage 3.4): per-iteration RMS rescale keeps ||X^(k)|| and
+            # ||Z^(k)|| flat across K (no distribution shift for variable-K PPO). Parameter-free
+            # and graph-safe; scale-neutral downstream (every consumer normalizes first).
+            # Placed BEFORE trace recording: x_norms/z_norms below are post-rescale norms.
+            x_next = x_next * torch.rsqrt(x_next.float().pow(2).mean(-1, keepdim=True) + 1e-6).to(x_next.dtype)
+            z_next = z_next * torch.rsqrt(z_next.float().pow(2).mean(1, keepdim=True) + 1e-6).to(z_next.dtype)
 
             if collect_diag:
                 trace['dx'].append(float((x_next - x).detach().float().norm(dim=-1).mean()))
@@ -965,39 +988,20 @@ class CorticalLoop(nn.Module):
         )
         return z0, m0, h_s1, next_state
 
-    def encode_trunk(
+    def _encode_s2(
         self,
-        frames: torch.Tensor,
-        vec: torch.Tensor,
-        state: CorticalLoopState | None = None,
-        prev_actions: torch.Tensor | None = None,
-        first: torch.Tensor | None = None,
-        respawn: torch.Tensor | None = None,
-        match_first: torch.Tensor | None = None,
-        num_loops: int | None = None,
-        collect_diag: bool | None = None,
-    ) -> tuple[torch.Tensor, torch.Tensor, CorticalLoopState, torch.Tensor, torch.Tensor]:
-        """[Query] Run System 1 + System 2 -> (h_s1, p_pre, next_state, z0, m0). Graph-safe if collect_diag=False."""
-        B, T = frames.shape[:2]
-        dev = frames.device
-        diag_on = self.collect_diag if collect_diag is None else bool(collect_diag)
-        st = self.init_state(B, device=dev) if state is None else state
-
-        life_reset, is_new_match = self._resolve_resets(
-            B, T, dev, st.ep_counter, first, respawn, match_first,
-        )
-
-        # System 1
-        (
-            z0, m0, h_s1, e_s1, o_t,
-            l1_cache_new, l1_valid_new,
-            k_new, v_new, ep_cache_new, step_new, ep_cnt_new,
-            swa_attn, swa_g,
-        ) = self._encode_s1(frames, vec, st, life_reset, prev_actions, diag_on)
-
-        # System 2 (strictly detached Z_0 and M_0 protect System 1 from TTT/VICReg/loop gradients).
-        z0_det = z0.detach()
-        m0_det = m0.detach()
+        z0_det: torch.Tensor,
+        m0_det: torch.Tensor,
+        st: CorticalLoopState,
+        life_reset: torch.Tensor,
+        is_new_match: torch.Tensor,
+        prev_actions: torch.Tensor | None,
+        num_loops: int | None,
+        diag_on: bool,
+    ) -> tuple[torch.Tensor, tuple, dict | None, dict | None]:
+        """[Query] Core System 2 pass (strictly detached Z0/M0 in fp32) -> (p_pre, mem_st, mem_diag, loop_trace)."""
+        B, T = z0_det.shape[:2]
+        dev = z0_det.device
         a_prev_mem = (
             torch.zeros(B, T, N_LOGITS, device=dev, dtype=torch.float32)
             if prev_actions is None
@@ -1045,6 +1049,117 @@ class CorticalLoop(nn.Module):
             p_pre_flat = torch.randn_like(p_pre_flat) * float(self.plan_noise_std)
         p_pre = p_pre_flat.view(B, T, D_LOOP)
         self.last_plan_pre = p_pre
+        return p_pre, mem_st, mem_diag, loop_trace
+
+    def encode_s2_from_cache(
+        self,
+        z0: torch.Tensor,
+        m0: torch.Tensor,
+        state: CorticalLoopState | None = None,
+        prev_actions: torch.Tensor | None = None,
+        first: torch.Tensor | None = None,
+        respawn: torch.Tensor | None = None,
+        match_first: torch.Tensor | None = None,
+        num_loops: int | None = None,
+        collect_diag: bool | None = None,
+    ) -> tuple[torch.Tensor, CorticalLoopState, dict | None]:
+        """[Query] Run System 2 only in strict fp32 from cached fp16/fp32 (z0, m0) for Stage 3."""
+        B, T = z0.shape[:2]
+        dev = z0.device
+        diag_on = self.collect_diag if collect_diag is None else bool(collect_diag)
+        st = self.init_state(B, device=dev) if state is None else state
+        life_reset, is_new_match = self._resolve_resets(
+            B, T, dev, st.ep_counter, first, respawn, match_first,
+        )
+        z0_f = z0.float().detach()
+        m0_f = m0.float().detach()
+        p_pre, mem_st, mem_diag, loop_trace = self._encode_s2(
+            z0_f, m0_f, st, life_reset, is_new_match, prev_actions, num_loops, diag_on,
+        )
+        # Advance ep_counter without running SWA so later chunks stay initialized (ep_counter >= 0).
+        ep_cnt_new = (st.ep_counter.clamp_min(-1) + is_new_match.long().sum(dim=1)).clamp_min(0)
+        next_state = CorticalLoopState(
+            l1_cache=st.l1_cache,
+            l1_valid=st.l1_valid,
+            k_cache=st.k_cache,
+            v_cache=st.v_cache,
+            ep_id_cache=st.ep_id_cache,
+            step_counter=st.step_counter + T,
+            ep_counter=ep_cnt_new,
+            w_hot=mem_st[0],
+            w_cold=mem_st[1],
+            s_cold=mem_st[2],
+            m_cold=mem_st[3],
+            cnt=mem_st[4],
+        )
+        s2_diag = None
+        if diag_on and loop_trace is not None and mem_diag is not None:
+            pre_std, dc_ratio, erank = self._plan_stats(p_pre)
+            s2_diag = {
+                'plan_pre_std': pre_std,
+                'plan_dc_ratio': dc_ratio,
+                'erank': erank,
+                'slot_mass_min': loop_trace['slot_mass_min'],
+                'slot_cos_mean': loop_trace['slot_cos_mean'],
+                'attn_entropy': loop_trace['attn_entropy'],
+                'x_norms': loop_trace['x_norms'],
+                'z_norms': loop_trace['z_norms'],
+                **mem_diag,
+            }
+        return p_pre, next_state, s2_diag
+
+    @staticmethod
+    def _plan_stats(p_pre: torch.Tensor) -> tuple[float, float, float]:
+        """[Query] Compute (pre_std, dc_ratio, effective_rank) on fp32 p_pre."""
+        pp = p_pre.reshape(-1, D_LOOP).float()
+        bt = pp.shape[0]
+        pre_std = float(pp.std(dim=0, unbiased=False).mean()) if bt > 1 else 0.0
+        dc_ratio = float(pp.mean(dim=0).pow(2).sum() / (pp.pow(2).sum(dim=1).mean() + 1e-8))
+        erank = 0.0
+        if bt > 1:
+            xc = pp - pp.mean(dim=0, keepdim=True)
+            sv = torch.linalg.svdvals(xc)
+            ev = sv ** 2
+            ev = ev / ev.sum().clamp_min(1e-12)
+            erank = float(torch.exp(-(ev * ev.clamp_min(1e-12).log()).sum()))
+        return pre_std, dc_ratio, erank
+
+    def encode_trunk(
+        self,
+        frames: torch.Tensor,
+        vec: torch.Tensor,
+        state: CorticalLoopState | None = None,
+        prev_actions: torch.Tensor | None = None,
+        first: torch.Tensor | None = None,
+        respawn: torch.Tensor | None = None,
+        match_first: torch.Tensor | None = None,
+        num_loops: int | None = None,
+        collect_diag: bool | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, CorticalLoopState, torch.Tensor, torch.Tensor]:
+        """[Query] Run System 1 + System 2 -> (h_s1, p_pre, next_state, z0, m0). Graph-safe if collect_diag=False."""
+        B, T = frames.shape[:2]
+        dev = frames.device
+        diag_on = self.collect_diag if collect_diag is None else bool(collect_diag)
+        st = self.init_state(B, device=dev) if state is None else state
+
+        life_reset, is_new_match = self._resolve_resets(
+            B, T, dev, st.ep_counter, first, respawn, match_first,
+        )
+
+        # System 1
+        (
+            z0, m0, h_s1, e_s1, o_t,
+            l1_cache_new, l1_valid_new,
+            k_new, v_new, ep_cache_new, step_new, ep_cnt_new,
+            swa_attn, swa_g,
+        ) = self._encode_s1(frames, vec, st, life_reset, prev_actions, diag_on)
+
+        # System 2 (strictly detached Z_0 and M_0 protect System 1 from TTT/VICReg/loop gradients).
+        z0_det = z0.detach()
+        m0_det = m0.detach()
+        p_pre, mem_st, mem_diag, loop_trace = self._encode_s2(
+            z0_det, m0_det, st, life_reset, is_new_match, prev_actions, num_loops, diag_on,
+        )
 
         if diag_on:
             self._collect_step_diagnostics(
@@ -1074,17 +1189,7 @@ class CorticalLoop(nn.Module):
         with torch.no_grad():
             e_norm = float(e_s1.float().norm(dim=-1).mean().clamp_min(1e-8))
             o_norm = float(o_t.float().norm(dim=-1).mean())
-            pp = p_pre.reshape(-1, D_LOOP).float()
-            bt = pp.shape[0]
-            pre_std = float(pp.std(dim=0, unbiased=False).mean()) if bt > 1 else 0.0
-            dc_ratio = float(pp.mean(dim=0).pow(2).sum() / (pp.pow(2).sum(dim=1).mean() + 1e-8))
-            erank = 0.0
-            if bt > 1:
-                xc = pp - pp.mean(dim=0, keepdim=True)
-                sv = torch.linalg.svdvals(xc)
-                ev = sv ** 2
-                ev = ev / ev.sum().clamp_min(1e-12)
-                erank = float(torch.exp(-(ev * ev.clamp_min(1e-12).log()).sum()))
+            pre_std, dc_ratio, erank = self._plan_stats(p_pre)
             lg_base = self.decode_logits(h_s1, p_pre=p_pre, zero_plan=True)
             lg_full = self.decode_logits(h_s1, p_pre=p_pre, zero_plan=False)
             flips = ((lg_base[..., :HEAD_SIZES[0]].argmax(-1) != lg_full[..., :HEAD_SIZES[0]].argmax(-1))

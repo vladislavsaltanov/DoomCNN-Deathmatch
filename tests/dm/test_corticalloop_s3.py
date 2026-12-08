@@ -1,0 +1,133 @@
+"""Contract and hygiene tests for CorticalLoop Stage 3 System 2 BC & cached splits."""
+import math
+
+import numpy as np
+import pytest
+import torch
+
+from doomagent.dm.actions import HEAD_SIZES, VEC_DIM
+from doomagent.dm.corticalloop import CorticalLoop
+from doomagent.dm.corticalloop_s3 import (
+    Stage3Config,
+    Stage3Heads,
+    build_s3_splits,
+    compute_quadrants_z0,
+    compute_stage3_loss,
+)
+
+
+def test_encode_s2_from_cache_matches_encode_trunk_across_respawn_and_fp16():
+    torch.manual_seed(0)
+    m = CorticalLoop().eval()
+    B, T = 2, 32
+    frames = torch.randint(0, 255, (B, 64, 1, 240, 320), dtype=torch.uint8)
+    vec = torch.rand(B, 64, VEC_DIM)
+    prev_act = torch.stack([torch.randint(0, k, (B, 64)) for k in HEAD_SIZES], -1)
+    first = torch.zeros(B, 64, dtype=torch.bool)
+    first[:, 0] = True
+    first[0, 38] = True  # Respawn inside chunk 1 (match_first stays False!)
+    match_first = torch.zeros(B, 64, dtype=torch.bool)
+    match_first[:, 0] = True
+
+    with torch.no_grad():
+        _, p_ref0, st_ref0, z0_0, m0_0 = m.encode_trunk(
+            frames[:, :32], vec[:, :32], prev_actions=prev_act[:, :32],
+            first=first[:, :32], match_first=match_first[:, :32], num_loops=4,
+        )
+        _, p_ref1, st_ref1, z0_1, m0_1 = m.encode_trunk(
+            frames[:, 32:], vec[:, 32:], state=st_ref0, prev_actions=prev_act[:, 32:],
+            first=first[:, 32:], match_first=match_first[:, 32:], num_loops=4,
+        )
+
+        # Feed cached fp32 (from exact fp32 features) sequentially -> must match < 1e-5 including W_cold across respawn.
+        p_c0, st_c0, _ = m.encode_s2_from_cache(
+            z0_0, m0_0, prev_actions=prev_act[:, :32],
+            first=first[:, :32], match_first=match_first[:, :32], num_loops=4,
+        )
+        p_c1, st_c1, diag1 = m.encode_s2_from_cache(
+            z0_1, m0_1, state=st_c0, prev_actions=prev_act[:, 32:],
+            first=first[:, 32:], match_first=match_first[:, 32:], num_loops=4, collect_diag=True,
+        )
+
+    assert float((p_c0 - p_ref0).abs().max()) < 1e-5
+    assert float((p_c1 - p_ref1).abs().max()) < 1e-5
+    assert float((st_c1.w_cold - st_ref1.w_cold).abs().max()) < 1e-5
+    assert float((st_c1.w_hot - st_ref1.w_hot).abs().max()) < 1e-5
+    # Verify fp16 inputs are auto-cast to fp32 inside encode_s2_from_cache.
+    p_fp16, st_fp16, _ = m.encode_s2_from_cache(z0_0.half(), m0_0.half(), first=first[:, :32], match_first=match_first[:, :32])
+    assert p_fp16.dtype == torch.float32
+    assert st_fp16.w_cold.dtype == torch.float32
+    assert diag1 is not None and diag1['slot_mass_min'] > 0.0
+
+
+def test_stage3_loss_freezes_system1_and_trains_w_nav_and_heads():
+    torch.manual_seed(1)
+    m = CorticalLoop()
+    m.freeze_system1()
+    heads = Stage3Heads()
+    cfg = Stage3Config(memory_forcing=True, s1_drop_p=0.25, s1_temp=1.5)
+
+    B, T = 2, 32
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    h_s1 = torch.randn(B, T, 384)
+    p_pre, _, _ = m.encode_s2_from_cache(z0, m0, first=torch.zeros(B, T, dtype=torch.bool), num_loops=3)
+
+    quad = torch.from_numpy(compute_quadrants_z0(z0.reshape(B * T, 96, 6, 8).numpy())).view(B, T, 768)
+    batch = {
+        'action': torch.stack([torch.randint(0, k, (B, T)) for k in HEAD_SIZES], -1),
+        'valid': torch.ones(B, T, dtype=torch.bool),
+        'sample_weight': torch.ones(B, T),
+        'fut_act': torch.zeros(B, T, 4, 2, dtype=torch.long),
+        'fut_ok': torch.ones(B, T, 4, dtype=torch.bool),
+        'fut4_tgt': quad,
+        'fut4_ok': torch.ones(B, T, dtype=torch.bool),
+        'fut16_tgt': quad,
+        'fut16_ok': torch.ones(B, T, dtype=torch.bool),
+        'retro32_tgt': quad,
+        'retro32_ok': torch.ones(B, T, dtype=torch.bool),
+        'pos_stuck': torch.zeros(B, T, dtype=torch.bool),
+        'lc_label': torch.zeros(B, T, dtype=torch.bool),
+        'lc_ok': torch.ones(B, T, dtype=torch.bool),
+    }
+
+    loss, metrics = compute_stage3_loss(m, heads, h_s1, p_pre, batch, cfg)
+    loss.backward()
+
+    assert m.w_nav.weight.grad is not None and float(m.w_nav.weight.grad.norm()) > 0.0
+    assert m.z_adapt.weight.grad is not None and float(m.z_adapt.weight.grad.norm()) > 0.0
+    assert heads.retro32.weight.grad is not None and float(heads.retro32.weight.grad.norm()) > 0.0
+    assert m.backbone.conv1.weight.grad is None
+    assert m.swa.w_q.weight.grad is None
+    assert m.mem.proj_v_hot.weight.grad is None and not m.mem.proj_v_hot.weight.requires_grad
+    assert m.mem.proj_v_cold.weight.grad is None and not m.mem.proj_v_cold.weight.requires_grad
+    assert metrics['total'] > 0.0
+
+
+def test_build_s3_splits_strict_holdout_disjoint():
+    import os
+    cache_dir = 'E:/OtherProjects/DoomCNN/DoomCNN/data/dm_cache_cl_fp16'
+    if not os.path.isdir(cache_dir):
+        pytest.skip('Stage 3 fp16 cache not present')
+    tr, va = build_s3_splits()
+    tr_set = {it['npz'] for it in tr}
+    va_set = {it['npz'] for it in va}
+    assert len(va) == 24
+    assert tr_set.isdisjoint(va_set)
+    assert all(it['dir'] == 'r0' for it in va)
+
+
+def test_loop_norms_plateau_k1_to_k8():
+    torch.manual_seed(0)
+    m = CorticalLoop().eval()
+    B, T = 2, 32
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    first = torch.zeros(B, T, dtype=torch.bool)
+    first[:, 0] = True
+    with torch.no_grad():
+        _, _, d8 = m.encode_s2_from_cache(z0, m0, first=first, num_loops=8, collect_diag=True)
+    xn, zn = d8['x_norms'], d8['z_norms']
+    assert len(xn) == 8 and len(zn) == 8
+    assert max(xn) / min(xn) < 1.3 and max(zn) / min(zn) < 1.3
+    assert all(math.isfinite(v) and v > 0 for v in xn + zn)
