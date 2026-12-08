@@ -48,6 +48,7 @@ class Stage3Config:
     plan_var_w: float = 0.40
     plan_dc_w: float = 0.40
     plan_cov_w: float = 0.05
+    slot_ortho_w: float = 0.25
     bc_nav_w: float = 1.0
     aux_chunk_w: float = 0.25
     mf_quad_w: float = 0.50
@@ -319,6 +320,17 @@ def offdiag_cov_loss(x: torch.Tensor) -> torch.Tensor:
     return off.pow(2).sum() / float(d)
 
 
+def _slot_ortho_loss(slots: torch.Tensor, valid: torch.Tensor) -> torch.Tensor:
+    """[Query] Per-sample slot decorrelation: mean squared off-diagonal cosine over N slots, masked by valid."""
+    B, T, N, _ = slots.shape
+    s = F.normalize(slots.float(), dim=-1, eps=1e-6)
+    cos = torch.einsum('btnd,btmd->btnm', s, s)
+    off = cos - torch.diag_embed(torch.diagonal(cos, dim1=-2, dim2=-1))
+    per = off.pow(2).sum(dim=(-2, -1)) / float(N * (N - 1))
+    m = valid.float()
+    return (per * m).sum() / m.sum().clamp_min(1.0)
+
+
 def _masked_quad_cos_loss(pred: torch.Tensor, target: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
     """[Query] 1 - cosine_similarity across 8 (2x4) quadrants in fp32."""
     B, T, _ = pred.shape
@@ -388,6 +400,11 @@ def compute_stage3_loss(
         var_loss, dc_loss, cov_loss = z0_s, z0_s, z0_s
 
     ttt_loss = model.last_ttt_loss.float() if model.last_ttt_loss is not None else p_pre.new_zeros(())
+    slot_ortho = (
+        _slot_ortho_loss(model.last_slots, valid)
+        if model.last_slots is not None
+        else p_pre.new_zeros(())
+    )
     chunk_loss, chunk_acc = aux_chunk_loss(
         heads.aux_chunk(p_pre.float()), batch['fut_act'], batch['fut_ok'], valid, label_smoothing=cfg.label_smoothing,
     )
@@ -399,6 +416,7 @@ def compute_stage3_loss(
         + cfg.plan_dc_w * dc_loss
         + cfg.plan_cov_w * cov_loss
         + cfg.aux_chunk_w * chunk_loss
+        + cfg.slot_ortho_w * slot_ortho
     )
 
     metrics = {
@@ -409,6 +427,7 @@ def compute_stage3_loss(
         'cov': float(cov_loss.detach()),
         'chunk_ce': float(chunk_loss.detach()),
         'chunk_acc': float(chunk_acc),
+        'slot_ortho': float(slot_ortho.detach()),
     }
 
     if cfg.memory_forcing:

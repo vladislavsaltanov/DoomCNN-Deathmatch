@@ -744,6 +744,9 @@ class BidirectionalCorticalLoop(nn.Module):
             trace['s_map_last'] = last_s[-1].detach().float().cpu()
             trace['pool_weights_last'] = pool_p[-1].cpu()
 
+        # Graph-linked stash for Stage 3 slot-orthogonality loss (same lifecycle as last_ttt_loss);
+        # overwritten every forward, consumed by CorticalLoop._encode_s2 right after the call.
+        self._last_slots = x
         return p_pre, trace
 
 
@@ -797,6 +800,7 @@ class CorticalLoop(nn.Module):
         self.last_xray: dict = {}
         self.last_ttt_loss: torch.Tensor | None = None
         self.last_plan_pre: torch.Tensor | None = None
+        self.last_slots: torch.Tensor | None = None
 
         # System 1
         self.backbone = ImpalaBackbone(in_channels=in_channels, grad_checkpoint=grad_checkpoint)
@@ -1044,6 +1048,10 @@ class CorticalLoop(nn.Module):
             shuffle_slots=self.shuffle_slots,
             recall_once=self.recall_once,
             collect_diag=diag_on,
+        )
+        loop_last = getattr(self.loop, '_last_slots', None)
+        self.last_slots = (
+            loop_last.reshape(B, T, self.loop.n_slots, self.loop.d) if loop_last is not None else None
         )
         if self.plan_noise_std > 0.0:
             p_pre_flat = torch.randn_like(p_pre_flat) * float(self.plan_noise_std)

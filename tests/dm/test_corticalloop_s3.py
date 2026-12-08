@@ -136,3 +136,60 @@ def test_loop_norms_plateau_k1_to_k8():
 def test_stage3_config_v2_weights():
     cfg = Stage3Config()
     assert (cfg.plan_var_w, cfg.plan_dc_w, cfg.plan_cov_w) == (0.40, 0.40, 0.05)
+
+
+def test_slot_ortho_loss_trains_loop_and_spares_system1():
+    torch.manual_seed(1)
+    m = CorticalLoop()
+    m.freeze_system1()
+    heads = Stage3Heads()
+    cfg = Stage3Config(memory_forcing=True)
+    B, T = 2, 32
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    h_s1 = torch.randn(B, T, 384)
+    p_pre, _, _ = m.encode_s2_from_cache(z0, m0, first=torch.zeros(B, T, dtype=torch.bool), num_loops=3)
+    quad = torch.from_numpy(compute_quadrants_z0(z0.reshape(B * T, 96, 6, 8).numpy())).view(B, T, 768)
+    batch = {
+        'action': torch.zeros(B, T, 4, dtype=torch.long),
+        'valid': torch.ones(B, T, dtype=torch.bool),
+        'sample_weight': torch.ones(B, T),
+        'fut_act': torch.zeros(B, T, 4, 2, dtype=torch.long),
+        'fut_ok': torch.ones(B, T, 4, dtype=torch.bool),
+        'fut4_tgt': quad, 'fut4_ok': torch.ones(B, T, dtype=torch.bool),
+        'fut16_tgt': quad, 'fut16_ok': torch.ones(B, T, dtype=torch.bool),
+        'retro32_tgt': quad, 'retro32_ok': torch.ones(B, T, dtype=torch.bool),
+        'pos_stuck': torch.zeros(B, T, dtype=torch.bool),
+        'lc_label': torch.zeros(B, T, dtype=torch.bool),
+        'lc_ok': torch.ones(B, T, dtype=torch.bool),
+    }
+    loss, metrics = compute_stage3_loss(m, heads, h_s1, p_pre, batch, cfg)
+    assert metrics['slot_ortho'] > 0.0
+    loss.backward()
+    assert m.loop.mem_q_hot.weight.grad is not None and float(m.loop.mem_q_hot.weight.grad.norm()) > 0.0
+    assert m.backbone.conv1.weight.grad is None
+
+
+def test_slot_ortho_skipped_without_encode():
+    m = CorticalLoop()
+    assert m.last_slots is None
+    heads = Stage3Heads()
+    cfg = Stage3Config(memory_forcing=True)
+    B, T = 1, 8
+    h_s1 = torch.randn(B, T, 384)
+    p_pre = torch.randn(B, T, 128)
+    batch = {
+        'action': torch.zeros(B, T, 4, dtype=torch.long),
+        'valid': torch.ones(B, T, dtype=torch.bool),
+        'sample_weight': torch.ones(B, T),
+        'fut_act': torch.zeros(B, T, 4, 2, dtype=torch.long),
+        'fut_ok': torch.ones(B, T, 4, dtype=torch.bool),
+        'fut4_tgt': torch.randn(B, T, 768), 'fut4_ok': torch.ones(B, T, dtype=torch.bool),
+        'fut16_tgt': torch.randn(B, T, 768), 'fut16_ok': torch.ones(B, T, dtype=torch.bool),
+        'retro32_tgt': torch.randn(B, T, 768), 'retro32_ok': torch.ones(B, T, dtype=torch.bool),
+        'pos_stuck': torch.zeros(B, T, dtype=torch.bool),
+        'lc_label': torch.zeros(B, T, dtype=torch.bool),
+        'lc_ok': torch.ones(B, T, dtype=torch.bool),
+    }
+    _, metrics = compute_stage3_loss(m, heads, h_s1, p_pre, batch, cfg)
+    assert metrics['slot_ortho'] == 0.0
