@@ -131,3 +131,8 @@ def test_loop_norms_plateau_k1_to_k8():
     assert len(xn) == 8 and len(zn) == 8
     assert max(xn) / min(xn) < 1.3 and max(zn) / min(zn) < 1.3
     assert all(math.isfinite(v) and v > 0 for v in xn + zn)
+
+
+def test_stage3_config_v2_weights():
+    cfg = Stage3Config()
+    assert (cfg.plan_var_w, cfg.plan_dc_w, cfg.plan_cov_w) == (0.40, 0.40, 0.05)
