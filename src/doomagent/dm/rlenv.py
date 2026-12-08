@@ -542,6 +542,14 @@ class Runner:
 def worker(conn, cfg, variants, seeds, rng_seed, base_share, live=None, name=None, warp_p=0.0, map_pose=True,
            region_once=False, medkit_search_w=0.0):
     # a spawn process: ('start', None) or ('step', action) -> a record; ('close', None) ends it
+    import os
+    os.environ.setdefault('OMP_NUM_THREADS', '1')
+    os.environ.setdefault('MKL_NUM_THREADS', '1')
+    try:
+        import cv2
+        cv2.setNumThreads(1)
+    except Exception:
+        pass
     import doomagent.env  # noqa: F401  the Windows timer fixes, before any game starts
     runner = Runner(cfg, variants, seeds, rng_seed, base_share, live=live, name=name, warp_p=warp_p,
                     map_pose=map_pose, region_once=region_once, medkit_search_w=medkit_search_w)

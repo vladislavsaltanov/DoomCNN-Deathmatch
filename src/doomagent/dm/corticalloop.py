@@ -7,7 +7,7 @@ Design invariants:
 - Combat isolation (Invariant 3): head_fire & head_weapon read strictly h_s1; System 2 gradients detach at Z_0/M_0.
 """
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 import torch
 import torch.nn as nn
@@ -78,6 +78,10 @@ class CorticalLoopState:
             m_cold=self.m_cold.detach(),
             cnt=self.cnt.detach(),
         )
+
+    def clone(self) -> 'CorticalLoopState':
+        """[Query] Return an independent deep copy of every state tensor."""
+        return CorticalLoopState(**{f.name: getattr(self, f.name).clone() for f in fields(self)})
 
     def copy_from_(self, other: 'CorticalLoopState') -> None:
         """[Command] In-place copy into static GPU buffers (used at the end of CUDA Graph replay)."""

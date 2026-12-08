@@ -89,6 +89,12 @@ class Live:
         self._clear()
 
 
+def _bc_worker_init(_worker_id: int) -> None:
+    os.environ['OMP_NUM_THREADS'] = '1'
+    os.environ['MKL_NUM_THREADS'] = '1'
+    torch.set_num_threads(1)
+
+
 def _aux_targets(batch, dev):
     return {k: v.to(dev) for k, v in batch.items() if k.startswith(('aux_', 'sp_', 'ego_'))}
 
@@ -267,10 +273,12 @@ def train(kind, dirs, out, epochs, lr=3e-4, batch_steps=256, hflip=True, aug=Tru
         n_batches = seq.n_batches
         dl = None
     else:
+        dl_workers = min(int(workers), 2) if is_cl else int(workers)
         sampler = WeightedRandomSampler(dir_weights_of(ds, dir_weights), len(ds)) if dir_weights else None
-        dl = DataLoader(ds, batch_size=bs, shuffle=sampler is None, sampler=sampler, num_workers=workers,
-                        pin_memory=dev == 'cuda', persistent_workers=workers > 0,
-                        prefetch_factor=4 if workers else None)
+        dl = DataLoader(ds, batch_size=bs, shuffle=sampler is None, sampler=sampler, num_workers=dl_workers,
+                        pin_memory=dev == 'cuda', persistent_workers=dl_workers > 0,
+                        prefetch_factor=(2 if is_cl else 4) if dl_workers else None,
+                        worker_init_fn=_bc_worker_init if dl_workers else None)
         n_batches = len(dl)
     hold = make(hold_files) if hold_files else None
     if ego_w > 0 and not memory:

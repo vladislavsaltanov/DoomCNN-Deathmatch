@@ -78,6 +78,7 @@ class PPOCfg:
     plan_var_gamma: float = 0.75  # v6.1: variance target std
     plan_dc_w: float = 0.0       # v6.1: DC mean penalty weight on plan_pre (0.10 for v6.1)
     xray_every: int = 0          # write xray_latest.* every N updates for scripts/dm/xray_server.py --mode watch
+    cuda_graph: bool = True      # CorticalLoop T=1 CUDA Graph rollout (disable with --no-cuda-graph)
     plan_gate_lr_mult: float = 50.0  # the plan valve gets its own Adam group at lr * this
     max_grad: float = 0.5
     target_kl: float = 0.03      # an update stops its epochs past this KL
@@ -311,9 +312,13 @@ def sample_rollout_actions(logits, temp=1.0, need_switch=None, min_switch_p=0.0)
 class Collector:
     # plays rollouts: the policy acts on every env at once on the device; keeps every env's frame stack and GRU
     # state across rollouts
-    def __init__(self, envs, n, cfg, dev, memory, temp=1.0, min_switch_p=0.0):
+    def __init__(self, envs, n, cfg, dev, memory, temp=1.0, min_switch_p=0.0,
+                 use_cuda_graph=True, num_loops=4):
         self.envs, self.n, self.cfg, self.dev, self.memory, self.temp = envs, n, cfg, dev, memory, temp
         self.min_switch_p = float(min_switch_p)
+        self.use_cuda_graph = bool(use_cuda_graph)
+        self.num_loops = int(num_loops)
+        self._cl_runner = None
         self.recs = envs.start()
         f = self._frames(self.recs)
         self.stack = f[:, None].repeat(1, cfg.stack, 1, 1)
@@ -321,6 +326,12 @@ class Collector:
         self.match_first = np.ones(n, dtype=bool)
         self.prev_action = torch.zeros(n, 4, dtype=torch.long, device=dev)
         self.matches = []
+
+    def close(self):
+        """[Command] Release any captured CUDA Graph runner tied to this collector."""
+        if self._cl_runner is not None:
+            self._cl_runner.close()
+            self._cl_runner = None
 
     def _frames(self, recs):
         return torch.from_numpy(np.stack([r['frame'] for r in recs])).to(self.dev)
@@ -351,8 +362,85 @@ class Collector:
         logits = model.head(z[:, 0])
         return logits, critic(z[:, 0], vec, priv), h_out
 
+    @staticmethod
+    def _cl_step_inputs(recs):
+        fr = np.stack([r['frame'] for r in recs])[:, None]
+        vec = np.stack([r['vec'] for r in recs]).astype(np.float32)
+        first = np.array([bool(r['first']) for r in recs], dtype=bool)
+        return fr, vec, first
+
+    @torch.no_grad()
+    def _collect_corticalloop(self, model, T, weights):
+        """[Command] Collect T steps for CorticalLoop via T=1 CUDA Graph, CPU sampling, and uint8 frames."""
+        from doomagent.dm.corticalloop_graph import CorticalLoopRolloutGraph, sample_actions_cpu
+        N, dev = self.n, self.dev
+        model.eval()
+        zp = getattr(model, 'zero_plan', False)
+        if (
+            self._cl_runner is None
+            or self._cl_runner.model is not model
+            or self._cl_runner.batch_size != N
+            or self._cl_runner.num_loops != self.num_loops
+            or self._cl_runner.zero_plan != zp
+            or self._cl_runner.use_cuda_graph != self.use_cuda_graph
+        ):
+            if self._cl_runner is not None:
+                self._cl_runner.close()
+            self._cl_runner = CorticalLoopRolloutGraph(
+                model, batch_size=N, num_loops=self.num_loops, zero_plan=zp,
+                device=dev, use_cuda_graph=self.use_cuda_graph,
+            )
+        fbuf = torch.empty((N, T, *self.stack.shape[-2:]), dtype=torch.uint8, device=dev)
+        rec = {k: [] for k in REC_KEYS + ('match_first', 'prev_action', 'action', 'logp', 'policy_logp', 'value', 'reward', 'done', 'parts')}
+        w = np.array([weights[k] for k in PARTS], np.float32)
+        prev_act_cpu = self.prev_action.detach().cpu()
+        for t in range(T):
+            fbuf[:, t] = self.stack[:, -1]
+            for k in REC_KEYS:
+                rec[k].append(np.stack([r[k] for r in self.recs]))
+            rec['match_first'].append(self.match_first.copy())
+            rec['prev_action'].append(prev_act_cpu.numpy().copy())
+            fr_np, vec_np, first_np = self._cl_step_inputs(self.recs)
+            lg_m, lg_ta, lg_f, lg_w, val = self._cl_runner.step(
+                fr_np, vec_np, prev_act_cpu, first_np, self.match_first,
+            )
+            need_sw = [bool(r.get('need_weapon_switch', False)) for r in self.recs]
+            action_cpu, lp_cpu, pol_lp_cpu = sample_actions_cpu(
+                lg_m, lg_ta, lg_f, lg_w, self.temp, self.min_switch_p, need_sw,
+            )
+            action = action_cpu.to(dev)
+            nxt = self.envs.step(action_cpu.numpy())
+            parts = np.stack([r['parts'] for r in nxt])
+            rec['action'].append(action_cpu.numpy())
+            rec['logp'].append(lp_cpu.numpy())
+            rec['policy_logp'].append(pol_lp_cpu.numpy())
+            rec['value'].append(val.squeeze(-1).numpy())
+            rec['parts'].append(parts)
+            rec['reward'].append(parts @ w)
+            rec['done'].append(np.array([r['done'] for r in nxt], np.float32))
+            self.matches += [r['match'] for r in nxt if r['match'] is not None]
+            prev_act_cpu = action_cpu
+            self.prev_action = action.detach()
+            self.match_first = np.array([r['done'] for r in nxt], dtype=bool)
+            self._push(nxt)
+            self.recs = nxt
+        # Probe final step value without advancing persistent rollout state.
+        saved_state = self._cl_runner.state_curr.clone()
+        fr_last, vec_last, first_last = self._cl_step_inputs(self.recs)
+        _, _, _, _, last_val = self._cl_runner.step(
+            fr_last, vec_last, prev_act_cpu, first_last, self.match_first,
+        )
+        self._cl_runner.state_curr.copy_from_(saved_state)
+        out = {k: np.stack(v, 1) for k, v in rec.items()}
+        out['fbuf'], out['last_value'], out['h0'] = fbuf, last_val.squeeze(-1).to(dev), None
+        out['fidx'] = np.stack([stack_index(out['first'][e], 1) for e in range(N)])
+        model.train()
+        return out
+
     @torch.no_grad()
     def collect(self, model, critic, T, weights):
+        if getattr(model, 'arch', 'dmnet') == 'corticalloop':
+            return self._collect_corticalloop(model, T, weights)
         N, S, dev = self.n, self.cfg.stack, self.dev
         model.eval()
         fbuf = torch.empty((N, S - 1 + T) + tuple(self.stack.shape[-2:]), dtype=torch.uint8, device=dev)
@@ -814,7 +902,8 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
                             pc.base_share, live, pc.warp_p, map_pose=not pc.no_map_pose,
                             region_once=pc.region_once, medkit_search_w=pc.medkit_search_w)
     col = Collector(envs, pc.n_envs, cfg, dev, model.memory, pc.temp,
-                    min_switch_p=0.20 if pc.weapon_switch_w > 0.0 else 0.0)
+                    min_switch_p=0.20 if pc.weapon_switch_w > 0.0 else 0.0,
+                    use_cuda_graph=pc.cuda_graph, num_loops=pc.num_loops)
     demo = demo_batches(list(pc.demo_dirs), cfg, pc.demo_windows, dev) if pc.demo_dirs else None
     t_start, s_start = time.time(), step
     try:
@@ -847,6 +936,7 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
                 save_state()
                 last_ckpt = step
     finally:
+        col.close()
         envs.close()
     return os.path.join(out, 'best.pt')
 
