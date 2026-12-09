@@ -1,6 +1,6 @@
 # Task
 Goal: CorticalLoop Stage 3.4: fix the three Stage 3 defects in one `arm_a_mf_v2` retrain (contractive loop, stronger VICReg, slot orthogonality), gate it, then Go/No-Go to Stage 4 (NO Stage 4 PPO yet, NO cig MAP05).
-Status: Variant 2 confirm RED (frags 4.083 PASS, stuck 12.80% FAIL vs <10%) -> rollback v3 RUNNING (recipe v1 + RMS code, `--recipe v1`, `runs/dm/corticalloop_s3_v3`). NO Stage 4 yet, NO cig MAP05.
+Status: v3 NO-GO (live frags 2.083 / stuck 14.81%, both red; plan worse than zero). RMS rescale closed (flag, default False). Next per user: v1-noRMS 24-match check (-> Stage 4 plan PPO from v1, K=4). NO Stage 4 yet, NO cig MAP05.
 Affected files and callers:
 - `TASK_STATE.md` (uncommitted tracking)
 - `src/doomagent/dm/corticalloop.py` (DONE: Stage 2 System 2 + `clone()` + `encode_s1()` / `_encode_s1()` helper)
@@ -46,3 +46,4 @@ Log:
 - Diagnosis v1 vs v2 DONE (2026-12-09) | zero_plan bitwise identical per seed (regression in plan/memory weights); live paired: v1 baseline 5.4 frags/stuck 12.48% (plan helps, freeze 0.8/58.5%) vs v2 baseline 2.6/24.92% (plan harms; freeze 3.0 better than baseline); shuffle_slots = no-op ablation for CorticalLoop; slot-mass profiles cache≈live (v2 slot0 dead 0.005 both); stuck episodes: lower flip + pre_std. Choice: Variant 2 (PPO from v1 under RMS code, K=4, after 12-match confirm); v3 RMS-only fallback if confirm fails. Awaiting confirmation.
 - Confirm v1-under-RMS RED (2026-12-09) | offline MAP02 intact (lc `0.7242`, stuck_auc `0.8065` > PCA; k4 geometry ≈ historical v1); live MAP01 12 baseline: frags `4.083` PASS / stuck `12.80%` FAIL (<10%), kd_total `1.167`. -> rollback v3 launched (`--recipe v1`: VICReg `0.1/0.1/0.02`, `slot_ortho_w=0`; `runs/dm/corticalloop_s3_v3`). v3 acceptance: live gates only (frags>=3.5, stuck<10%).
 - Improvement track fixed with user corrections (2026-12-09): eval = 24 baseline paired / zero_plan 24 once as reference / freeze_memory 12; v3-red -> decide RMS first (rollback v1-noRMS + 24-match check + PPO K=4, or soft-damping A/B), NO scheduled sampling in cache, NO 320x240 in Stage 4 plan. Awaiting v3 final.
+- v3 final NO-GO (2026-12-09) | offline best of three (lc `0.7448`, stuck_auc `0.8504`) but live MAP01 baseline `2.083` frags / stuck `14.81%` (zero `3.0/13.31%`, freeze `2.167/24.75%`): both live gates red, plan harms. RMS pattern: every live eval under RMS stuck 12.8-14.8% vs historical v1 4.45%. -> RMS closed behind flag (default off); v1-noRMS 24-match check next.
