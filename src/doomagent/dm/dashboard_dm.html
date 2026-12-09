@@ -53,6 +53,9 @@
   .bar > div { height: 100%; background: var(--accent); width: 0; transition: width .5s; }
   .tiles.six { grid-template-columns: repeat(3, 1fr); }
   table.hist th { color: var(--muted); font-weight: 500; } table.hist td:first-child, table.hist th:first-child { text-align: left; }
+  .s3big .bar { height: 14px; }
+  .card .note.big { font-size: 12.5px; line-height: 1.5; }
+  table.gates td, table.gates th { font-size: 13px; padding: 6px 8px; }
 </style>
 </head>
 <body>
@@ -105,6 +108,31 @@
     </div>
   </div>
 </section>
+<section class="rec s3big">
+  <div class="card">
+    <h2>CorticalLoop Stage 3 — обучение вживую</h2>
+    <div class="row" style="margin-top:0"><b id="s3-name" style="font-size:16px">—</b><span class="note big" id="s3-info">нет данных</span></div>
+    <div class="bar"><div id="s3-bar"></div></div>
+    <div class="note big">Что смотреть: <b>① потери ползут вниз</b> (главная — bc_nav: ошибка навигации по памяти); <b>② VICReg</b> (var/dc/cov — штрафы разнообразия плана: план не должен схлопнуться в константу); <b>③ slot_ortho → 0</b> — слоты памяти расходятся, а не слипаются в один комок. Итог — таблица гейтов внизу.</div>
+    <div class="tiles" style="margin-top:8px">
+      <div class="tile"><small>эпоха</small><b id="s3-epoch">—</b></div>
+      <div class="tile"><small>bc_nav ↓ навигация</small><b id="s3-bc">—</b></div>
+      <div class="tile"><small>chunk_ce ↓ действия ×4</small><b id="s3-chunk">—</b></div>
+      <div class="tile"><small>w_nav ‖план→навигация‖</small><b id="s3-w">—</b></div>
+      <div class="tile"><small>var ↓ разнообразие плана</small><b id="s3-var">—</b></div>
+      <div class="tile"><small>dc ↓ средний сдвиг плана</small><b id="s3-dc">—</b></div>
+      <div class="tile"><small>cov ↓ корреляции осей плана</small><b id="s3-cov">—</b></div>
+      <div class="tile"><small>slot_ortho ↓→0 слоты памяти</small><b id="s3-slot">—</b></div>
+    </div>
+    <div class="note big" id="s3-note">источник: progress.json или хвост лога тренировки</div>
+    <div class="two" style="margin-top:8px">
+      <div><div class="note big">Потери по эпохам — ниже = лучше (bc_nav — главная)</div><div class="chart" id="c-s3loss"></div></div>
+      <div><div class="note big">VICReg и слоты — ниже = план разнообразнее, слоты дальше друг от друга</div><div class="chart" id="c-s3aux"></div></div>
+    </div>
+    <div class="note big" style="margin-top:8px">Приёмка Stage 3.4: нормы петли не растут при K=1..8 · план разнообразен (std / dc / erank) · слоты не склеены · пробы лучше PCA · живой sanity-eval на MAP01 не хуже базы v1</div>
+    <div id="s3-gates"></div>
+  </div>
+</section>
 <main>
   <section class="col">
     <div class="card">
@@ -153,22 +181,6 @@
   </section>
 
   <section class="col">
-    <div class="card"><h2>CorticalLoop Stage 3 — обучение вживую</h2>
-      <div class="row" style="margin-top:0"><b id="s3-name">—</b><span class="note" id="s3-info">нет данных</span></div>
-      <div class="bar"><div id="s3-bar"></div></div>
-      <div class="tiles">
-        <div class="tile"><small>эпоха</small><b id="s3-epoch">—</b></div>
-        <div class="tile"><small>bc_nav</small><b id="s3-bc">—</b></div>
-        <div class="tile"><small>var · dc</small><b id="s3-var">—</b> <i id="s3-dc"></i></div>
-        <div class="tile"><small>slot_ortho</small><b id="s3-slot">—</b></div>
-      </div>
-      <div class="note" id="s3-note">источник: progress.json тренировки или хвост её лога (серверу нужен --s3-log/--s3-progress)</div>
-      <div class="two">
-        <div><div class="note">потери по эпохам</div><div class="chart" id="c-s3loss"></div></div>
-        <div><div class="note">VICReg и слоты</div><div class="chart" id="c-s3aux"></div></div>
-      </div>
-      <div id="s3-gates"></div>
-    </div>
     <div class="card"><h2>PPO — кривые обучения в реальном времени</h2>
       <div class="row" style="margin-top:0"><label>прогон <select id="pporun"><option value="auto">последний (авто)</option></select></label><span class="note" id="ppoinfo"></span></div>
       <img class="view" id="ppoimg" alt="кривые PPO">
@@ -623,23 +635,26 @@ async function tickS3() {
   $('s3-epoch').textContent = d.epochs ? `${d.epoch}/${d.epochs}` : '—';
   $('s3-bc').textContent = fmt(last && last.bc_nav, 4);
   $('s3-var').textContent = fmt(last && last.var);
-  $('s3-dc').textContent = last ? `/ ${fmt(last.dc)}` : '';
+  $('s3-dc').textContent = fmt(last && last.dc);
+  $('s3-cov').textContent = fmt(last && last.cov);
+  $('s3-chunk').textContent = fmt(last && last.chunk_ce, 4);
+  $('s3-w').textContent = fmt(last && last.w_nav_norm, 3);
   $('s3-slot').textContent = fmt(last && last.slot_ortho, 4);
   const pts = k => h.filter(x => x[k] != null).map(x => [x.epoch, x[k]]);
   lineChart($('c-s3loss'), [
     { name: 'bc_nav', color: C.s1, pts: pts('bc_nav') },
     { name: 'total', color: C.s2, pts: pts('total') },
     { name: 'chunk_ce', color: C.s3, pts: pts('chunk_ce') },
-  ], { xname: 'эпоха', xfmt: v => Math.round(v) });
+  ], { xname: 'эпоха', xfmt: v => Math.round(v), h: 250 });
   lineChart($('c-s3aux'), [
     { name: 'var', color: C.s1, pts: pts('var') },
     { name: 'dc', color: C.s2, pts: pts('dc') },
     { name: 'cov', color: C.s3, pts: pts('cov') },
     { name: 'slot_ortho', color: C.gray, pts: pts('slot_ortho') },
-  ], { xname: 'эпоха', xfmt: v => Math.round(v) });
+  ], { xname: 'эпоха', xfmt: v => Math.round(v), h: 250 });
   const g = d.gates;
   $('s3-gates').innerHTML = g && g.length
-    ? '<table class="hist"><tr><th>гейт</th><th>значение</th><th>порог</th><th>итог</th></tr>' +
+    ? '<table class="hist gates"><tr><th>гейт</th><th>значение</th><th>порог</th><th>итог</th></tr>' +
       g.map(r => `<tr><td>${r.name}</td><td>${fmt(r.value, 3)}</td><td>${r.threshold}</td><td style="color:${r.ok ? '#199e70' : '#d95926'}">${r.ok ? 'PASS' : 'FAIL'}</td></tr>`).join('') + '</table>'
     : '<div class="empty">гейты появятся в отчёте после завершения обучения</div>';
   const sn = d.sanity || {};
