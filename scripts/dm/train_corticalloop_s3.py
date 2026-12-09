@@ -43,6 +43,17 @@ def _make_cosine_lr(opt: torch.optim.Optimizer, total_steps: int, warmup_frac: f
     return torch.optim.lr_scheduler.LambdaLR(opt, _lr_lambda)
 
 
+def _write_progress(out_dir: str, payload: dict) -> None:
+    """Dashboard sidecar: atomic progress.json next to the checkpoint. Never raises (Windows locking)."""
+    try:
+        tmp = os.path.join(out_dir, 'progress.json.tmp')
+        with open(tmp, 'w', encoding='utf-8') as fh:
+            json.dump(payload, fh)
+        os.replace(tmp, os.path.join(out_dir, 'progress.json'))
+    except OSError:
+        pass
+
+
 def train_arm(
     arm_name: str,
     init_ckpt: str,
@@ -82,6 +93,10 @@ def train_arm(
     t0 = time.perf_counter()
     epoch_logs = []
 
+    def _prog(ep: int, groups_done: int, steps: int) -> None:
+        _write_progress(out_dir, dict(arm=arm_name, epoch=ep, epochs=cfg.epochs, group=groups_done, steps=steps,
+                                      elapsed_s=round(time.perf_counter() - t0, 1), history=epoch_logs))
+
     for ep in range(1, cfg.epochs + 1):
         model.train()
         heads.train()
@@ -101,6 +116,7 @@ def train_arm(
                     dt_ep = time.perf_counter() - ep_t0
                     print(f'  [{arm_name}] ep={ep}/{cfg.epochs} group={groups_done} '
                           f'steps={steps} ({dt_ep:.0f}s)', flush=True)
+                    _prog(ep, groups_done, steps)
             else:
                 st = st.detach()
 
@@ -146,6 +162,7 @@ def train_arm(
         avg['w_nav_norm'] = round(float(model.w_nav.weight.detach().norm()), 4)
         epoch_logs.append(avg)
         print(f'[{arm_name}] ep={ep}/{cfg.epochs} {json.dumps(avg)}', flush=True)
+        _prog(ep, groups_done, steps)
 
     # Save clean inference CorticalLoop weights (System 1 intact + trained System 2, zero Stage3Heads bloat).
     save_model(model, ckpt_path)
