@@ -153,6 +153,22 @@
   </section>
 
   <section class="col">
+    <div class="card"><h2>CorticalLoop Stage 3 — обучение вживую</h2>
+      <div class="row" style="margin-top:0"><b id="s3-name">—</b><span class="note" id="s3-info">нет данных</span></div>
+      <div class="bar"><div id="s3-bar"></div></div>
+      <div class="tiles">
+        <div class="tile"><small>эпоха</small><b id="s3-epoch">—</b></div>
+        <div class="tile"><small>bc_nav</small><b id="s3-bc">—</b></div>
+        <div class="tile"><small>var · dc</small><b id="s3-var">—</b> <i id="s3-dc"></i></div>
+        <div class="tile"><small>slot_ortho</small><b id="s3-slot">—</b></div>
+      </div>
+      <div class="note" id="s3-note">источник: progress.json тренировки или хвост её лога (серверу нужен --s3-log/--s3-progress)</div>
+      <div class="two">
+        <div><div class="note">потери по эпохам</div><div class="chart" id="c-s3loss"></div></div>
+        <div><div class="note">VICReg и слоты</div><div class="chart" id="c-s3aux"></div></div>
+      </div>
+      <div id="s3-gates"></div>
+    </div>
     <div class="card"><h2>PPO — кривые обучения в реальном времени</h2>
       <div class="row" style="margin-top:0"><label>прогон <select id="pporun"><option value="auto">последний (авто)</option></select></label><span class="note" id="ppoinfo"></span></div>
       <img class="view" id="ppoimg" alt="кривые PPO">
@@ -589,6 +605,48 @@ async function tickPPO() {
   $('ppoimg').src = `/api/ppo/figure.png?run=${encodeURIComponent(r.run)}&t=${Math.round(r.mtime)}`;
 }
 $('pporun').onchange = tickPPO;
+// CorticalLoop Stage 3: progress sidecar (progress.json) or stdout log tail, whichever the server has
+async function tickS3() {
+  let d;
+  try { d = await api('/api/s3'); } catch (e) { return; }
+  if (!d.source) { $('s3-info').textContent = 'нет запущенного Stage 3 (серверу нужен --s3-log или progress.json)'; return; }
+  const h = d.history || [], last = h[h.length - 1];
+  $('s3-name').textContent = d.arm || '—';
+  const spe = last && last.steps;
+  let frac = null;
+  if (spe && d.epochs) frac = Math.min(1, ((d.epoch - 1) * spe + (d.steps || spe)) / (d.epochs * spe));
+  else if (d.epochs) frac = (d.epoch - 1) / d.epochs;
+  $('s3-bar').style.width = frac != null ? (frac * 100).toFixed(1) + '%' : '0';
+  const eta = (d.elapsed_s && frac) ? ` · осталось ~${Math.round(d.elapsed_s * (1 - frac) / frac / 60)} мин` : '';
+  $('s3-info').textContent = `${d.source === 'progress' ? 'progress.json' : 'лог'} · эпоха ${d.epoch || '—'}/${d.epochs || '—'}` +
+    (d.group ? ` · группа ${d.group}` : '') + (d.steps ? ` · шагов ${d.steps}` : '') + eta + (d.done ? ' · обучение завершено' : '');
+  $('s3-epoch').textContent = d.epochs ? `${d.epoch}/${d.epochs}` : '—';
+  $('s3-bc').textContent = fmt(last && last.bc_nav, 4);
+  $('s3-var').textContent = fmt(last && last.var);
+  $('s3-dc').textContent = last ? `/ ${fmt(last.dc)}` : '';
+  $('s3-slot').textContent = fmt(last && last.slot_ortho, 4);
+  const pts = k => h.filter(x => x[k] != null).map(x => [x.epoch, x[k]]);
+  lineChart($('c-s3loss'), [
+    { name: 'bc_nav', color: C.s1, pts: pts('bc_nav') },
+    { name: 'total', color: C.s2, pts: pts('total') },
+    { name: 'chunk_ce', color: C.s3, pts: pts('chunk_ce') },
+  ], { xname: 'эпоха', xfmt: v => Math.round(v) });
+  lineChart($('c-s3aux'), [
+    { name: 'var', color: C.s1, pts: pts('var') },
+    { name: 'dc', color: C.s2, pts: pts('dc') },
+    { name: 'cov', color: C.s3, pts: pts('cov') },
+    { name: 'slot_ortho', color: C.gray, pts: pts('slot_ortho') },
+  ], { xname: 'эпоха', xfmt: v => Math.round(v) });
+  const g = d.gates;
+  $('s3-gates').innerHTML = g && g.length
+    ? '<table class="hist"><tr><th>гейт</th><th>значение</th><th>порог</th><th>итог</th></tr>' +
+      g.map(r => `<tr><td>${r.name}</td><td>${fmt(r.value, 3)}</td><td>${r.threshold}</td><td style="color:${r.ok ? '#199e70' : '#d95926'}">${r.ok ? 'PASS' : 'FAIL'}</td></tr>`).join('') + '</table>'
+    : '<div class="empty">гейты появятся в отчёте после завершения обучения</div>';
+  const sn = d.sanity || {};
+  if (sn.baseline) $('s3-note').textContent = `MAP01 sanity: baseline ${fmt(sn.baseline.frags)} фр. / stuck ${fmt(sn.baseline.stuck_share, 3)}` +
+    (sn.zero_plan ? ` · zero_plan ${fmt(sn.zero_plan.frags)}` : '') + (sn.freeze_memory ? ` · freeze ${fmt(sn.freeze_memory.frags)}` : '');
+}
+setInterval(tickS3, 3000); tickS3();
 setInterval(tickPlace, 5000); setInterval(tickPPO, 20000); tickPPO();
 setInterval(tickRecord, 1000); tickRecord();
 setInterval(tickLive, 700); setInterval(tickTrain, 5000); setInterval(tickSys, 3000);
