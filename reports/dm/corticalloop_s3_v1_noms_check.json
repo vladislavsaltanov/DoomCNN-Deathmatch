@@ -1,0 +1,67 @@
+{
+  "ckpt": "runs/dm/corticalloop_s3/arm_a_mf.pt",
+  "rms_rescale": false,
+  "modes": {
+    "baseline": {
+      "matches": 24,
+      "frags": 3.7083333333333335,
+      "frags_ci": [
+        2.875,
+        4.541666666666667
+      ],
+      "stuck_share": 0.08293590686091905,
+      "hits_per_shot": 0.6026054343381143,
+      "kd_total": 1.3088235294117647,
+      "bad_seed_share": NaN,
+      "slot_mass_mean": null,
+      "effective_slots": null,
+      "flip_online_mean": NaN,
+      "episodes": []
+    },
+    "zero_plan": {
+      "matches": 24,
+      "frags": 2.5833333333333335,
+      "frags_ci": [
+        1.7916666666666667,
+        3.4166666666666665
+      ],
+      "stuck_share": 0.15376356166870941,
+      "hits_per_shot": 0.48029350735585813,
+      "kd_total": 1.087719298245614,
+      "bad_seed_share": NaN,
+      "slot_mass_mean": null,
+      "effective_slots": null,
+      "flip_online_mean": NaN,
+      "episodes": []
+    },
+    "freeze_memory": {
+      "matches": 12,
+      "frags": 1.25,
+      "frags_ci": [
+        0.3333333333333333,
+        2.3333333333333335
+      ],
+      "stuck_share": 0.448153192004479,
+      "hits_per_shot": 0.5325473749138635,
+      "kd_total": 0.46875,
+      "bad_seed_share": NaN,
+      "slot_mass_mean": null,
+      "effective_slots": null,
+      "flip_online_mean": NaN,
+      "episodes": []
+    }
+  },
+  "paired_baseline_vs_zero": {
+    "mean_frag_diff": NaN,
+    "wins": 0,
+    "losses": 0,
+    "ties": 0,
+    "mean_stuck_diff": NaN
+  },
+  "gates": {
+    "frags_ge_3p5": true,
+    "stuck_lt_0p10": true,
+    "paired_diff_pos": false,
+    "passed": false
+  }
+}
