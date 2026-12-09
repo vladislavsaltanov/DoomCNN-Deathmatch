@@ -33,6 +33,7 @@ if __name__ == '__main__':
     ap.add_argument('--plan-dc-w', type=float, help='v6.1: DC mean penalty weight on plan_pre')
     ap.add_argument('--xray-every', type=int, help='write xray_latest.* every N updates for the X-Ray server')
     ap.add_argument('--no-cuda-graph', action='store_true', help='disable CorticalLoop T=1 CUDA Graph (eager fallback)')
+    ap.add_argument('--freeze-system1', action='store_true', help='CorticalLoop: freeze System 1 in PPO')
     ap.add_argument('--d-fast', type=int, default=None, help='FastLoop memory width (default: from --init or 64)')
     ap.add_argument('--maps', nargs='+', help='train/val map mix (e.g. map02 map03 map04; map05 forbidden)')
     ap.add_argument('--pwad', help='extra WAD file for non-map02 maps in --maps')
@@ -67,7 +68,7 @@ if __name__ == '__main__':
         pc = replace(pc, ks=0.0, ks_end=0.0, prior=0.0, prior_end=0.0, warmup=0, lr=2.5e-4, lr_end=0.1)
     pc = replace(pc, **{k: getattr(a, k) for k in num if getattr(a, k) is not None},
                  demo_dirs=tuple(a.demo), no_map_pose=a.no_map_pose, region_once=a.region_once,
-                 no_plan_bias=a.no_plan_bias, cuda_graph=not a.no_cuda_graph,
+                 no_plan_bias=a.no_plan_bias, cuda_graph=not a.no_cuda_graph, freeze_system1=a.freeze_system1,
                  **{k: getattr(a, k) for k in ('plan_var_w', 'plan_var_gamma', 'plan_dc_w', 'xray_every')
                     if getattr(a, k) is not None})
     if a.maps_file:

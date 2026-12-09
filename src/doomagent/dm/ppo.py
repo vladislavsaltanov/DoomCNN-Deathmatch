@@ -79,6 +79,7 @@ class PPOCfg:
     plan_dc_w: float = 0.0       # v6.1: DC mean penalty weight on plan_pre (0.10 for v6.1)
     xray_every: int = 0          # write xray_latest.* every N updates for scripts/dm/xray_server.py --mode watch
     cuda_graph: bool = True      # CorticalLoop T=1 CUDA Graph rollout (disable with --no-cuda-graph)
+    freeze_system1: bool = False  # CorticalLoop: freeze System 1 in PPO (Stage 4 start from BC)
     plan_gate_lr_mult: float = 50.0  # the plan valve gets its own Adam group at lr * this
     max_grad: float = 0.5
     target_kl: float = 0.03      # an update stops its epochs past this KL
@@ -831,6 +832,11 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         prior.requires_grad_(False)
         if hasattr(prior, 'num_loops_eval'):
             prior.num_loops_eval = pc.num_loops
+    if pc.freeze_system1 and hasattr(model, 'freeze_system1'):
+        frozen_names = model.freeze_system1()
+        n_train = sum(p.numel() for p in model.parameters() if p.requires_grad)
+        n_all = sum(p.numel() for p in model.parameters())
+        print(f'freeze_system1: froze {len(frozen_names)} groups; trainable {n_train}/{n_all}', flush=True)
     opt_a = torch.optim.Adam(policy_param_groups(model, pc.plan_gate_lr_mult), lr=pc.lr)
     opt_c = torch.optim.Adam(critic.parameters(), lr=pc.critic_lr)
     state_path = os.path.join(out, 'state.pt')
