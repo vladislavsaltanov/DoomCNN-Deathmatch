@@ -120,6 +120,7 @@ def test_build_s3_splits_strict_holdout_disjoint():
 def test_loop_norms_plateau_k1_to_k8():
     torch.manual_seed(0)
     m = CorticalLoop().eval()
+    m.loop.rms_rescale = True  # plateau is the opt-in rescale behavior (default off since v3 NO-GO)
     B, T = 2, 32
     z0 = torch.randn(B, T, 96, 6, 8)
     m0 = torch.randn(B, T, 32, 6, 8)

@@ -547,6 +547,7 @@ class BidirectionalCorticalLoop(nn.Module):
         super().__init__()
         self.n_slots, self.d, self.d_hot, self.d_cold = n_slots, d, d_hot, d_cold
         self.n_heads, self.head_dim, self.num_loops = n_heads, d // n_heads, int(num_loops)
+        self.rms_rescale = False  # opt-in Stage 3.4 contractive rescale; default off (closed after v3 live NO-GO)
 
         # Slot initialization: [AvgPool(Z_0_det)=96, e_hot=64, e_cold=128] = 288 -> 128 + orthogonal E_slot.
         self.w_init = nn.Linear(96 + d_hot + d_cold, d)
@@ -706,12 +707,11 @@ class BidirectionalCorticalLoop(nn.Module):
             x_2 = x_1 + self.alpha_2.view(1, 1, -1) * self._slot_self_attn(x_1)
             x_next = x_2 + self.alpha_3.view(1, 1, -1) * self._swiglu(x_2)
 
-            # Contractive update (Stage 3.4): per-iteration RMS rescale keeps ||X^(k)|| and
-            # ||Z^(k)|| flat across K (no distribution shift for variable-K PPO). Parameter-free
-            # and graph-safe; scale-neutral downstream (every consumer normalizes first).
-            # Placed BEFORE trace recording: x_norms/z_norms below are post-rescale norms.
-            x_next = x_next * torch.rsqrt(x_next.float().pow(2).mean(-1, keepdim=True) + 1e-6).to(x_next.dtype)
-            z_next = z_next * torch.rsqrt(z_next.float().pow(2).mean(1, keepdim=True) + 1e-6).to(z_next.dtype)
+            # Contractive update (Stage 3.4, opt-in via rms_rescale): per-iteration RMS rescale keeps
+            # ||X^(k)||/||Z^(k)|| flat across K but degraded live closed-loop play (v2/v3 NO-GO) — default off.
+            if self.rms_rescale:
+                x_next = x_next * torch.rsqrt(x_next.float().pow(2).mean(-1, keepdim=True) + 1e-6).to(x_next.dtype)
+                z_next = z_next * torch.rsqrt(z_next.float().pow(2).mean(1, keepdim=True) + 1e-6).to(z_next.dtype)
 
             if collect_diag:
                 trace['dx'].append(float((x_next - x).detach().float().norm(dim=-1).mean()))
