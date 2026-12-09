@@ -395,7 +395,11 @@ class Collector:
         rec = {k: [] for k in REC_KEYS + ('match_first', 'prev_action', 'action', 'logp', 'policy_logp', 'value', 'reward', 'done', 'parts')}
         w = np.array([weights[k] for k in PARTS], np.float32)
         prev_act_cpu = self.prev_action.detach().cpu()
+        snaps = []
+        seg = int(self.cfg.seg_len) if getattr(self.cfg, 'seg_len', None) else 32
         for t in range(T):
+            if t % seg == 0:  # per-window init state for the PPO update recompute (CL only)
+                snaps.append(self._cl_runner.state_curr.clone())
             fbuf[:, t] = self.stack[:, -1]
             for k in REC_KEYS:
                 rec[k].append(np.stack([r[k] for r in self.recs]))
@@ -434,6 +438,7 @@ class Collector:
         self._cl_runner.state_curr.copy_from_(saved_state)
         out = {k: np.stack(v, 1) for k, v in rec.items()}
         out['fbuf'], out['last_value'], out['h0'] = fbuf, last_val.squeeze(-1).to(dev), None
+        out['h0_cl'] = snaps
         out['fidx'] = np.stack([stack_index(out['first'][e], 1) for e in range(N)])
         model.train()
         return out
@@ -513,13 +518,31 @@ def batch_tensors(roll, dev, L):
     out['aux_depth_ok'] = torch.tensor([p[2] for p in per_env], device=dev).repeat_interleave(K)
     if roll['h0'] is not None:
         out['h0'] = roll['h0'].reshape(N * K, -1)
+    if roll.get('h0_cl') is not None:  # CorticalLoop per-window init states, row-major (env, segment)
+        from dataclasses import fields as _dc_fields
+
+        from doomagent.dm.corticalloop import CorticalLoopState as _CLS
+
+        snaps = roll['h0_cl']
+        out['h0_cl'] = [_CLS(**{f.name: getattr(snaps[k], f.name)[e:e + 1] for f in _dc_fields(_CLS)})
+                        for e in range(N) for k in range(K)]
     return out
 
 
 def minibatch(b, idx, fbuf):
-    mb = {k: v[idx] for k, v in b.items()}
+    mb = {k: v[idx] for k, v in b.items() if k != 'h0_cl'}
+    if 'h0_cl' in b:
+        mb['h0_cl'] = [b['h0_cl'][int(i)] for i in idx.tolist()]
     mb['frames'] = fbuf[mb['env'][:, None, None], mb['fidx']]  # (B, L, stack, H, W)
     return mb
+
+
+def _cat_cl_states(states):
+    from dataclasses import fields as _dc_fields
+
+    from doomagent.dm.corticalloop import CorticalLoopState as _CLS
+
+    return _CLS(**{f.name: torch.cat([getattr(s, f.name) for s in states], 0) for f in _dc_fields(_CLS)})
 
 
 def prior_kl(logits, prior_logits, temp=1.0, skip_weapon=False):
@@ -574,6 +597,7 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
     dev = roll['fbuf'].device
     L = cfg.seg_len
     is_fl = getattr(model, 'arch', 'dmnet') == 'fastloop'
+    is_cl = getattr(model, 'arch', 'dmnet') == 'corticalloop'
     rew, val = torch.as_tensor(roll['reward'], device=dev), torch.as_tensor(roll['value'], device=dev)
     done = torch.as_tensor(roll['done'], device=dev)
     adv, ret = gae(rew, val, done, roll['last_value'], pc.gamma, pc.lam)
@@ -591,6 +615,7 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
         for idx in torch.randperm(n, device=dev).split(pc.mb_windows):
             mb = minibatch(b, idx, roll['fbuf'])
             h0 = mb['h0'][None].contiguous() if 'h0' in mb else None
+            cl_state = _cat_cl_states(mb['h0_cl']) if is_cl and 'h0_cl' in mb else None
             mask = torch.ones_like(mb['first'])
             pa = None
             if is_fl:
@@ -607,13 +632,21 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
                     if is_fl:
                         z, h_out = model.trunk(mb['frames'], mb['vec'], h0, mb['first'],
                                                match_first=mb.get('match_first'), prev_actions=pa)
+                    elif is_cl:
+                        h_s1_cl, p_cl, _h_cl, _, _ = model.encode_trunk(
+                            mb['frames'], mb['vec'], cl_state, prev_actions=mb.get('prev_action'),
+                            first=mb['first'], match_first=mb.get('match_first'), num_loops=pc.num_loops)
+                        z = p_cl
                     else:
                         z, h_out = model.trunk(mb['frames'], mb['vec'], h0, mb['first'])
                 if is_fl and not frozen and z.requires_grad:
                     z.retain_grad()
             if snap:
                 probe.capture_plan(model)
-            v = critic(z.float(), mb['vec'], mb['critic'])
+            if is_cl:
+                v = model.value(h_s1_cl, p_cl)[..., 0]
+            else:
+                v = critic(z.float(), mb['vec'], mb['critic'])
             v_loss = 0.5 * ((v - mb['ret']) ** 2).mean()
             opt_c.zero_grad()
             v_loss.backward()
@@ -631,15 +664,20 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
             if not frozen:
                 fut = fut_input(mb['sp_fut_move'], mb['sp_fut_turn']) if model.spatial_on else None
                 with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev.type == 'cuda'):
-                    logits, out = model.outputs(z, aux=True, fut=fut)
-                    logits = logits.float()
+                    if is_cl:
+                        logits = model.decode_logits(h_s1_cl, p_cl, move_actions=mb['action'][..., 0]).float()
+                    else:
+                        logits, out = model.outputs(z, aux=True, fut=fut)
+                        logits = logits.float()
                 lp, ent = log_prob_entropy(logits, mb['action'], pc.temp)
                 ratio = torch.exp(lp - mb['logp'])
                 a = mb['adv']
                 a = (a - a.mean()) / (a.std() + 1e-8)
                 pg = -torch.min(ratio * a, ratio.clamp(1 - pc.clip, 1 + pc.clip) * a).mean()
                 ks, kp = bc_loss(logits / pc.temp, mb['label'], mask)
-                if pc.no_map_pose:
+                if is_cl:  # no PPO aux/spatial losses for CorticalLoop (BC aux already trained)
+                    ex, ep = logits.new_zeros(()), {}
+                elif pc.no_map_pose:
                     ex, ep = extra_losses(model, out, mb, mask, dev, pc.aux_w, pc.spatial_w, no_map_pose=True)
                 else:
                     ex, ep = extra_losses(model, out, mb, mask, dev, pc.aux_w, pc.spatial_w)
@@ -656,10 +694,17 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
                 if prior is not None:
                     with torch.no_grad():
                         with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev.type == 'cuda'):
-                            zp, _ = (prior.trunk(mb['frames'], mb['vec'], h0, mb['first'],
-                                                 match_first=mb.get('match_first'), prev_actions=pa)
-                                     if is_fl else prior.trunk(mb['frames'], mb['vec'], h0, mb['first']))
-                            pl = prior.policy_logits(zp).float()
+                            if is_cl:
+                                ph, pp_cl = prior.encode_trunk(
+                                    mb['frames'], mb['vec'], cl_state, prev_actions=mb.get('prev_action'),
+                                    first=mb['first'], match_first=mb.get('match_first'),
+                                    num_loops=pc.num_loops)[:2]
+                                pl = prior.decode_logits(ph, pp_cl, move_actions=mb['action'][..., 0]).float()
+                            else:
+                                zp, _ = (prior.trunk(mb['frames'], mb['vec'], h0, mb['first'],
+                                                     match_first=mb.get('match_first'), prev_actions=pa)
+                                         if is_fl else prior.trunk(mb['frames'], mb['vec'], h0, mb['first']))
+                                pl = prior.policy_logits(zp).float()
                     pk = prior_kl(logits, pl, pc.temp, skip_weapon=pc.weapon_switch_w > 0.0).mean()
                     loss = loss + prior_w * pk
                     parts['prior_kl'] = pk.item()
@@ -821,11 +866,16 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
     # Disable modality dropout during PPO so rollout collection (eval) and update (train) match.
     if hasattr(model, 'modality_dropout'):
         model.modality_dropout = 0.0
+    if hasattr(model, 's1_logit_drop_p'):
+        model.s1_logit_drop_p = 0.0  # PPO logp recompute must match collect (no S1 logit dropout)
     if getattr(model, 'arch', '') == 'fastloop':
         model.plan_drop = pc.plan_drop
         model.random_loops = False  # v5 PPO: fixed K in collect() and update(), so old/new logp match
         model.num_loops_eval = pc.num_loops
-    critic = Critic(getattr(model, 'z_dim', model.head.in_features)).to(dev)
+    _z_dim = getattr(model, 'z_dim', None)
+    if _z_dim is None:
+        _z_dim = model.loop.d if hasattr(model, 'loop') else model.head.in_features
+    critic = Critic(_z_dim).to(dev)
     prior = None
     if init and pc.prior > 0:
         prior = load_model(init, cfg).to(dev).eval()
@@ -838,7 +888,8 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         n_all = sum(p.numel() for p in model.parameters())
         print(f'freeze_system1: froze {len(frozen_names)} groups; trainable {n_train}/{n_all}', flush=True)
     opt_a = torch.optim.Adam(policy_param_groups(model, pc.plan_gate_lr_mult), lr=pc.lr)
-    opt_c = torch.optim.Adam(critic.parameters(), lr=pc.critic_lr)
+    _critic_params = model.value_head.parameters() if getattr(model, 'arch', '') == 'corticalloop' else critic.parameters()
+    opt_c = torch.optim.Adam(_critic_params, lr=pc.critic_lr)
     state_path = os.path.join(out, 'state.pt')
     step, best, last_eval, last_ckpt = 0, -math.inf, None, 0
     if os.path.exists(state_path):
