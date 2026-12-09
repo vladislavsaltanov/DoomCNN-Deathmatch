@@ -19,7 +19,7 @@ from sklearn.metrics import r2_score, roc_auc_score
 from sklearn.preprocessing import StandardScaler
 
 from doomagent.dm.actions import HEAD_SIZES
-from doomagent.dm.corticalloop import D_LOOP, D_NAV, CorticalLoop, SWA_DIM
+from doomagent.dm.corticalloop import D_LOOP, D_NAV, CorticalLoop, SWA_DIM, contract_hinge_loss
 from doomagent.dm.corticalloop_ops import (
     aux_chunk_loss,
     compute_bc_sample_weights,
@@ -62,6 +62,10 @@ class Stage3Config:
     map02_weight: float = 0.5
     obs_weight: float = 3.0
     seed: int = 0
+    contract_w: float = 0.0
+    contract_rho: float = 0.85
+    contractive_mode: str = 'none'
+    random_k_max: int = 6
 
 
 class Stage3Heads(nn.Module):
@@ -409,6 +413,12 @@ def compute_stage3_loss(
         heads.aux_chunk(p_pre.float()), batch['fut_act'], batch['fut_ok'], valid, label_smoothing=cfg.label_smoothing,
     )
 
+    contract_loss = (
+        contract_hinge_loss(model.last_step_norms, rho=cfg.contract_rho, mask=valid.reshape(-1))
+        if getattr(model, 'last_step_norms', None) is not None else p_pre.new_zeros(())
+    )
+    g_mean_val = float(model.last_g_mean.detach()) if getattr(model, 'last_g_mean', None) is not None else 0.0
+
     total = (
         cfg.bc_nav_w * bc_nav
         + cfg.ttt_w * ttt_loss
@@ -417,6 +427,7 @@ def compute_stage3_loss(
         + cfg.plan_cov_w * cov_loss
         + cfg.aux_chunk_w * chunk_loss
         + cfg.slot_ortho_w * slot_ortho
+        + cfg.contract_w * contract_loss
     )
 
     metrics = {
@@ -428,6 +439,8 @@ def compute_stage3_loss(
         'chunk_ce': float(chunk_loss.detach()),
         'chunk_acc': float(chunk_acc),
         'slot_ortho': float(slot_ortho.detach()),
+        'contract': float(contract_loss.detach()),
+        'g_mean': g_mean_val,
     }
 
     if cfg.memory_forcing:

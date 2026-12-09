@@ -410,14 +410,16 @@ def init_from(model, state):
     return model
 
 
-def net_from_state(state, cfg=DM, memory=None):
+def net_from_state(state, cfg=DM, memory=None, contractive_mode=None):
     # a DMNet, FastLoopNet (v3-v5), FastLoopNetV6 or CorticalLoop shaped like a state dict
     if 'swa.w_q.weight' in state:
         from doomagent.dm.corticalloop import CorticalLoop
         pool_k = (10, 1) if state['vis_proj.0.weight'].shape[1] > 1700 else (10, 2)
+        mode = contractive_mode or ('ms_ccl' if 'loop.gate_proj.weight' in state else
+                                    'ms_ccl_lite' if 'loop.z_anchor_u' in state else 'none')
         return CorticalLoop(cfg, in_channels=state['backbone.conv1.weight'].shape[1],
                             aux='aux.weight' in state, aux_chunk='aux_chunk.weight' in state,
-                            aim_pool_kernel=pool_k)
+                            aim_pool_kernel=pool_k, contractive_mode=mode)
     if 'mem.W0_hot' in state:
         from doomagent.dm.fastloop_v6 import FastLoopNetV6
         return FastLoopNetV6(cfg, aux='aux.weight' in state, spatial='spatial.weight' in state,
@@ -448,13 +450,18 @@ def net_from_state(state, cfg=DM, memory=None):
                  ego='ego.weight' in state)
 
 
-def load_model(path, cfg=DM, map_location='cpu'):
+def load_model(path, cfg=DM, map_location='cpu', contractive_mode=None):
     d = torch.load(path, map_location=map_location)
-    m = net_from_state(d['state'], cfg, d['memory'])
+    m = net_from_state(d['state'], cfg, d['memory'], contractive_mode=contractive_mode)
     state = d['state']
     if getattr(m, 'arch', '') == 'corticalloop' and 'mem.W0_hot' not in state:
         # Backward compatibility for Stage 1 checkpoints (System 1 only) loaded into Stage 2 CorticalLoop.
         m.zero_plan = True
+        init_from(m, state)
+        return m
+    if getattr(m, 'arch', '') == 'corticalloop' and getattr(m, 'contractive_mode', 'none') != 'none' \
+            and 'loop.z_anchor_u' not in state:
+        # Expanded MS-CCL architecture from a plain v1 checkpoint: common weights load, new loop.* stay fresh.
         init_from(m, state)
         return m
     if 'mem.eta_cold_max_buf' in m.state_dict() and 'mem.eta_cold_max_buf' not in state:

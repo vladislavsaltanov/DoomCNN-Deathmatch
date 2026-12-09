@@ -1,0 +1,173 @@
+"""MS-CCL contract tests: channel Z-anchor, multi-scale slot gate, scale-free pool, contract hinge.
+
+Default mode must stay bit-identical v1-noRMS (no new params). New params live under loop.* only.
+"""
+import math
+import os
+
+import pytest
+import torch
+import torch.nn.functional as F
+
+from doomagent.dm.corticalloop import CorticalLoop, contract_hinge_loss
+
+
+def _z_anchor_a(loop):
+    return torch.exp(-F.softplus(loop.z_anchor_u.detach()))
+
+
+def _gate_g_init(loop):
+    lam = torch.exp(loop.gate_log_lambda.detach())
+    delta = F.softplus(loop.gate_bias.detach())
+    return torch.exp(-lam * delta)
+
+
+def test_ms_ccl_default_none_has_no_new_params():
+    m = CorticalLoop()
+    assert m.loop.contractive_mode == 'none'
+    keys = set(m.state_dict())
+    assert not any(k in keys for k in ('loop.z_anchor_u', 'loop.pool_tau', 'loop.gate_proj.weight',
+                                      'loop.gate_log_lambda'))
+
+
+def test_ms_ccl_init_ranges_anchor_gate_tau():
+    m = CorticalLoop(contractive_mode='ms_ccl')
+    a = _z_anchor_a(m.loop)
+    assert a.shape == (96,) and float(a.min()) >= 0.64 and float(a.max()) <= 0.96
+    g = _gate_g_init(m.loop)
+    assert g.shape == (8,) and torch.allclose(g, torch.full_like(g, 0.70), atol=0.02), g
+    assert float(m.loop.pool_tau.detach()) == pytest.approx(0.78, abs=0.05)
+    assert torch.count_nonzero(m.loop.gate_proj.weight.detach()) == 0  # soft start: W_delta = 0
+
+
+def test_ms_ccl_lite_has_anchor_and_pool_but_no_gate():
+    m = CorticalLoop(contractive_mode='ms_ccl_lite')
+    assert hasattr(m.loop, 'z_anchor_u') and hasattr(m.loop, 'pool_tau')
+    assert not hasattr(m.loop, 'gate_proj')
+    B, T = 1, 4
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    p, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    assert torch.isfinite(p).all()
+
+
+def test_contract_hinge_zero_when_shrinking_positive_when_growing():
+    shrink = torch.tensor([[10.0, 5.0, 2.5]])
+    assert float(contract_hinge_loss(shrink, rho=0.85)) == pytest.approx(0.0, abs=1e-9)
+    grow = torch.tensor([[10.0, 20.0, 20.0]])
+    expect = ((2.0 - 0.85) ** 2 + (1.0 - 0.85) ** 2) / 2.0
+    assert float(contract_hinge_loss(grow, rho=0.85)) == pytest.approx(expect, rel=1e-4)
+    one = torch.tensor([[3.0]])
+    assert float(contract_hinge_loss(one, rho=0.85)) == 0.0  # K=1: no ratio term
+
+
+def test_ms_ccl_k32_norms_bounded_no_explosion():
+    torch.manual_seed(0)
+    m = CorticalLoop(contractive_mode='ms_ccl').eval()
+    B, T = 2, 8
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    first = torch.zeros(B, T, dtype=torch.bool)
+    first[:, 0] = True
+    with torch.no_grad():
+        _, _, d = m.encode_s2_from_cache(z0, m0, first=first, num_loops=32, collect_diag=True)
+    xn, zn = d['x_norms'], d['z_norms']
+    assert len(xn) == 32 and len(zn) == 32
+    assert all(math.isfinite(v) for v in xn + zn)
+    assert max(xn) / xn[0] < 3.0, xn
+    assert max(zn) / zn[0] < 4.5, zn  # slow a_c~0.95 channels approach a finite asymptote, not linear blow-up
+    assert zn[-1] - zn[-2] < 0.5 * (zn[1] - zn[0]), zn  # increments decay (geometric anchor), unlike v1
+
+
+def test_ms_ccl_grads_flow_to_anchor_gate_tau_and_pool():
+    torch.manual_seed(1)
+    m = CorticalLoop(contractive_mode='ms_ccl').train()
+    B, T = 2, 8
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    p, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    loss = p.pow(2).mean() + 0.05 * contract_hinge_loss(m.last_step_norms, rho=0.85, mask=None)
+    loss.backward()
+    for name, par in (('z_anchor_u', m.loop.z_anchor_u), ('gate_log_lambda', m.loop.gate_log_lambda),
+                      ('gate_bias', m.loop.gate_bias), ('pool_tau', m.loop.pool_tau)):
+        assert par.grad is not None and float(par.grad.norm()) > 0.0, name
+    assert m.last_g_mean is not None and 0.0 < float(m.last_g_mean.detach()) < 1.0
+
+
+def test_ms_ccl_stage3_loss_contract_term_and_metrics():
+    from doomagent.dm.corticalloop_s3 import Stage3Config, Stage3Heads, compute_quadrants_z0, compute_stage3_loss
+    torch.manual_seed(1)
+    m = CorticalLoop(contractive_mode='ms_ccl').train()
+    m.freeze_system1()
+    heads = Stage3Heads()
+    cfg = Stage3Config(memory_forcing=True, contract_w=0.05, contract_rho=0.85,
+                       plan_var_w=0.1, plan_dc_w=0.1, plan_cov_w=0.02, slot_ortho_w=0.0)
+    B, T = 2, 8
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    h_s1 = torch.randn(B, T, 384)
+    p_pre, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    quad = torch.from_numpy(compute_quadrants_z0(z0.reshape(B * T, 96, 6, 8).numpy())).view(B, T, 768)
+    batch = {
+        'action': torch.zeros(B, T, 4, dtype=torch.long), 'valid': torch.ones(B, T, dtype=torch.bool),
+        'sample_weight': torch.ones(B, T),
+        'fut_act': torch.zeros(B, T, 4, 2, dtype=torch.long), 'fut_ok': torch.ones(B, T, 4, dtype=torch.bool),
+        'fut4_tgt': quad, 'fut4_ok': torch.ones(B, T, dtype=torch.bool),
+        'fut16_tgt': quad, 'fut16_ok': torch.ones(B, T, dtype=torch.bool),
+        'retro32_tgt': quad, 'retro32_ok': torch.ones(B, T, dtype=torch.bool),
+        'pos_stuck': torch.zeros(B, T, dtype=torch.bool),
+        'lc_label': torch.zeros(B, T, dtype=torch.bool), 'lc_ok': torch.ones(B, T, dtype=torch.bool),
+    }
+    loss, metrics = compute_stage3_loss(m, heads, h_s1, p_pre, batch, cfg)
+    assert metrics['contract'] >= 0.0 and 0.0 < metrics['g_mean'] < 1.0
+    loss.backward()
+    assert float(m.loop.z_anchor_u.grad.norm()) > 0.0
+    assert float(m.loop.gate_log_lambda.grad.norm()) > 0.0
+
+
+def test_ms_ccl_t1_vs_tchunk_equivalence_from_cache():
+    torch.manual_seed(0)
+    m = CorticalLoop(contractive_mode='ms_ccl').eval()
+    B, T = 2, 8
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    first = torch.zeros(B, T, dtype=torch.bool)
+    first[:, 0] = True
+    with torch.no_grad():
+        p_chunk, _, _ = m.encode_s2_from_cache(z0, m0, first=first, num_loops=4)
+        st, outs = None, []
+        for t in range(T):
+            p_t, st, _ = m.encode_s2_from_cache(z0[:, t:t + 1], m0[:, t:t + 1], state=st,
+                                                first=first[:, t:t + 1], num_loops=4)
+            outs.append(p_t)
+    assert float((torch.cat(outs, dim=1) - p_chunk).abs().max()) < 1e-5
+
+
+def test_ms_ccl_checkpoint_roundtrip_and_bc_s1_init(tmp_path):
+    from doomagent.dm.model import load_model, save_model
+    torch.manual_seed(0)
+    m = CorticalLoop(contractive_mode='ms_ccl').eval()
+    B, T = 1, 4
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    with torch.no_grad():
+        p1, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    path = str(tmp_path / 'msccl.pt')
+    save_model(m, path)
+    m2 = load_model(path).eval()
+    assert m2.loop.contractive_mode == 'ms_ccl'
+    with torch.no_grad():
+        p2, _, _ = m2.encode_s2_from_cache(z0, m0, num_loops=4)
+    assert torch.equal(p1, p2)
+    s1 = 'runs/dm/corticalloop_s1/bc_s1.pt'
+    if os.path.exists(s1):
+        m3 = load_model(s1, contractive_mode='ms_ccl')
+        assert m3.loop.contractive_mode == 'ms_ccl' and hasattr(m3.loop, 'z_anchor_u')
+    # Plain v1 checkpoint (full state, no ms_ccl keys) into explicit ms_ccl architecture via init_from fallback.
+    m_none = CorticalLoop().eval()
+    p_none = str(tmp_path / 'v1.pt')
+    save_model(m_none, p_none)
+    m4 = load_model(p_none, contractive_mode='ms_ccl')
+    assert m4.loop.contractive_mode == 'ms_ccl'
+    assert torch.equal(m4.loop.pool_q.detach(), m_none.loop.pool_q.detach())
+    assert torch.equal(m4.w_nav.weight.detach(), m_none.w_nav.weight.detach())

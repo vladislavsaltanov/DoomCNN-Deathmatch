@@ -283,3 +283,33 @@ def test_step4_collector_corticalloop_uint8_fbuf_and_graph():
     finally:
         col.close()
         envs.close()
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason='CUDA required for MS-CCL graph test')
+@pytest.mark.parametrize('k', [1, 4, 8])
+@pytest.mark.parametrize('mode', ['ms_ccl', 'ms_ccl_lite'])
+def test_ms_ccl_cuda_graph_t1_equivalence(k, mode):
+    torch.manual_seed(0)
+    dev = torch.device('cuda')
+    B = 4
+    m_eager = CorticalLoop(contractive_mode=mode).to(dev).eval()
+    m_graph = CorticalLoop(contractive_mode=mode).to(dev).eval()
+    m_graph.load_state_dict(m_eager.state_dict())
+    g = torch.Generator(device='cpu').manual_seed(43)
+    frames = torch.randint(0, 255, (8, B, 1, 240, 320), generator=g, dtype=torch.uint8)
+    vecs = torch.rand(8, B, VEC_DIM, generator=g, dtype=torch.float32)
+    prev_acts = torch.stack([torch.randint(0, kk, (8, B), generator=g) for kk in HEAD_SIZES], -1)
+    firsts = torch.zeros((8, B, 1), dtype=torch.bool)
+    mfirsts = torch.zeros((8, B, 1), dtype=torch.bool)
+    firsts[0] = True
+    mfirsts[0] = True
+    with (
+        CorticalLoopRolloutGraph(m_eager, batch_size=B, num_loops=k, device=dev, use_cuda_graph=False) as run_e,
+        CorticalLoopRolloutGraph(m_graph, batch_size=B, num_loops=k, device=dev, use_cuda_graph=True) as run_g,
+    ):
+        for t in range(8):
+            oe = run_e.step(frames[t], vecs[t], prev_acts[t], firsts[t], mfirsts[t])
+            og = run_g.step(frames[t], vecs[t], prev_acts[t], firsts[t], mfirsts[t])
+            for a_t, b_t in zip(oe, og):
+                assert float((a_t - b_t).abs().max()) < 1e-5, (mode, k, t)
+        assert run_e.state_curr.max_abs_diff(run_g.state_curr) < 1e-5

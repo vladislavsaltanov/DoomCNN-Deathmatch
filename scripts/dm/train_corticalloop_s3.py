@@ -68,7 +68,7 @@ def train_arm(
     torch.manual_seed(cfg.seed)
     np.random.seed(cfg.seed)
 
-    model = load_model(init_ckpt, DM).to(dev)
+    model = load_model(init_ckpt, DM, contractive_mode=cfg.contractive_mode).to(dev)
     model.zero_plan = False
     model.collect_diag = False
     frozen = model.freeze_system1()
@@ -129,7 +129,7 @@ def train_arm(
                 if k not in ('z0', 'm0', 'h_s1', 'reset_group')
             }
 
-            k_loop = int(py_rng.integers(1, 7))  # Uniform K in {1..6}
+            k_loop = int(py_rng.integers(1, int(cfg.random_k_max) + 1))  # Uniform K in {1..random_k_max}
             p_pre, st, _ = model.encode_s2_from_cache(
                 z0, m0, state=st, prev_actions=b_dev['prev_action'],
                 first=b_dev['respawn'], match_first=b_dev['match_first'],
@@ -157,6 +157,12 @@ def train_arm(
             opt.zero_grad(set_to_none=True)
 
         avg = {k: round(v / max(steps, 1), 4) for k, v in sums.items()}
+        if getattr(model.loop, 'contractive_mode', 'none') != 'none':
+            with torch.no_grad():
+                a_c = torch.exp(-torch.nn.functional.softplus(model.loop.z_anchor_u.detach().float()))
+                avg['a_c_min'] = round(float(a_c.min()), 4)
+                avg['a_c_max'] = round(float(a_c.max()), 4)
+                avg['pool_tau'] = round(float(model.loop.pool_tau.detach().float()), 4)
         avg['epoch'] = ep
         avg['steps'] = steps
         avg['w_nav_norm'] = round(float(model.w_nav.weight.detach().norm()), 4)
@@ -238,6 +244,11 @@ def main() -> None:
     ap.add_argument('--arms', choices=('a', 'b', 'both'), default='both')
     ap.add_argument('--recipe', choices=('v1', 'v2'), default='v2',
                     help='v1: original VICReg 0.1/0.1/0.02 and no slot-ortho loss (rollback); v2: Stage 3.4 defaults')
+    ap.add_argument('--contractive-mode', choices=('none', 'ms_ccl', 'ms_ccl_lite'), default='none')
+    ap.add_argument('--contract-w', type=float, default=None, help='default 0.05 when contractive-mode != none, else 0')
+    ap.add_argument('--contract-rho', type=float, default=0.85)
+    ap.add_argument('--arm-name', default='')
+    ap.add_argument('--skip-sanity', action='store_true')
     args = ap.parse_args()
 
     assert shutil.disk_usage('C:/').free >= 8 * (1024 ** 3)
@@ -253,14 +264,26 @@ def main() -> None:
     label_cache = preload_labels(train_items)
     print(f'Preloaded label targets for {len(label_cache)} train episodes.', flush=True)
 
-    recipe_kw = dict(plan_var_w=0.1, plan_dc_w=0.1, plan_cov_w=0.02, slot_ortho_w=0.0) if args.recipe == 'v1' else {}
-    cfg_a = Stage3Config(memory_forcing=True, epochs=args.epochs, seed=0, **recipe_kw)
-    cfg_b = Stage3Config(memory_forcing=False, epochs=args.epochs, seed=0, **recipe_kw)
-    print(f'Stage 3 recipe: {args.recipe} {recipe_kw or "defaults (v2)"}', flush=True)
+    if args.contractive_mode != 'none':
+        recipe_kw = dict(plan_var_w=0.1, plan_dc_w=0.1, plan_cov_w=0.02, slot_ortho_w=0.0)  # MS-CCL always on v1 losses
+        recipe_label = 'v1+ms_ccl'
+    elif args.recipe == 'v1':
+        recipe_kw = dict(plan_var_w=0.1, plan_dc_w=0.1, plan_cov_w=0.02, slot_ortho_w=0.0)
+        recipe_label = 'v1'
+    else:
+        recipe_kw = {}
+        recipe_label = 'v2'
+    contract_w = (0.05 if args.contractive_mode != 'none' else 0.0) if args.contract_w is None else float(args.contract_w)
+    contract_kw = dict(contractive_mode=args.contractive_mode, contract_w=contract_w,
+                       contract_rho=float(args.contract_rho),
+                       random_k_max=8 if args.contractive_mode != 'none' else 6)
+    cfg_a = Stage3Config(memory_forcing=True, epochs=args.epochs, seed=0, **recipe_kw, **contract_kw)
+    cfg_b = Stage3Config(memory_forcing=False, epochs=args.epochs, seed=0, **recipe_kw, **contract_kw)
+    print(f'Stage 3 recipe: {recipe_label} {recipe_kw or "defaults (v2)"} contract={contract_kw}', flush=True)
 
     arms = []
     if args.arms in ('a', 'both'):
-        arms.append(('arm_a_mf', cfg_a))
+        arms.append((args.arm_name or 'arm_a_mf', cfg_a))
     if args.arms in ('b', 'both'):
         arms.append(('arm_b_nomf', cfg_b))
     trained = [
@@ -270,7 +293,7 @@ def main() -> None:
 
     # Live sanity eval on OBSIDIAN MAP01 for the better probe arm (default Arm A unless B wins cleanly).
     best_res = max(trained, key=lambda r: r['probes']['lc_auc_p_pre'] or 0.0)
-    sanity = live_sanity_eval(best_res['ckpt'], matches=args.sanity_matches)
+    sanity = {} if args.skip_sanity else live_sanity_eval(best_res['ckpt'], matches=args.sanity_matches)
 
     report = {
         'train_episodes': len(train_items),
