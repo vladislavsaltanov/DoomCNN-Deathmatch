@@ -59,6 +59,135 @@ def dm_train(name):
     return dict(name=name, heads=list(HEADS), values=VALUES, teacher=_teacher_frags(), **d)
 
 
+# --- CorticalLoop Stage 3 live card: progress sidecar (future runs) or stdout log tail (current run) ---
+_S3_GROUP = re.compile(r'^\s*\[(.+?)\] ep=(\d+)/(\d+) group=(\d+) steps=(\d+) \(([\d.]+)s\)')
+_S3_EPOCH = re.compile(r'^\[(.+?)\] ep=(\d+)/(\d+) (\{.*\})\s*$')
+_S3_SANITY = re.compile(r'^\[MAP01 sanity (.+?)\] (\{.*\})\s*$')
+
+
+def parse_s3_log(text):
+    out = dict(arm=None, epoch=0, epochs=0, group=None, steps=None, epoch_s=None, history=[], sanity={}, done=False)
+    for line in text.splitlines():
+        m = _S3_GROUP.match(line)
+        if m:
+            out.update(arm=m.group(1), epoch=int(m.group(2)), epochs=int(m.group(3)), group=int(m.group(4)),
+                       steps=int(m.group(5)), epoch_s=float(m.group(6)))
+            continue
+        m = _S3_EPOCH.match(line)
+        if m:
+            try:
+                d = json.loads(m.group(4))
+            except ValueError:  # partial line: the trainer is mid-print
+                continue
+            out.update(arm=m.group(1), epoch=int(m.group(2)), epochs=int(m.group(3)))
+            out['history'].append(d)
+            continue
+        m = _S3_SANITY.match(line)
+        if m:
+            try:
+                out['sanity'][m.group(1)] = json.loads(m.group(2))
+            except ValueError:
+                pass
+            continue
+        if 'Saved Stage 3 report' in line:
+            out['done'] = True
+    return out
+
+
+def gate_table(report, arm='arm_a_mf'):
+    a = (report or {}).get(arm)
+    if not a:
+        return []
+    rows = []
+
+    def row(key, name, value, threshold, ok):
+        rows.append(dict(key=key, name=name, value=value, threshold=threshold, ok=bool(ok)))
+
+    def ge(v, t):
+        return v is not None and v >= t
+
+    def lt(v, t):
+        return v is not None and v < t
+
+    worst = None
+    for k in (a.get('k_sweep') or {}).values():
+        for norms in (k.get('x_norms'), k.get('z_norms')):
+            if norms and min(norms) > 0:
+                r = max(norms) / min(norms)
+                worst = r if worst is None else max(worst, r)
+    row('norms', 'нормы K=1..8 (рост)', round(worst, 3) if worst else None, '<1.3', lt(worst, 1.3))
+    k4 = a.get('k4') or {}
+    row('pre_std', 'plan_pre_std', k4.get('plan_pre_std'), '>=0.75', ge(k4.get('plan_pre_std'), 0.75))
+    row('dc', 'plan_dc_ratio', k4.get('plan_dc_ratio'), '<0.15', lt(k4.get('plan_dc_ratio'), 0.15))
+    row('erank', 'erank', k4.get('erank'), '>=25', ge(k4.get('erank'), 25))
+    row('slot_cos', 'slot_cos_mean', k4.get('slot_cos_mean'), '<0.90', lt(k4.get('slot_cos_mean'), 0.90))
+    row('slot_mass', 'slot_mass_min', k4.get('slot_mass_min'), '>0.0625', (k4.get('slot_mass_min') or 0) > 0.0625)
+    p = a.get('probes') or {}
+    lc, lc_pca = p.get('lc_auc_p_pre'), p.get('lc_auc_pca_z0')
+    row('lc', 'lc_auc', lc, '>0.71 и >PCA', ge(lc, 0.71) and lc > 0.71 and (lc_pca is None or lc > lc_pca))
+    row('stuck_auc', 'stuck_auc', p.get('stuck_auc_p_pre'), '>PCA',
+        p.get('stuck_auc_p_pre') is not None and p.get('stuck_auc_pca_z0') is not None
+        and p['stuck_auc_p_pre'] > p['stuck_auc_pca_z0'])
+    s = report.get('map01_sanity_eval') or {}
+    base = s.get('baseline') or {}
+    row('frags', 'MAP01 frags', base.get('frags'), '>=3.5', ge(base.get('frags'), 3.5))
+    row('stuck', 'MAP01 stuck_share', base.get('stuck_share'), '<0.08', lt(base.get('stuck_share'), 0.08))
+    others = [s[m]['frags'] for m in ('zero_plan', 'freeze_memory') if (s.get(m) or {}).get('frags') is not None]
+    diff = round(base['frags'] - max(others), 3) if base.get('frags') is not None and others else None
+    row('causal', 'причинность (baseline − max(zero,freeze))', diff, '>0', diff is not None and diff > 0)
+    return rows
+
+
+_S3_TXT_CACHE = {}
+
+
+def _read_text_cached(path):
+    try:
+        m = os.path.getmtime(path)
+    except OSError:
+        return None
+    hit = _S3_TXT_CACHE.get(path)
+    if hit and hit[0] == m:
+        return hit[1]
+    try:
+        with open(path, encoding='utf-8', errors='replace') as fh:
+            text = fh.read()
+    except OSError:  # the trainer is replacing the file this instant (Windows)
+        return None
+    _S3_TXT_CACHE[path] = (m, text)
+    return text
+
+
+def dm_s3(cfg):
+    cfg = cfg or {}
+    state = dict(source=None, arm=None, epoch=0, epochs=0, group=None, steps=None, epoch_s=None,
+                 elapsed_s=None, history=[], sanity={}, done=False)
+    prog_txt = _read_text_cached(cfg['progress']) if cfg.get('progress') else None
+    if prog_txt:
+        try:
+            prog = json.loads(prog_txt)
+            state['source'] = 'progress'
+            for k in ('arm', 'epoch', 'epochs', 'group', 'steps', 'elapsed_s', 'history'):
+                if prog.get(k) is not None:
+                    state[k] = prog[k]
+        except ValueError:
+            pass
+    if state['source'] is None and cfg.get('log'):
+        log_txt = _read_text_cached(cfg['log'])
+        if log_txt is not None:
+            state['source'] = 'log'
+            state.update(parse_s3_log(log_txt))
+    gates = None
+    rep_txt = _read_text_cached(cfg['report']) if cfg.get('report') else None
+    if rep_txt:
+        try:
+            gates = gate_table(json.loads(rep_txt)) or None
+        except ValueError:
+            gates = None
+    state['gates'] = gates
+    return state
+
+
 def _teacher_frags():
     # the teacher on the val matches: the final one (E3), else the E1 one
     for p in ('reports/dm/e1_teacher/e1_teacher_final.json', 'reports/dm/e1_teacher/e1_teacher.json'):
@@ -241,7 +370,7 @@ def ppo_figure_png(run):
         return _FIG_CACHE[key]
 
 
-def make_handler(dm, system=None):
+def make_handler(dm, system=None, s3=None):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -337,6 +466,8 @@ def make_handler(dm, system=None):
                 return self._send(img, 'image/jpeg') if img else self._send({'error': 'not yet'}, code=404)
             if u.path == '/api/ppo':
                 return self._send(dict(runs=ppo_runs()))
+            if u.path == '/api/s3':
+                return self._send(dm_s3(s3))
             if u.path == '/api/ppo/figure.png':
                 png = ppo_figure_png(q.get('run', ''))
                 return self._send(png, 'image/png') if png else self._send({'error': 'no run'}, code=404)
@@ -349,10 +480,14 @@ def main():
     from doomagent.dashboard import System
     ap = argparse.ArgumentParser()
     ap.add_argument('--port', type=int, default=8766)
+    ap.add_argument('--s3-log', default=None, help='stdout log of a running Stage 3 training (tail mode)')
+    ap.add_argument('--s3-progress', default='runs/dm/corticalloop_s3_v2/progress.json')
+    ap.add_argument('--s3-report', default='reports/dm/corticalloop_s3_v2_report.json')
     a = ap.parse_args()
     if os.name == 'nt':
         ctypes.windll.winmm.timeBeginPeriod(1)  # smooth 35 fps pacing
-    srv = ThreadingHTTPServer(('127.0.0.1', a.port), make_handler(DMLive(DM), System()))
+    s3cfg = dict(log=a.s3_log, progress=a.s3_progress, report=a.s3_report)
+    srv = ThreadingHTTPServer(('127.0.0.1', a.port), make_handler(DMLive(DM), System(), s3cfg))
     srv.daemon_threads = True
     print(f'deathmatch dashboard: http://127.0.0.1:{a.port}', flush=True)
     srv.serve_forever()

@@ -137,3 +137,45 @@ def test_neurons_find_the_kind_inside_the_run_name(tmp_path, monkeypatch):
     (tmp_path / 'artifacts' / 'dm' / 'e2_select_m1.png').write_bytes(b'\x89PNG')
     assert dm_neurons('dm2_m1_r01')['images'][0]['name'] == 'e2_select_m1.png'
     assert dm_neurons('dm2_m0_r0')['images'] == []
+
+
+_S3_LOG = (
+    'Stage 3 split: train=389 eps, val_map02=24 eps\n'
+    '  [arm_a_mf] ep=1/4 group=20 steps=627 (167s)\n'
+    '[arm_a_mf] ep=1/4 {"bc_nav": 2.3824, "var": 0.3228, "epoch": 1, "steps": 2574}\n'
+    '[arm_a_mf] ep=2/4 {"bc_nav": 2.251'  # partial line: the writer is mid-print
+)
+
+
+def test_s3_log_parse(tmp_path):
+    from doomagent.dm.dashboard import parse_s3_log, dm_s3
+    s = parse_s3_log(_S3_LOG)
+    assert s['arm'] == 'arm_a_mf' and s['epoch'] == 1 and s['epochs'] == 4
+    assert s['group'] == 20 and s['steps'] == 627 and s['epoch_s'] == 167.0
+    assert s['history'] == [dict(bc_nav=2.3824, var=0.3228, epoch=1, steps=2574)]
+    assert s['done'] is False
+    (tmp_path / 'train.log').write_text(_S3_LOG, encoding='utf-8')
+    d = dm_s3(dict(log=str(tmp_path / 'train.log'), progress=str(tmp_path / 'no.json'),
+                   report=str(tmp_path / 'no2.json')))
+    assert d['source'] == 'log' and len(d['history']) == 1 and d['gates'] is None
+
+
+def test_s3_gate_table():
+    from doomagent.dm.dashboard import gate_table
+    report = {
+        'arm_a_mf': {
+            'k4': dict(plan_pre_std=0.8, plan_dc_ratio=0.1, erank=10, slot_cos_mean=0.8, slot_mass_min=0.07),
+            'k_sweep': {'1': dict(x_norms=[3.0], z_norms=[45.0]), '8': dict(x_norms=[3.0, 3.3], z_norms=[45.0, 50.0])},
+            'probes': dict(lc_auc_p_pre=0.72, lc_auc_pca_z0=0.70, stuck_auc_p_pre=0.8, stuck_auc_pca_z0=0.77),
+        },
+        'map01_sanity_eval': {
+            'baseline': dict(frags=4.0, stuck_share=0.05),
+            'zero_plan': dict(frags=3.0), 'freeze_memory': dict(frags=1.0),
+        },
+    }
+    rows = {r['key']: r for r in gate_table(report)}
+    assert rows['norms']['ok'] is True and rows['norms']['value'] == pytest.approx(50 / 45, abs=0.002)
+    assert rows['erank']['ok'] is False and rows['pre_std']['ok'] is True
+    assert rows['lc']['ok'] is True and rows['stuck_auc']['ok'] is True
+    assert rows['causal']['ok'] is True and rows['causal']['value'] == 1.0
+    assert gate_table({'other': {}}) == []
