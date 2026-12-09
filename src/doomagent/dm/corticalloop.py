@@ -898,8 +898,11 @@ class CorticalLoop(nn.Module):
             is_new_match = f_b
             life_reset = f_b
         uninit = (ep_counter < 0).to(dev)
-        life_reset[:, 0] |= uninit
-        is_new_match[:, 0] |= uninit
+        # Functional OR on column 0: in-place |= would mutate the caller's match_first/first tensor
+        # (aliased via .bool().to(dev) when already bool/device), breaking autograd in PPO update
+        # where the same mb tensors are reused by the no_grad prior forward before backward.
+        life_reset = torch.cat([(life_reset[:, 0] | uninit).unsqueeze(1), life_reset[:, 1:]], dim=1)
+        is_new_match = torch.cat([(is_new_match[:, 0] | uninit).unsqueeze(1), is_new_match[:, 1:]], dim=1)
         return life_reset, is_new_match
 
     def _encode_s1(
