@@ -1,6 +1,6 @@
 # Task
 Goal: CorticalLoop Stage 3.4: fix the three Stage 3 defects in one `arm_a_mf_v2` retrain (contractive loop, stronger VICReg, slot orthogonality), gate it, then Go/No-Go to Stage 4 (NO Stage 4 PPO yet, NO cig MAP05).
-Status: T0–T5 DONE (regression green, code committed); T6 retrain + gates PENDING user go.
+Status: Stage 3.4 T0–T7 DONE; verdict NO-GO (red gates: plan_pre_std, slot_mass_min, MAP01 stuck; frags borderline). Awaiting user decision; NO Stage 4, NO cig MAP05.
 Affected files and callers:
 - `TASK_STATE.md` (uncommitted tracking)
 - `src/doomagent/dm/corticalloop.py` (DONE: Stage 2 System 2 + `clone()` + `encode_s1()` / `_encode_s1()` helper)
@@ -31,8 +31,8 @@ Plan:
 - [~] Stage 3.2: Train Arm A & Arm B -> DONE (data in `reports/dm/corticalloop_s3_ab_report.json`; Arm A wins probes, MAP01 baseline 4.083)
 - [x] Stage 3.3: Structural metrics + leak-free MAP02 probes + MAP01 sanity eval -> DONE in `corticalloop_s3_ab_report.json`; found 3 defects (norm drift K=1..8, weak VICReg, slot collapse)
 - [x] Stage 3.4 T0–T5: contractive RMS rescale (`1e88f01`), VICReg 0.4/0.4/0.05 (`1b892d3`), `slot_ortho_w=0.25` (`b272932`), `--arms` + `seed_start`/`modes` (`f25be09`) -> verified: `30 passed`, old ckpt loads `ok 2580466`
-- [ ] Stage 3.4 T6: retrain `--arms a --epochs 4 --sanity-matches 12` to `runs/dm/corticalloop_s3_v2` + `reports/dm/corticalloop_s3_v2_report.json`; gates: norms ratio <1.3 at K=1..8, `pre_std>=0.75`, `dc<0.15`, `erank>=25`, `slot_cos<0.90`, `slot_mass_min>0.0625`, `lc_auc>0.71` & >PCA, `stuck_auc>PCA`, MAP01 `frags>=3.5` (borderline [3.0,3.5) -> 24-match confirm on seeds 50012+), `stuck<8%`, baseline > zero_plan/freeze_memory
-- [ ] Stage 3.4 T7: update `TASK_STATE.md` + `research_log_dm.md` with verdict, commit report
+- [x] Stage 3.4 T6: retrain done (`3051.1s`, reserved `0.666 GB`) -> PASS: norms ratio `1.000` K=1..8, `dc 0.1119`, `erank 26.51`, `slot_cos 0.1157`, `lc 0.7491>PCA`, `stuck_auc>PCA`, causality frags; FAIL: `pre_std 0.621<0.75`, `slot_mass_min 0.0096<0.0625`, MAP01 `stuck 14.82%`, `frags 3.25` borderline -> **NO-GO** (confirmatory not triggered: other gates red)
+- [x] Stage 3.4 T7: verdict in `TASK_STATE.md` + `research_log_dm.md`, report committed; S3 dashboard card built (`0c5c93a`, `b8988d8`, `81d0499`, `a069c9c`, 11 passed)
 Later (out of scope, do not do now):
 - Stage 4 ACP + PPO (wait for user Go), Stage 5 Gate-check + `cig MAP05`
 Log:
@@ -41,4 +41,5 @@ Log:
 - Stage 3 Cache DONE (`b3bc793`) | verified: `23 passed` (`test_corticalloop_graph.py` + `stage0`), 538 eps (`564,517` steps, `6.865 GB`) cached to `E:/OtherProjects/DoomCNN/DoomCNN/data/dm_cache_cl_fp16` (`183.22 GB` free), fp16 max diff `z0=0.00325`, `m0=0.00188`, `h_s1=0.00181`.
 - Stage 3 A/B DONE (report committed) | Arm A `lc_auc 0.7185` > PCA 0.7042, Arm B failed (0.6456); MAP01 12-match baseline 4.083 / stuck 4.45% vs zero 3.0/13.3% vs frozen 1.25/44.8%. Defects: norms drift, weak VICReg, slot collapse.
 - Stage 3.4 T0–T5 DONE (`1e88f01`, `1b892d3`, `b272932`, `f25be09`) | self-verified `30 passed in 69.42s`; `arm_a_mf.pt` loads into new arch `ok 2580466` (no new params). History note: `1e88f01` also carries earlier uncommitted `corticalloop.py` changes.
-- Next: T6 retrain needs user go (single GPU process, ~45 min + 12-match eval).
+- Stage 3.4 T6 DONE (2026-12-09) | `arm_a_mf_v2` train `3051.1s`, reserved `0.666 GB`; MAP01 baseline `3.25` frags `[2.25, 4.333]` / stuck `14.82%` vs zero `3.0/13.31%` vs freeze `1.75/22.36%`; report `reports/dm/corticalloop_s3_v2_report.json`.
+- Stage 3.4 T7 verdict **NO-GO** | PASS: norms `1.000`, dc `0.1119`, erank `26.51`, slot_cos `0.1157`, lc `0.7491`, stuck_auc `0.8223`, causality. FAIL: pre_std `0.621`, slot_mass_min `0.0096`, MAP01 stuck `14.82%`, frags `3.25` borderline (no confirmatory: other gates red). Next: user decision (v1 fallback to Stage 4 vs diagnose v2 vs v3 recipe) — Stage 4 NOT started.
