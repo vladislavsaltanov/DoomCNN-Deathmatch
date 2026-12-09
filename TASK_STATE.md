@@ -1,6 +1,6 @@
 # Task
 Goal: CorticalLoop Stage 3.4: fix the three Stage 3 defects in one `arm_a_mf_v2` retrain (contractive loop, stronger VICReg, slot orthogonality), gate it, then Go/No-Go to Stage 4 (NO Stage 4 PPO yet, NO cig MAP05).
-Status: Stage 3.4 NO-GO; v1-vs-v2 diagnosis DONE (2026-12-09, paired 5 seeds, `reports/dm/corticalloop_s3_v1v2_diag.json`). Chosen: Variant 2 (Stage 4 PPO from v1 weights under current RMS code, K=4 first, after 12-match confirm) — awaiting user confirmation; nothing training, NO cig MAP05.
+Status: Variant 2 confirm RED (frags 4.083 PASS, stuck 12.80% FAIL vs <10%) -> rollback v3 RUNNING (recipe v1 + RMS code, `--recipe v1`, `runs/dm/corticalloop_s3_v3`). NO Stage 4 yet, NO cig MAP05.
 Affected files and callers:
 - `TASK_STATE.md` (uncommitted tracking)
 - `src/doomagent/dm/corticalloop.py` (DONE: Stage 2 System 2 + `clone()` + `encode_s1()` / `_encode_s1()` helper)
@@ -44,3 +44,4 @@ Log:
 - Stage 3.4 T6 DONE (2026-12-09) | `arm_a_mf_v2` train `3051.1s`, reserved `0.666 GB`; MAP01 baseline `3.25` frags `[2.25, 4.333]` / stuck `14.82%` vs zero `3.0/13.31%` vs freeze `1.75/22.36%`; report `reports/dm/corticalloop_s3_v2_report.json`.
 - Stage 3.4 T7 verdict **NO-GO** | PASS: norms `1.000`, dc `0.1119`, erank `26.51`, slot_cos `0.1157`, lc `0.7491`, stuck_auc `0.8223`, causality. FAIL: pre_std `0.621`, slot_mass_min `0.0096`, MAP01 stuck `14.82%`, frags `3.25` borderline (no confirmatory: other gates red). Next: user decision (v1 fallback to Stage 4 vs diagnose v2 vs v3 recipe) — Stage 4 NOT started.
 - Diagnosis v1 vs v2 DONE (2026-12-09) | zero_plan bitwise identical per seed (regression in plan/memory weights); live paired: v1 baseline 5.4 frags/stuck 12.48% (plan helps, freeze 0.8/58.5%) vs v2 baseline 2.6/24.92% (plan harms; freeze 3.0 better than baseline); shuffle_slots = no-op ablation for CorticalLoop; slot-mass profiles cache≈live (v2 slot0 dead 0.005 both); stuck episodes: lower flip + pre_std. Choice: Variant 2 (PPO from v1 under RMS code, K=4, after 12-match confirm); v3 RMS-only fallback if confirm fails. Awaiting confirmation.
+- Confirm v1-under-RMS RED (2026-12-09) | offline MAP02 intact (lc `0.7242`, stuck_auc `0.8065` > PCA; k4 geometry ≈ historical v1); live MAP01 12 baseline: frags `4.083` PASS / stuck `12.80%` FAIL (<10%), kd_total `1.167`. -> rollback v3 launched (`--recipe v1`: VICReg `0.1/0.1/0.02`, `slot_ortho_w=0`; `runs/dm/corticalloop_s3_v3`). v3 acceptance: live gates only (frags>=3.5, stuck<10%).
