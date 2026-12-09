@@ -236,6 +236,8 @@ def main() -> None:
     ap.add_argument('--epochs', type=int, default=4)
     ap.add_argument('--sanity-matches', type=int, default=12)
     ap.add_argument('--arms', choices=('a', 'b', 'both'), default='both')
+    ap.add_argument('--recipe', choices=('v1', 'v2'), default='v2',
+                    help='v1: original VICReg 0.1/0.1/0.02 and no slot-ortho loss (rollback); v2: Stage 3.4 defaults')
     args = ap.parse_args()
 
     assert shutil.disk_usage('C:/').free >= 8 * (1024 ** 3)
@@ -251,8 +253,10 @@ def main() -> None:
     label_cache = preload_labels(train_items)
     print(f'Preloaded label targets for {len(label_cache)} train episodes.', flush=True)
 
-    cfg_a = Stage3Config(memory_forcing=True, epochs=args.epochs, seed=0)
-    cfg_b = Stage3Config(memory_forcing=False, epochs=args.epochs, seed=0)
+    recipe_kw = dict(plan_var_w=0.1, plan_dc_w=0.1, plan_cov_w=0.02, slot_ortho_w=0.0) if args.recipe == 'v1' else {}
+    cfg_a = Stage3Config(memory_forcing=True, epochs=args.epochs, seed=0, **recipe_kw)
+    cfg_b = Stage3Config(memory_forcing=False, epochs=args.epochs, seed=0, **recipe_kw)
+    print(f'Stage 3 recipe: {args.recipe} {recipe_kw or "defaults (v2)"}', flush=True)
 
     arms = []
     if args.arms in ('a', 'both'):
