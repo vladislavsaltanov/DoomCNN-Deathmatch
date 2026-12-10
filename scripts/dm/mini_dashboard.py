@@ -273,9 +273,12 @@ def training_info():
         done_steps = (int(prog_b.get('epoch', 1)) - 1) * steps_per_ep + int(prog_b['steps'])
         total_steps = total_ep * steps_per_ep
         rate = float(prog_b['steps']) / float(prog_b['elapsed_s'])
+        _pm = os.path.join(ROOT, 'runs/dm/corticalloop_delibB/progress.json')
+        age_s = round(time.time() - os.path.getmtime(_pm), 1) if os.path.exists(_pm) else None
         eta_b = dict(done_steps=done_steps, total_steps=total_steps,
                      pct=round(100.0 * done_steps / max(total_steps, 1), 1),
-                     eta_min=round((total_steps - done_steps) / rate / 60.0, 1) if rate > 0 else None)
+                     eta_min=round((total_steps - done_steps) / rate / 60.0, 1) if rate > 0 else None,
+                     age_s=age_s)
     return dict(epochs=_epoch_series(epochs), epochs_b=_epoch_series(epochs_b), progress_b=prog_b, eta_b=eta_b,
                 fb_new=fb_new, fb_old=fb_old, probe=probe,
                 ppo_series=_ppo_series(), probes=_probes_info())
@@ -533,7 +536,7 @@ function render(s){
   var eb=tr.epochs_b||{}, pb=tr.progress_b||{};
   var bst=document.getElementById('b-status');
   if(bst){var eta=tr.eta_b;
-    bst.textContent=eta?('идёт: '+eta.done_steps+' / '+eta.total_steps+' шагов ('+eta.pct+'%) · осталось ~'+eta.eta_min+' мин (оценка)')
+    bst.textContent=eta?('идёт: '+eta.done_steps+' / '+eta.total_steps+' шагов ('+eta.pct+'%) · осталось ~'+eta.eta_min+' мин (оценка)'+(eta.age_s!=null?' · данные '+Math.round(eta.age_s)+' сек назад':''))
       :(pb&&pb.epoch?('идёт: эпоха '+pb.epoch+', шагов '+pb.steps):(Object.keys(eb).length?'эпохи готовы':'ждёт запуска'));}
   metricCard('cardb-bc','B · BC softmin',eb.bc_nav,f2,'ниже — лучше');
   metricCard('cardb-bcmin','B · Лучший слот',eb.bc_slot_min,f2,'ниже — лучше');
@@ -573,7 +576,7 @@ function render(s){
   document.getElementById('miles').innerHTML=mh;
   document.getElementById('commits').innerHTML=(s.commits||[]).map(function(c){return '<div style="padding:2px 0">'+c+'</div>';}).join('');
 }
-function tick(){fetch('/api/status').then(function(r){return r.json();}).then(render).catch(function(){});}
+function tick(){fetch('/api/status',{cache:'no-store'}).then(function(r){return r.json();}).then(render).catch(function(){});}
 tick(); setInterval(tick,3000);
 // optical alignment: display ink (not box) on the column line
 function optical(){var cvs=document.createElement('canvas'),ctx=cvs.getContext('2d');
@@ -595,6 +598,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.dumps(status(), ensure_ascii=False).encode('utf-8')
             self.send_response(200)
             self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)

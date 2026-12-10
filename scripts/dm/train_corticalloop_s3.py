@@ -118,11 +118,11 @@ def train_arm(
             if b['reset_group'] or st is None:
                 st = model.init_state(cfg.batch_size, device=dev)
                 groups_done += 1
+                _prog(ep, groups_done, steps)  # dashboard live progress every group (cheap sidecar)
                 if groups_done % 20 == 0:
                     dt_ep = time.perf_counter() - ep_t0
                     print(f'  [{arm_name}] ep={ep}/{cfg.epochs} group={groups_done} '
                           f'steps={steps} ({dt_ep:.0f}s)', flush=True)
-                    _prog(ep, groups_done, steps)
             else:
                 st = st.detach()
 
