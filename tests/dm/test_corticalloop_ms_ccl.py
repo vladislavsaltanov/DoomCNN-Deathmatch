@@ -287,6 +287,57 @@ def test_delib_stage3_loss_slot_metrics_and_grads():
     assert float(m.loop.score_head.weight.grad.norm()) > 0.0
 
 
+def test_delib_phaseb_stuck_head_stash_and_tau_schedule():
+    from doomagent.dm.corticalloop_s3 import tau_at_epoch
+    assert tau_at_epoch(1, 4, 0.5) == pytest.approx(0.5)
+    assert tau_at_epoch(4, 4, 0.5) == pytest.approx(0.25)
+    assert tau_at_epoch(2, 4, 0.5) > tau_at_epoch(3, 4, 0.5) > tau_at_epoch(4, 4, 0.5)
+    assert tau_at_epoch(1, 1, 0.5) == pytest.approx(0.5)
+    torch.manual_seed(0)
+    m = CorticalLoop(contractive_mode='delib').train()
+    assert hasattr(m.loop, 'stuck_head') and m.loop.stuck_head.weight.shape == (1, 128)
+    assert float(m.loop.score_stuck_mix.detach()) == 0.0
+    B, T = 1, 4
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    p, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    assert torch.isfinite(p).all()
+    assert m.last_slot_stuck is not None and m.last_slot_stuck.shape == (B, T, 8)
+
+
+def test_delib_phaseb_selected_bc_grad_and_metrics():
+    from doomagent.dm.corticalloop_s3 import Stage3Config, Stage3Heads, compute_quadrants_z0, compute_stage3_loss
+    torch.manual_seed(1)
+    m = CorticalLoop(contractive_mode='delib').train()
+    m.freeze_system1()
+    heads = Stage3Heads()
+    # delib_score_w=0: scorer must still learn via selected-plan BC + MF task gradient (MoR mechanism)
+    cfg = Stage3Config(memory_forcing=True, contractive_mode='delib', deliberative=True,
+                       delib_score_w=0.0, delib_sel_w=1.0, delib_bal_w=0.01, stuck_w=0.1,
+                       plan_var_w=0.1, plan_dc_w=0.1, plan_cov_w=0.02, slot_ortho_w=0.0)
+    B, T = 2, 8
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    h_s1 = torch.randn(B, T, 384)
+    p_pre, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    quad = torch.from_numpy(compute_quadrants_z0(z0.reshape(B * T, 96, 6, 8).numpy())).view(B, T, 768)
+    batch = {
+        'action': torch.zeros(B, T, 4, dtype=torch.long), 'valid': torch.ones(B, T, dtype=torch.bool),
+        'sample_weight': torch.ones(B, T),
+        'fut_act': torch.zeros(B, T, 4, 2, dtype=torch.long), 'fut_ok': torch.ones(B, T, 4, dtype=torch.bool),
+        'fut4_tgt': quad, 'fut4_ok': torch.ones(B, T, dtype=torch.bool),
+        'fut16_tgt': quad, 'fut16_ok': torch.ones(B, T, dtype=torch.bool),
+        'retro32_tgt': quad, 'retro32_ok': torch.ones(B, T, dtype=torch.bool),
+        'pos_stuck': torch.zeros(B, T, dtype=torch.bool),
+        'lc_label': torch.zeros(B, T, dtype=torch.bool), 'lc_ok': torch.ones(B, T, dtype=torch.bool),
+    }
+    loss, metrics = compute_stage3_loss(m, heads, h_s1, p_pre, batch, cfg)
+    assert metrics['bc_sel'] > 0.0 and metrics['slot_balance'] >= 0.0 and metrics['slot_stuck_bce'] >= 0.0
+    loss.backward()
+    assert float(m.loop.score_head.weight.grad.norm()) > 0.0
+    assert float(m.loop.stuck_head.weight.grad.norm()) > 0.0
+
+
 def test_ms_ccl_checkpoint_roundtrip_and_bc_s1_init(tmp_path):
     from doomagent.dm.model import load_model, save_model
     torch.manual_seed(0)

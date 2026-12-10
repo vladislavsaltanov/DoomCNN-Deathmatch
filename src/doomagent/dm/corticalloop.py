@@ -580,6 +580,7 @@ class BidirectionalCorticalLoop(nn.Module):
         self._last_pooled_all: torch.Tensor | None = None
         self._last_p_slots: torch.Tensor | None = None
         self._last_slot_scores: torch.Tensor | None = None
+        self._last_slot_stuck: torch.Tensor | None = None
 
         # Slot initialization: [AvgPool(Z_0_det)=96, e_hot=64, e_cold=128] = 288 -> 128 + orthogonal E_slot.
         self.w_init = nn.Linear(96 + d_hot + d_cold, d)
@@ -654,6 +655,12 @@ class BidirectionalCorticalLoop(nn.Module):
             self.score_head = nn.Linear(d, 1, bias=True)
             nn.init.zeros_(self.score_head.weight)
             nn.init.zeros_(self.score_head.bias)
+            # Phase B grounding: per-slot stuck logit (supervised BCE to pos_stuck in Stage 3);
+            # score_stuck_mix (init 0) lets training dial its influence on selection scores.
+            self.stuck_head = nn.Linear(d, 1, bias=True)
+            nn.init.zeros_(self.stuck_head.weight)
+            nn.init.zeros_(self.stuck_head.bias)
+            self.score_stuck_mix = nn.Parameter(torch.tensor(0.0))
         # MS-CCL full: per-slot convex gate g=exp(-lambda_s * softplus(Wd RMSNorm(x)+b));
         # Wd=0 soft start with per-slot bias set so g_init=0.70 for every slot given log-spaced lambda_s.
         if self.contractive_mode == 'ms_ccl':
@@ -842,6 +849,7 @@ class BidirectionalCorticalLoop(nn.Module):
         self._last_pooled_all = torch.stack(pooled_list, dim=1) if pooled_list else None
         self._last_p_slots: torch.Tensor | None = None
         self._last_slot_scores: torch.Tensor | None = None
+        self._last_slot_stuck: torch.Tensor | None = None
 
         if track_step and step_norm_list:
             self._last_step_norms = torch.stack(step_norm_list, dim=1)  # (BT, K) Frobenius step norms
@@ -858,12 +866,15 @@ class BidirectionalCorticalLoop(nn.Module):
         if self.contractive_mode == 'delib':
             p_slots = self.readout_proj(self.out_norm(x))          # (BT, N_SLOTS, d)
             slot_scores = self.score_head(x).squeeze(-1)          # (BT, N_SLOTS)
-            pool_w = torch.softmax(slot_scores / 0.5, dim=-1).unsqueeze(1)  # (BT,1,N) for diag compat
+            stuck_logits = self.stuck_head(x).squeeze(-1)         # (BT, N_SLOTS) Phase B grounding
+            adj_scores = slot_scores - self.score_stuck_mix * stuck_logits
+            pool_w = torch.softmax(adj_scores / 0.5, dim=-1).unsqueeze(1)  # (BT,1,N) for diag compat
             pooled = p_slots  # sentinel: p_pre computed below from selection, bypassing shared readout
             p_pre = torch.einsum('bn,bnd->bd', pool_w[:, 0], p_slots)
             if self.training:
                 self._last_p_slots = p_slots
                 self._last_slot_scores = slot_scores
+                self._last_slot_stuck = stuck_logits
         elif pooled_list:
             pooled = pooled_list[-1]
             pool_w = torch.softmax(
@@ -963,6 +974,7 @@ class CorticalLoop(nn.Module):
         self.last_p_pre_all: torch.Tensor | None = None  # (B, T, K, D_LOOP) when every_depth, else None
         self.last_p_slots: torch.Tensor | None = None    # (B, T, N_SLOTS, D_LOOP) delib train stash
         self.last_slot_scores: torch.Tensor | None = None  # (B, T, N_SLOTS) delib train stash
+        self.last_slot_stuck: torch.Tensor | None = None   # (B, T, N_SLOTS) delib Phase B stuck logits
         self.last_e_hot: torch.Tensor | None = None   # (B, T, D_HOT) memory prediction errors, for DAgger-Mem distill
         self.last_e_cold: torch.Tensor | None = None  # (B, T, D_COLD)
 
@@ -1234,9 +1246,12 @@ class CorticalLoop(nn.Module):
             self.last_p_slots = ps.reshape(B, T, self.loop.n_slots, self.loop.d) if ps is not None else None
             ss = getattr(self.loop, '_last_slot_scores', None)
             self.last_slot_scores = ss.reshape(B, T, self.loop.n_slots) if ss is not None else None
+            sk = getattr(self.loop, '_last_slot_stuck', None)
+            self.last_slot_stuck = sk.reshape(B, T, self.loop.n_slots) if sk is not None else None
         else:
             self.last_p_slots = None
             self.last_slot_scores = None
+            self.last_slot_stuck = None
         pooled_all = getattr(self.loop, '_last_pooled_all', None)
         if pooled_all is not None and self.every_depth:
             kk = pooled_all.shape[1]

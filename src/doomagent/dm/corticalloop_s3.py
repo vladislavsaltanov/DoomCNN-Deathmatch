@@ -72,6 +72,17 @@ class Stage3Config:
     deliberative: bool = False
     softmin_tau: float = 0.5
     delib_score_w: float = 0.1
+    delib_sel_w: float = 1.0
+    delib_bal_w: float = 0.01
+    stuck_w: float = 0.1
+
+
+def tau_at_epoch(epoch: int, epochs: int, tau0: float = 0.5, tau_end: float = 0.25) -> float:
+    """[Query] Geometric softmin tau schedule epoch->tau (1-indexed); epochs<=1 keeps tau0."""
+    if epochs <= 1 or epoch <= 1:
+        return float(tau0)
+    frac = min(float(epoch - 1) / float(epochs - 1), 1.0)
+    return float(tau0 * (float(tau_end) / float(tau0)) ** frac)
 
 
 class Stage3Heads(nn.Module):
@@ -403,8 +414,11 @@ def compute_stage3_loss(
 
     bc_nav = _bc_at_k(p_pre)
     bc_last = bc_nav
+    bc_sel0 = bc_nav  # selected-plan BC (Phase B task gradient through selection weights)
     slot_ce = None
     slot_score_loss = p_pre.new_zeros(())
+    slot_balance = p_pre.new_zeros(())
+    slot_stuck_bce = p_pre.new_zeros(())
     slot_score_acc = 0.0
     bc_slot_min = bc_nav
     if cfg.deliberative and getattr(model, 'last_p_slots', None) is not None and getattr(model, 'last_slot_scores', None) is not None:
@@ -431,6 +445,16 @@ def compute_stage3_loss(
         slot_score_loss = (F.cross_entropy(scores_flat, target_slot, reduction='none') * vf).sum() / vf.sum().clamp_min(1.0)
         slot_score_acc = float((scores_flat.detach().argmax(dim=1) == target_slot).float().mean())
         bc_last = bc_nav
+        # Phase B: load-balance on selection weights (adj scores incl. stuck grounding) + stuck BCE.
+        if getattr(model, 'last_slot_stuck', None) is not None:
+            stuck_flat = model.last_slot_stuck.reshape(-1, model.last_slot_stuck.shape[2])
+            adj_flat = scores_flat - model.loop.score_stuck_mix * stuck_flat
+            sel_w = torch.softmax(adj_flat / 0.5, dim=-1)
+            mean_w = (sel_w * vf.unsqueeze(1)).sum(0) / vf.sum().clamp_min(1.0)
+            slot_balance = ((mean_w - 1.0 / float(mean_w.shape[0])) ** 2).sum() * float(mean_w.shape[0])
+            slot_stuck_bce = (F.binary_cross_entropy_with_logits(
+                stuck_flat, batch['pos_stuck'].reshape(-1).float().unsqueeze(1).expand_as(stuck_flat),
+                reduction='none').mean(dim=1) * vf).sum() / vf.sum().clamp_min(1.0)
     if cfg.every_depth and not cfg.deliberative and getattr(model, 'last_p_pre_all', None) is not None:
         # Mean-Depth: uniform BC supervision at every unrolled depth in the same forward.
         per_k = [_bc_at_k(model.last_p_pre_all[:, :, kk]) for kk in range(model.last_p_pre_all.shape[2])]
@@ -478,6 +502,9 @@ def compute_stage3_loss(
         + cfg.contract_w * contract_loss
         + cfg.mem_distill_w * mem_distill
         + float(cfg.delib_score_w) * slot_score_loss
+        + (float(cfg.delib_sel_w) * bc_sel0 if cfg.deliberative else 0.0)
+        + float(cfg.delib_bal_w) * slot_balance
+        + float(cfg.stuck_w) * slot_stuck_bce
     )
 
     metrics = {
@@ -496,6 +523,9 @@ def compute_stage3_loss(
         'bc_slot_min': float(bc_slot_min.detach()) if torch.is_tensor(bc_slot_min) else float(bc_slot_min),
         'slot_score_acc': float(slot_score_acc),
         'slot_score_loss': float(slot_score_loss.detach()),
+        'bc_sel': float(bc_sel0.detach()),
+        'slot_balance': float(slot_balance.detach()),
+        'slot_stuck_bce': float(slot_stuck_bce.detach()),
     }
 
     if cfg.memory_forcing:

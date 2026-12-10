@@ -25,6 +25,7 @@ from doomagent.dm.corticalloop_s3 import (
     evaluate_linear_probes,
     iter_episode_groups,
     preload_labels,
+    tau_at_epoch,
 )
 from doomagent.dm.evaluate import evaluate_plan, summarize
 from doomagent.dm.model import load_model, save_model
@@ -99,7 +100,10 @@ def train_arm(
         _write_progress(out_dir, dict(arm=arm_name, epoch=ep, epochs=cfg.epochs, group=groups_done, steps=steps,
                                       elapsed_s=round(time.perf_counter() - t0, 1), history=epoch_logs))
 
+    tau0 = float(cfg.softmin_tau)
     for ep in range(1, cfg.epochs + 1):
+        if cfg.deliberative:
+            cfg.softmin_tau = tau_at_epoch(ep, cfg.epochs, tau0)
         model.train()
         heads.train()
         st = None
@@ -168,6 +172,8 @@ def train_arm(
                     avg['a_c_max'] = round(float(a_c.max()), 4)
                 if hasattr(model.loop, 'pool_tau'):
                     avg['pool_tau'] = round(float(model.loop.pool_tau.detach().float()), 4)
+        if cfg.deliberative:
+            avg['softmin_tau'] = round(float(cfg.softmin_tau), 4)
         avg['epoch'] = ep
         avg['steps'] = steps
         avg['w_nav_norm'] = round(float(model.w_nav.weight.detach().norm()), 4)
