@@ -222,11 +222,13 @@ button#gtog:hover{background:var(--ink);color:#fff}
  </div></div>
 
  <div class="band" style="margin-top:16px">
-  <div class="span4"><div class="bignum" id="kpi-best" style="font-size:56px;line-height:64px;font-weight:700">—</div>
+  <div class="span3"><div class="bignum" id="kpi-best" style="font-size:56px;line-height:64px;font-weight:700">—</div>
    <p class="note" id="kpi-best-note">лучшая модель: фраги / stuck</p></div>
-  <div class="span4"><div class="bignum" id="kpi-now" style="font-size:56px;line-height:64px;font-weight:700">—</div>
+  <div class="span3"><div class="bignum" id="kpi-dsl" style="font-size:56px;line-height:64px;font-weight:700">—</div>
+   <p class="note" id="kpi-dsl-note">DSL фаза A сейчас</p></div>
+  <div class="span3"><div class="bignum" id="kpi-now" style="font-size:56px;line-height:64px;font-weight:700">—</div>
    <p class="note" id="kpi-now-note">что бежит прямо сейчас</p></div>
-  <div class="span4"><div class="bignum" id="kpi-gpu" style="font-size:56px;line-height:64px;font-weight:700">—</div>
+  <div class="span3"><div class="bignum" id="kpi-gpu" style="font-size:56px;line-height:64px;font-weight:700">—</div>
    <p class="note" id="kpi-gpu-note">видеокарта: загрузка / память</p></div>
  </div>
 
@@ -238,6 +240,13 @@ button#gtog:hover{background:var(--ink);color:#fff}
   <div class="span6 card" id="card-div" style="margin-top:16px"></div>
   <div class="span6 card" id="card-probe" style="margin-top:16px"></div>
  </div>
+
+ <div class="band"><div class="span12">
+  <h2>Результаты экспериментов (живые матчи)</h2>
+  <div id="exps"></div>
+  <p class="note">Фраги — красная полоса (длиннее = лучше); под ней тёмная — застревание (короче = лучше, шкала до 50%).
+  Зелёная отметка «гейт пройден» = фраги ≥ 3.5 и stuck &lt; 10% одновременно.</p>
+ </div></div>
 
  <div class="band" id="nowband"><div class="span12">
   <h2>Сейчас выполняется</h2>
@@ -252,13 +261,6 @@ button#gtog:hover{background:var(--ink);color:#fff}
  </div><div class="span6" style="grid-column:7/13">
   <h2>Застревание там же</h2><div id="stuck-chart"></div>
   <p class="note">Доля времени в ловушках. Ниже — лучше. PPO стабильно снижал её с 24% до ~10%.</p>
- </div></div>
-
- <div class="band"><div class="span12">
-  <h2>Результаты экспериментов (живые матчи)</h2>
-  <div id="exps"></div>
-  <p class="note">Фраги — красная полоса (длиннее = лучше); под ней тёмная — застревание (короче = лучше, шкала до 50%).
-  Зелёная отметка «гейт пройден» = фраги ≥ 3.5 и stuck &lt; 10% одновременно.</p>
  </div></div>
 
  <div class="band"><div class="span8" style="grid-column:1/9">
@@ -322,6 +324,9 @@ function render(s){
   var best=null; ex.forEach(function(e){if(!best||e.frags>best.frags)best=e;});
   if(best){document.getElementById('kpi-best').textContent=best.frags.toFixed(2);
     document.getElementById('kpi-best-note').textContent='лучшее: '+best.name+' · stuck '+Math.round(100*best.stuck)+'%';}
+  var dsl=null; ex.forEach(function(e){if(e.name.indexOf('DSL фаза A')===0)dsl=e;});
+  if(dsl){document.getElementById('kpi-dsl').textContent=dsl.frags.toFixed(2);
+    document.getElementById('kpi-dsl-note').textContent='DSL фаза A · stuck '+Math.round(100*dsl.stuck)+'% (гейты K=4)';}
   var running=(s.jobs||[]).filter(function(j){return j.state==='running';});
   document.getElementById('kpi-now').textContent=running.length?running.length+' процесса':'—';
   document.getElementById('kpi-now-note').textContent=running.length?running.map(function(j){return j.name;}).join(' + '):'ничего не бежит';
