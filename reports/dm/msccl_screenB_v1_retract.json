@@ -1,0 +1,343 @@
+{
+  "ckpt": "runs/dm/corticalloop_s3/arm_a_mf.pt",
+  "mode": "baseline",
+  "map": "map01",
+  "runs": [
+    {
+      "mode": "baseline",
+      "ckpt": "runs/dm/corticalloop_s3/arm_a_mf.pt",
+      "map": "map01",
+      "K": 4,
+      "contractive_mode": "none",
+      "rms_rescale": false,
+      "workers": 1,
+      "seeds": [
+        50000,
+        50001,
+        50002,
+        50003,
+        50012,
+        50020
+      ],
+      "matches": 6,
+      "frags": 1.8333333333333333,
+      "frags_ci": [
+        0.8333333333333334,
+        2.8333333333333335
+      ],
+      "stuck_share": 0.09208694599543027,
+      "stuck_ci": [
+        -0.0324,
+        0.2166
+      ],
+      "hits_per_shot": 0.49760023296877304,
+      "kd_total": 1.0,
+      "bad_seeds_ge30": [
+        50012
+      ],
+      "flip_online_mean": 0.1167,
+      "g_mean": null,
+      "p_pre_std_ep_mean": 0.4505,
+      "episodes": [
+        {
+          "seed": 50000,
+          "frags": 2.0,
+          "stuck_share": 0.0086,
+          "kd": 2.0,
+          "steps": 1050,
+          "p_pre_std_ep": 0.4790140688419342,
+          "flip_online": 0.15333333333333332,
+          "g_mean": null,
+          "slot_mass_mean": [
+            0.0431,
+            0.3581,
+            0.0357,
+            0.3432,
+            0.0422,
+            0.0887,
+            0.0524,
+            0.0367
+          ],
+          "slot_mass_min_ep": 0.035714100949643626
+        },
+        {
+          "seed": 50001,
+          "frags": 1.0,
+          "stuck_share": 0.0076,
+          "kd": 0.5,
+          "steps": 1050,
+          "p_pre_std_ep": 0.46044066548347473,
+          "flip_online": 0.11333333333333333,
+          "g_mean": null,
+          "slot_mass_mean": [
+            0.0477,
+            0.3312,
+            0.0506,
+            0.3208,
+            0.0421,
+            0.1126,
+            0.0574,
+            0.0376
+          ],
+          "slot_mass_min_ep": 0.037624821656694014
+        },
+        {
+          "seed": 50002,
+          "frags": 2.0,
+          "stuck_share": 0.001,
+          "kd": 1.0,
+          "steps": 1050,
+          "p_pre_std_ep": 0.4608582556247711,
+          "flip_online": 0.10857142857142857,
+          "g_mean": null,
+          "slot_mass_mean": [
+            0.0466,
+            0.3374,
+            0.0489,
+            0.3196,
+            0.0437,
+            0.1069,
+            0.0577,
+            0.0392
+          ],
+          "slot_mass_min_ep": 0.03920370738509865
+        },
+        {
+          "seed": 50003,
+          "frags": 0.0,
+          "stuck_share": 0.1468,
+          "kd": 0.0,
+          "steps": 1049,
+          "p_pre_std_ep": 0.44065722823143005,
+          "flip_online": 0.09437559580552908,
+          "g_mean": null,
+          "slot_mass_mean": [
+            0.045,
+            0.3376,
+            0.0521,
+            0.3172,
+            0.0415,
+            0.113,
+            0.0542,
+            0.0393
+          ],
+          "slot_mass_min_ep": 0.03934692668757828
+        },
+        {
+          "seed": 50012,
+          "frags": 4.0,
+          "stuck_share": 0.3876,
+          "kd": 4.0,
+          "steps": 1050,
+          "p_pre_std_ep": 0.43115419149398804,
+          "flip_online": 0.12857142857142856,
+          "g_mean": null,
+          "slot_mass_mean": [
+            0.0338,
+            0.3797,
+            0.0322,
+            0.3797,
+            0.0331,
+            0.0749,
+            0.0366,
+            0.03
+          ],
+          "slot_mass_min_ep": 0.029999823425674723
+        },
+        {
+          "seed": 50020,
+          "frags": 2.0,
+          "stuck_share": 0.001,
+          "kd": 0.5,
+          "steps": 1049,
+          "p_pre_std_ep": 0.43092823028564453,
+          "flip_online": 0.10200190657769304,
+          "g_mean": null,
+          "slot_mass_mean": [
+            0.0501,
+            0.3115,
+            0.0639,
+            0.2949,
+            0.0461,
+            0.1283,
+            0.0586,
+            0.0465
+          ],
+          "slot_mass_min_ep": 0.04613377804645081
+        }
+      ],
+      "screen": {
+        "z_anchor_pull": true,
+        "x0_reinject": 0.0,
+        "retract_target_rms": 0.777
+      }
+    },
+    {
+      "mode": "baseline",
+      "ckpt": "runs/dm/corticalloop_s3/arm_a_mf.pt",
+      "map": "map01",
+      "K": 8,
+      "contractive_mode": "none",
+      "rms_rescale": false,
+      "workers": 1,
+      "seeds": [
+        50000,
+        50001,
+        50002,
+        50003,
+        50012,
+        50020
+      ],
+      "matches": 6,
+      "frags": 5.166666666666667,
+      "frags_ci": [
+        2.5,
+        8.0
+      ],
+      "stuck_share": 0.007942560564104893,
+      "stuck_ci": [
+        0.0007,
+        0.0152
+      ],
+      "hits_per_shot": 0.6050518322354913,
+      "kd_total": 1.7222222222222223,
+      "bad_seeds_ge30": [],
+      "flip_online_mean": 0.1102,
+      "g_mean": null,
+      "p_pre_std_ep_mean": 0.4552,
+      "episodes": [
+        {
+          "seed": 50000,
+          "frags": 2.0,
+          "stuck_share": 0.0095,
+          "kd": 0.6666666666666666,
+          "steps": 1050,
+          "p_pre_std_ep": 0.48285406827926636,
+          "flip_online": 0.06380952380952382,
+          "g_mean": null,
+          "slot_mass_mean": [
+            0.061,
+            0.2761,
+            0.075,
+            0.2656,
+            0.058,
+            0.1351,
+            0.0705,
+            0.0587
+          ],
+          "slot_mass_min_ep": 0.05795453948811406
+        },
+        {
+          "seed": 50001,
+          "frags": 10.0,
+          "stuck_share": 0.0162,
+          "kd": 3.3333333333333335,
+          "steps": 1049,
+          "p_pre_std_ep": 0.4706299901008606,
+          "flip_online": 0.14299332697807435,
+          "g_mean": null,
+          "slot_mass_mean": [
+            0.0549,
+            0.2837,
+            0.0727,
+            0.2796,
+            0.0509,
+            0.1436,
+            0.0644,
+            0.0501
+          ],
+          "slot_mass_min_ep": 0.050137985421360616
+        },
+        {
+          "seed": 50002,
+          "frags": 8.0,
+          "stuck_share": 0.0,
+          "kd": 2.6666666666666665,
+          "steps": 1050,
+          "p_pre_std_ep": 0.4928925633430481,
+          "flip_online": 0.11142857142857143,
+          "g_mean": null,
+          "slot_mass_mean": [
+            0.0545,
+            0.2896,
+            0.0715,
+            0.2817,
+            0.0521,
+            0.1358,
+            0.0614,
+            0.0535
+          ],
+          "slot_mass_min_ep": 0.052052535884791896
+        },
+        {
+          "seed": 50003,
+          "frags": 8.0,
+          "stuck_share": 0.021,
+          "kd": 8.0,
+          "steps": 1049,
+          "p_pre_std_ep": 0.4385223686695099,
+          "flip_online": 0.11439466158245949,
+          "g_mean": null,
+          "slot_mass_mean": [
+            0.0559,
+            0.2906,
+            0.0639,
+            0.2863,
+            0.0531,
+            0.1326,
+            0.0671,
+            0.0503
+          ],
+          "slot_mass_min_ep": 0.05028136681190011
+        },
+        {
+          "seed": 50012,
+          "frags": 1.0,
+          "stuck_share": 0.001,
+          "kd": 0.25,
+          "steps": 1049,
+          "p_pre_std_ep": 0.4093286097049713,
+          "flip_online": 0.10676835081029552,
+          "g_mean": null,
+          "slot_mass_mean": [
+            0.0661,
+            0.2613,
+            0.0849,
+            0.2488,
+            0.0602,
+            0.1407,
+            0.0741,
+            0.0641
+          ],
+          "slot_mass_min_ep": 0.060210247686553614
+        },
+        {
+          "seed": 50020,
+          "frags": 2.0,
+          "stuck_share": 0.0,
+          "kd": 0.5,
+          "steps": 1049,
+          "p_pre_std_ep": 0.4368310272693634,
+          "flip_online": 0.12202097235462345,
+          "g_mean": null,
+          "slot_mass_mean": [
+            0.0608,
+            0.279,
+            0.0747,
+            0.2692,
+            0.054,
+            0.1367,
+            0.0698,
+            0.0557
+          ],
+          "slot_mass_min_ep": 0.05399004427149707
+        }
+      ],
+      "screen": {
+        "z_anchor_pull": true,
+        "x0_reinject": 0.0,
+        "retract_target_rms": 0.777
+      }
+    }
+  ]
+}
