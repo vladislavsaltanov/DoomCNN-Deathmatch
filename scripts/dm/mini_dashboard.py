@@ -113,6 +113,12 @@ def experiments_info():
     if ks and ks.get('runs'):
         for r in ks['runs']:
             add(f"DSL свип K={r.get('K')}", r.get('frags'), r.get('stuck_share'), 'глубина × 24 сида, workers=2')
+    for rel, label, note in [('reports/dm/delib_stucksel_12.json', 'DSL stuck-селекция (12 сид.)', 'скор заменён stuck-предиктором'),
+                             ('reports/dm/screen_temp05_ppo_best.json', 'PPO-best T=0.5 сэмплинг', 'экран: шум ломает ловушки ценой фрагов'),
+                             ('reports/dm/screen_temp05_v1.json', 'v1 T=0.5 сэмплинг', 'экран')]:
+        d = rj(rel)
+        if d and 'runs' not in d:
+            add(label, d.get('frags'), d.get('stuck_share'), note)
     return rows
 
 
@@ -135,6 +141,56 @@ def git_log():
         return []
 
 
+def _ppo_series():
+    path = os.path.join(ROOT, 'runs/dm/stage4_v1_ppo/log.jsonl')
+    if not os.path.exists(path):
+        return {}
+    rows = []
+    with open(path, encoding='utf-8', errors='ignore') as fh:
+        for line in fh:
+            try:
+                rows.append(json.loads(line))
+            except Exception:
+                pass
+    ups = [r for r in rows if r.get('kind') == 'update']
+    keys = ('kl', 'prior_kl', 'explained_var', 'reward', 'fps', 'collect_s', 'update_s',
+            'loss_var', 'loss_dc', 'v_loss', 'pg', 'clipfrac', 'ent_move', 'ent_turn', 'agree')
+    out = {}
+    for k in keys:
+        pts = [dict(x=f"{int(r.get('step', 0)) // 1000}k", value=r.get(k)) for r in ups[::3] if isinstance(r.get(k), (int, float))]
+        if pts:
+            out[k] = pts
+    mf = [dict(x=f"{int(r.get('step', 0)) // 1000}k", value=r.get('m_frags')) for r in ups if isinstance(r.get('m_frags'), (int, float))]
+    if mf:
+        out['m_frags'] = mf
+    return out
+
+
+def _probes_info():
+    out = []
+    for rel, label in [('reports/dm/corticalloop_s3_ab_report.json', 'v1 (Arm A)'),
+                       ('reports/dm/corticalloop_s3_v2_report.json', 'v2 RMS+ост'),
+                       ('reports/dm/corticalloop_s3_v4msccl_report.json', 'MS-CCL full'),
+                       ('reports/dm/corticalloop_s3_v4msccl_lite_report.json', 'lite'),
+                       ('reports/dm/corticalloop_s3_v5edc_report.json', 'EDC'),
+                       ('reports/dm/corticalloop_s3_v5parcae_report.json', 'Parcae'),
+                       ('reports/dm/corticalloop_dagger_report.json', 'DAgger'),
+                       ('reports/dm/corticalloop_delib_report.json', 'DSL фаза A')]:
+        d = rj(rel)
+        if not d:
+            continue
+        # find first nested dict carrying probes
+        cand = None
+        for v in d.values():
+            if isinstance(v, dict) and isinstance(v.get('probes'), dict):
+                cand = v['probes']
+                break
+        if cand:
+            out.append(dict(model=label, lc=cand.get('lc_auc_p_pre'), stuck_auc=cand.get('stuck_auc_p_pre'),
+                            retro=cand.get('retro32_r2_p_pre')))
+    return out
+
+
 def training_info():
     """Current training metrics: delib epoch history (progress/report), F-B diversity, probe."""
     epochs = []
@@ -145,13 +201,14 @@ def training_info():
         prog = rj('runs/dm/corticalloop_delib/progress.json')
         if prog:
             epochs = prog.get('history', [])
-    keys = ('bc_nav', 'bc_slot_min', 'slot_score_acc', 'slot_sel_entropy', 'slot_score_loss', 'softmin_tau')
+    all_keys = sorted({k for e in epochs for k in e if isinstance(e.get(k), (int, float)) and k not in ('epoch', 'steps')})
     series = {k: [dict(epoch=int(e.get('epoch', i + 1)), value=e.get(k)) for i, e in enumerate(epochs) if e.get(k) is not None]
-              for k in keys}
+              for k in all_keys}
     fb_new = rj('reports/dm/slot_diversity_delibA.json') or {}
     fb_old = rj('reports/dm/slot_diversity_best.json') or {}
     probe = rj('reports/dm/probe_disp17_dagger.json') or {}
-    return dict(epochs=series, fb_new=fb_new, fb_old=fb_old, probe=probe)
+    return dict(epochs=series, fb_new=fb_new, fb_old=fb_old, probe=probe,
+                ppo_series=_ppo_series(), probes=_probes_info())
 
 
 def status():
@@ -241,6 +298,15 @@ button#gtog:hover{background:var(--ink);color:#fff}
   <div class="span6 card" id="card-probe" style="margin-top:16px"></div>
  </div>
 
+ <div class="band"><div class="span12"><h2>Все метрики по ходу обучения</h2></div>
+  <div class="span3 card" id="mc-kl"></div><div class="span3 card" id="mc-prior"></div>
+  <div class="span3 card" id="mc-evar"></div><div class="span3 card" id="mc-reward"></div>
+  <div class="span3 card" id="mc-fps"></div><div class="span3 card" id="mc-collect"></div>
+  <div class="span3 card" id="mc-upd"></div><div class="span3 card" id="mc-mfrags"></div>
+  <div class="span12" id="mc-delib-extra" style="margin-top:8px"></div>
+  <div class="span12 card" id="mc-probes" style="margin-top:16px"></div>
+ </div>
+
  <div class="band"><div class="span12">
   <h2>Результаты экспериментов (живые матчи)</h2>
   <div id="exps"></div>
@@ -303,10 +369,13 @@ function sparkV(el,pts,fmt){
   function X(i){return P+i*(W-2*P)/Math.max(pts.length-1,1);}
   function Y(v){return H-B-((v-mn)/(mx-mn))*(H-T-B);}
   var line=pts.map(function(p,i){return X(i).toFixed(1)+','+Y(p.value).toFixed(1);}).join(' ');
-  var labs=pts.map(function(p,i){var anch=i===0?'start':(i===pts.length-1?'end':'middle');
-    return '<circle cx="'+X(i).toFixed(1)+'" cy="'+Y(p.value).toFixed(1)+'" r="3.5"><title>эпоха '+p.epoch+': '+fmt(p.value)+'</title></circle>'
-    +'<text x="'+X(i).toFixed(1)+'" y="'+(Y(p.value)-8).toFixed(1)+'" text-anchor="'+anch+'" font-family="ui-monospace,monospace" font-size="12" font-weight="'+(i===pts.length-1?'700':'400')+'">'+fmt(p.value)+'</text>'
-    +'<text x="'+X(i).toFixed(1)+'" y="'+(H-4)+'" text-anchor="'+anch+'" font-family="ui-monospace,monospace" font-size="11" fill="#777">эп'+p.epoch+'</text>';}).join('');
+  var sparse=pts.length>12;
+  var labs=pts.map(function(p,i){var anch=i===0?'start':(i===pts.length-1?'end':'middle');var xl=(p.x!==undefined?p.x:('эп'+p.epoch));
+    var showV=!sparse||i===0||i===pts.length-1||i===Math.floor(pts.length/2);
+    var showX=!sparse||i%Math.ceil(pts.length/6)===0||i===pts.length-1;
+    return '<circle cx="'+X(i).toFixed(1)+'" cy="'+Y(p.value).toFixed(1)+'" r="3.5"><title>'+xl+': '+fmt(p.value)+'</title></circle>'
+    +(showV?'<text x="'+X(i).toFixed(1)+'" y="'+(Y(p.value)-8).toFixed(1)+'" text-anchor="'+anch+'" font-family="ui-monospace,monospace" font-size="12" font-weight="'+(i===pts.length-1?'700':'400')+'">'+fmt(p.value)+'</text>':'')
+    +(showX?'<text x="'+X(i).toFixed(1)+'" y="'+(H-4)+'" text-anchor="'+anch+'" font-family="ui-monospace,monospace" font-size="11" fill="#777">'+xl+'</text>':'');}).join('');
   el.innerHTML='<svg class="spark" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none"><polyline points="'+line+'"/>'+labs+'</svg>';
 }
 function metricCard(id,title,pts,fmt,dirText){
@@ -345,6 +414,39 @@ function render(s){
   }
   document.getElementById('jobs').innerHTML=jh;
   var tr=s.training||{}, ep=tr.epochs||{};
+  var ps=tr.ppo_series||{};
+  var fP=function(v){return (+v).toPrecision(2);}, f2x=function(v){return (+v).toFixed(2);};
+  metricCard('mc-kl','KL за апдейт',ps.kl,fP,'диагностика · меньше — спокойнее');
+  metricCard('mc-prior','Уход от BC (prior KL)',ps.prior_kl,f2x,'выше — дальше от старта');
+  metricCard('mc-evar','Критик: объясн. дисперсия',ps.explained_var,f2x,'выше — лучше');
+  metricCard('mc-reward','Награда за роллаут',ps.reward,function(v){return (+v).toFixed(3);},'выше — лучше');
+  metricCard('mc-fps','Скорость, fps',ps.fps,function(v){return Math.round(v);},'выше — быстрее');
+  metricCard('mc-collect','Сбор данных, сек',ps.collect_s,function(v){return Math.round(v);},'ниже — быстрее');
+  metricCard('mc-upd','Обновление, сек',ps.update_s,function(v){return Math.round(v);},'ниже — быстрее');
+  metricCard('mc-mfrags','Фраги в тренировке',ps.m_frags,f2x,'выше — лучше');
+  var extra=document.getElementById('mc-delib-extra');
+  if(extra){var shown={bc_nav:1,bc_slot_min:1,slot_score_acc:1,slot_sel_entropy:1};
+    var titles={bc_sel:'Выбранный план CE',slot_balance:'Баланс селекции',slot_stuck_bce:'Stuck-предиктор',slot_score_loss:'Ошибка скора',
+      mf_stuck:'MF stuck',chunk_ce:'След. действия CE',var:'VICReg var',dc:'VICReg dc',cov:'VICReg cov',ttt:'TTT памяти',
+      contract:'Hinge контракции',w_nav_norm:'Сила плана w_nav',mem_distill:'Дистилляция памяти',total:'Тотал лосс',softmin_tau:'Tau softmin'};
+    var dirs={bc_sel:'ниже — лучше',slot_balance:'ниже — равномернее',slot_stuck_bce:'ниже — лучше',slot_score_loss:'ниже — лучше',
+      mf_stuck:'ниже — лучше',chunk_ce:'ниже — лучше',var:'ниже — лучше',dc:'ниже — лучше',cov:'ниже — лучше',ttt:'ниже — лучше',
+      contract:'ниже — лучше',w_nav_norm:'выше — сильнее план',mem_distill:'ниже — лучше',total:'ниже — лучше',softmin_tau:'anneal 0.5→0.25'};
+    var html='<div style="display:grid;grid-template-columns:repeat(12,1fr);column-gap:24px">';
+    var keys=Object.keys(ep).filter(function(k){return !shown[k]&&titles[k];});
+    keys.forEach(function(k,i){html+='<div class="card" id="mcx-'+k+'" style="grid-column:span 3"></div>';});
+    html+='</div>';
+    extra.innerHTML=html;
+    keys.forEach(function(k){metricCard('mcx-'+k,titles[k],ep[k],f2x,dirs[k]||'');});
+  }
+  var prb=document.getElementById('mc-probes');
+  if(prb){var rows=(s.training||{}).probes||[];var ph='<h3>Офлайн-пробы MAP02 по моделям</h3><div class="dir">lc / stuck AUC — выше лучше</div>';
+    rows.forEach(function(r){
+      function bar(v,lo,hi){var w=v==null?0:Math.max(0,Math.min(100,100*(v-lo)/(hi-lo)));return '<div class="bar" style="margin-top:2px"><i style="width:'+w+'%"></i></div>';}
+      ph+='<div style="margin-top:10px"><b>'+r.model+'</b> <span class="mono">lc '+(r.lc!=null?r.lc:'—')+' · stuck_auc '+(r.stuck_auc!=null?r.stuck_auc:'—')+' · retroR² '+(r.retro!=null?r.retro:'—')+'</span>'+bar(r.lc,0.5,0.9)+'</div>';
+    });
+    prb.innerHTML=ph;
+  }
   var f2=function(v){return (+v).toFixed(2);}, f4=function(v){return (+v).toFixed(3);};
   metricCard('card-bc','BC softmin по слотам',ep.bc_nav,f2,'ниже — лучше');
   metricCard('card-bcmin','Лучший слот (min CE)',ep.bc_slot_min,f2,'ниже — лучше');
