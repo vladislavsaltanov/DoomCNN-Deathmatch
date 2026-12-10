@@ -1,0 +1,343 @@
+"""Mini dashboard for CorticalLoop session: live status + results, plain language.
+
+Stdlib only. Serves one page (Swiss modular grid, G toggles guides) + /api/status JSON
+aggregated from: PPO log.jsonl, selection/fresh/screen/probe report JSONs, git log, nvidia-smi.
+Run: .venv/Scripts/python scripts/dm/mini_dashboard.py [--port 8791]
+"""
+import argparse
+import json
+import os
+import statistics
+import subprocess
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def rj(path):
+    try:
+        with open(os.path.join(ROOT, path), encoding='utf-8') as fh:
+            return json.load(fh)
+    except Exception:
+        return None
+
+
+def gpu_info():
+    try:
+        out = subprocess.run(['nvidia-smi', '--query-gpu=utilization.gpu,memory.used,memory.total',
+                              '--format=csv,noheader,nounits'], capture_output=True, text=True, timeout=5).stdout.strip()
+        u, used, total = [float(x) for x in out.split(',')]
+        return dict(util_pct=u, mem_used_mb=used, mem_total_mb=total)
+    except Exception:
+        return dict(util_pct=None, mem_used_mb=None, mem_total_mb=None)
+
+
+def ppo_info():
+    path = os.path.join(ROOT, 'runs/dm/stage4_v1_ppo/log.jsonl')
+    if not os.path.exists(path):
+        return None
+    rows = []
+    with open(path, encoding='utf-8', errors='ignore') as fh:
+        for line in fh:
+            try:
+                rows.append(json.loads(line))
+            except Exception:
+                pass
+    ups = [r for r in rows if r.get('kind') == 'update']
+    evs = [r for r in rows if r.get('kind') == 'eval']
+    if not ups:
+        return None
+    last = ups[-1]
+    return dict(step=int(last.get('step', 0)), target=500000, fps=round(float(last.get('fps', 0)), 1),
+                prior_kl=round(float(last.get('prior_kl', 0) or 0), 3),
+                collect_s=round(float(last.get('collect_s', 0) or 0), 1),
+                update_s=round(float(last.get('update_s', 0) or 0), 1),
+                val=[dict(step=int(r.get('step', 0)), val=r.get('val_score'),
+                          map01=(r.get('per_variant') or {}).get('obs_map01'),
+                          stuck=round(float(r.get('stuck_share', 0) or 0), 3)) for r in evs],
+                done=int(last.get('step', 0)) >= 500000)
+
+
+def jobs_info():
+    def done(rel):
+        return os.path.exists(os.path.join(ROOT, rel))
+    return [
+        dict(name='Гейты DSL фазы A — K=4, 24 матча', state='done' if done('reports/dm/delibA_k4_24.json') else 'running',
+             detail='серийно, те же сиды, что у PPO-best'),
+        dict(name='Память выключена (freeze) — проверка причинности', state='done' if done('reports/dm/delibA_freeze12.json') else 'queued',
+             detail='12 матчей'),
+        dict(name='Свип глубин K = 1, 2, 4, 8, 16, 24', state='done' if done('reports/dm/delibA_ksweep24.json') else 'running',
+             detail='24 сида, два воркера, параллельно с гейтами'),
+        dict(name='Пост-хок обучение скора (фаза B)', state='queued', detail='заморозить всё, кроме скора'),
+        dict(name='Файн-тюн со всеми фиксами фазы B', state='queued', detail='selected-BC + balance + stuck + anneal'),
+        dict(name='Профилирование конвейера (часть B)', state='queued', detail='таймеры по подшагам collect'),
+    ]
+
+
+def experiments_info():
+    """Curated live-result rows read from report JSONs where available (plain labels)."""
+    rows = []
+    def add(name, frags, stuck, note, good=False):
+        if frags is None:
+            return
+        rows.append(dict(name=name, frags=round(float(frags), 3), stuck=round(float(stuck), 4), note=note, good=good))
+    sel = rj('reports/dm/stage4_v1_ppo_select.json')
+    if sel:
+        for c in sel.get('candidates', []):
+            tag = os.path.basename(c['ckpt']).replace('.pt', '')
+            add(f"PPO {tag}", c.get('frags'), c.get('stuck_share'),
+                'победитель отбора' if c.get('gate_pass') and c['frags'] == max(x['frags'] for x in sel['candidates']) else
+                ('гейт пройден' if c.get('gate_pass') else 'ниже гейта по фрагам'), good=bool(c.get('gate_pass')))
+    for rel, label in [('reports/dm/fresh48_v1.json', 'v1 на свежих сидах (48)'),
+                       ('reports/dm/fresh48_ppo_best.json', 'PPO-best на свежих сидах (48)')]:
+        d = rj(rel)
+        if d:
+            add(label, d.get('frags'), d.get('stuck_share'), 'проверка без гейт-сидов', good='PPO' in label)
+    for rel, label in [('reports/dm/msccl_phase3_v4_k4_24.json', 'MS-CCL с гейтом'),
+                       ('reports/dm/msccl_phase3_lite_k4_24.json', 'MS-CCL lite'),
+                       ('reports/dm/msccl_phase3_edc_k4_24.json', 'EDC'),
+                       ('reports/dm/msccl_phase3_parcae_k4_24.json', 'Parcae без притяжения'),
+                       ('reports/dm/dagger_k4_24.json', 'DAgger после PPO')]:
+        d = rj(rel)
+        if d:
+            add(label, d.get('frags'), d.get('stuck_share'), 'все контракции ниже v1 в лайве')
+    ser = rj('reports/dm/stage4_v1_ppo_best_serial24.json')
+    if ser:
+        add('PPO-best серийно (подтверждение)', ser.get('frags'), ser.get('stuck_share'), 'тот же результат, что workers', good=True)
+    return rows
+
+
+def milestones():
+    return [
+        dict(when='База', title='С1 обучается играть', text='BC-основа: 2.58 фрага, stuck 15.4%'),
+        dict(when='Память', title='С2 + память + петля', text='v1: 3.96 фрага, stuck 8.3% — план реально помогает'),
+        dict(when='Контракции', title='MS-CCL, EDC, Parcae — все RED в лайве', text='нормы починили, игру — нет; найдены два яда: гейт и тяга к Z0'),
+        dict(when='PPO', title='PPO от v1: лучшая модель', text='best 4.46 фрага, stuck 3.0%; на свежих сидах 4.08 / 1.2%'),
+        dict(when='DAgger', title='DAgger после PPO — откат', text='порядок важен: сначала DAgger, потом PPO (как в E6)'),
+        dict(when='Сейчас', title='DSL: слоты-кандидаты', text='петля перебирает варианты, скор выбирает лучший; фаза A обучена, разнообразие слотов 86%'),
+    ]
+
+
+def git_log():
+    try:
+        out = subprocess.run(['git', 'log', '--oneline', '-6'], cwd=ROOT, capture_output=True, text=True, timeout=5).stdout
+        return [l for l in out.strip().splitlines() if l]
+    except Exception:
+        return []
+
+
+def status():
+    ppo = ppo_info()
+    return dict(time=time.strftime('%H:%M:%S'), gpu=gpu_info(), ppo=ppo,
+                jobs=jobs_info(), experiments=experiments_info(),
+                milestones=milestones(), commits=git_log())
+
+
+PAGE = r"""<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CorticalLoop — что происходит</title>
+<style>
+:root{--cols:12;--gutter:24px;--margin:48px;--bl:8px;--lh:24px;--maxw:1440px;--accent:#e4002b;--ink:#111;--paper:#fff;--grey:#6b6b6b;--hair:#d8d8d8}
+*{box-sizing:border-box}html{background:var(--paper)}body{margin:0;color:var(--ink);font-family:"Helvetica Neue",Helvetica,Arial,"Liberation Sans",sans-serif;line-height:var(--lh);font-size:16px}
+.wrap{position:relative;max-width:var(--maxw);margin:0 auto;padding:0 var(--margin) calc(var(--lh)*2)}
+.grid{display:grid;grid-template-columns:repeat(var(--cols),1fr);column-gap:var(--gutter)}
+.band{grid-column:1/-1;display:grid;grid-template-columns:subgrid;column-gap:var(--gutter);align-items:start}
+@supports not (grid-template-columns:subgrid){.band{grid-template-columns:repeat(var(--cols),1fr)}}
+.guides{position:absolute;top:0;bottom:0;left:var(--margin);right:var(--margin);display:grid;grid-template-columns:repeat(var(--cols),1fr);column-gap:var(--gutter);pointer-events:none;opacity:0;transition:opacity .25s;background:repeating-linear-gradient(to bottom,transparent 0 calc(var(--bl) - 1px),rgba(228,0,43,.08) calc(var(--bl) - 1px) var(--bl));background-size:100% var(--lh)}
+body.grid-on .guides{opacity:1}
+.guides .col{background:rgba(228,0,43,.06);border-left:1px solid rgba(228,0,43,.35);border-right:1px solid rgba(228,0,43,.35);color:var(--accent);font:10px/16px ui-monospace,monospace;text-align:center;padding-top:2px}
+.kicker{font-family:ui-monospace,monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:calc(var(--lh)*2) 0 0}
+.masthead{font-size:clamp(40px,6vw,84px);line-height:96px;font-weight:700;letter-spacing:-.02em;margin:0 0 var(--lh)}
+.lede{font-size:20px;line-height:32px;max-width:62ch;margin:0 0 calc(var(--lh)*2)}
+h2{font-size:15px;line-height:var(--lh);text-transform:uppercase;letter-spacing:.12em;margin:calc(var(--lh)*2) 0 var(--lh);border-top:2px solid var(--ink);padding-top:8px}
+.note{font-size:14px;line-height:24px;color:#333;margin:8px 0 0}
+.big{font-size:64px;line-height:72px;font-weight:700;letter-spacing:-.02em}
+.big small{font-size:20px;font-weight:400;color:var(--grey)}
+.mono{font-family:ui-monospace,monospace;font-size:12px;line-height:16px}
+.hair{height:8px;border-top:1px solid var(--hair);margin-top:16px}
+.bar{height:8px;background:#eee;position:relative;margin:8px 0 0}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--accent);display:block}
+.bar.grey i{background:var(--ink)}
+.chip{display:inline-block;font-family:ui-monospace,monospace;font-size:11px;line-height:16px;padding:2px 8px;border:1px solid var(--ink);border-radius:999px;margin-right:8px}
+.chip.run{background:var(--accent);border-color:var(--accent);color:#fff}
+.chip.done{background:var(--ink);color:#fff}
+.exp-row{display:grid;grid-template-columns:subgrid;column-gap:var(--gutter);align-items:baseline;padding:8px 0;border-top:1px solid var(--hair)}
+.exp-row .nm{font-weight:600}
+.exp-row .bar{grid-column:5/11}
+.exp-row .num{font-family:ui-monospace,monospace;font-size:13px;text-align:right}
+.spark{width:100%;height:144px}
+.spark polyline{fill:none;stroke:var(--accent);stroke-width:2.5}
+.spark circle{fill:var(--accent)}
+.spark .stuckline{stroke:var(--ink);stroke-dasharray:5 4}
+button#gtog{font-family:ui-monospace,monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;background:none;border:1px solid var(--ink);padding:6px 12px;cursor:pointer}
+button#gtog:hover{background:var(--ink);color:#fff}
+.tl{border-top:1px solid var(--hair);padding:10px 0 2px}
+.tl b{display:block;font-size:16px}
+.tl .when{font-family:ui-monospace,monospace;font-size:11px;color:var(--accent);text-transform:uppercase;letter-spacing:.1em}
+.foot{font-family:ui-monospace,monospace;font-size:11px;color:var(--grey);margin-top:calc(var(--lh)*2)}
+.span4{grid-column:span 4}.span6{grid-column:span 6}.span8{grid-column:span 8}.span12{grid-column:span 12}
+@media(max-width:900px){.span4,.span6,.span8{grid-column:span 12}}
+</style></head><body>
+<div class="wrap">
+<div class="guides" id="guides"></div>
+<div class="grid">
+ <div class="band" style="align-items:center;margin-top:16px">
+  <div style="grid-column:1/10;padding:8px 0;border-bottom:2px solid var(--ink)">
+   <span class="kicker" style="margin:0">CorticalLoop · живой статус</span>
+   <span style="font-weight:700;font-size:20px;margin-left:16px">Что сейчас происходит</span>
+   <span class="mono" style="color:var(--grey);margin-left:12px">обновлено <span id="clock">—</span></span>
+  </div><div style="grid-column:10/13;text-align:right">
+  <button id="gtog">Сетка [G]</button>
+ </div></div>
+
+ <div class="band" style="margin-top:16px">
+  <div class="span4"><div class="bignum" id="kpi-best" style="font-size:56px;line-height:64px;font-weight:700">—</div>
+   <p class="note" id="kpi-best-note">лучшая модель: фраги / stuck</p></div>
+  <div class="span4"><div class="bignum" id="kpi-now" style="font-size:56px;line-height:64px;font-weight:700">—</div>
+   <p class="note" id="kpi-now-note">что бежит прямо сейчас</p></div>
+  <div class="span4"><div class="bignum" id="kpi-gpu" style="font-size:56px;line-height:64px;font-weight:700">—</div>
+   <p class="note" id="kpi-gpu-note">видеокарта: загрузка / память</p></div>
+ </div>
+
+ <div class="band" id="nowband"><div class="span12">
+  <h2>Сейчас выполняется</h2>
+  <div id="jobs"></div>
+  <div class="hair"></div>
+  <p class="note" id="gpu-line">Видеокарта: …</p>
+ </div></div>
+
+ <div class="band"><div class="span6" style="grid-column:1/7">
+  <h2>PPO: как шла учёба</h2><div id="ppo-chart"></div>
+  <p class="note" id="ppo-note">Оценка на картах-спутниках (шкала выше). Рост = игра лучше.</p>
+ </div><div class="span6" style="grid-column:7/13">
+  <h2>Застревание там же</h2><div id="stuck-chart"></div>
+  <p class="note">Доля времени в ловушках. Ниже — лучше. PPO стабильно снижал её с 24% до ~10%.</p>
+ </div></div>
+
+ <div class="band"><div class="span12">
+  <h2>Результаты экспериментов (живые матчи)</h2>
+  <div id="exps"></div>
+  <p class="note">Фраги — красная полоса (длиннее = лучше); под ней тёмная — застревание (короче = лучше, шкала до 50%).
+  Зелёная отметка «гейт пройден» = фраги ≥ 3.5 и stuck &lt; 10% одновременно.</p>
+ </div></div>
+
+ <div class="band"><div class="span8" style="grid-column:1/9">
+  <h2>Этапы пути</h2><div id="miles"></div>
+ </div><div class="span4" style="grid-column:9/13">
+  <h2>Последние коммиты</h2><div id="commits" class="mono"></div>
+ </div></div>
+
+ <div class="band"><div class="span12 foot">Данные: логи PPO, отчёты гейтов и git — обновляются каждые 3 секунды.
+ Источник правды: TASK_STATE.md · детали: reports/dm/ · клавиша G — показать модульную сетку.</div></div>
+</div></div>
+<script>
+var G=document.getElementById('guides');
+for(var i=1;i<=12;i++){var c=document.createElement('div');c.className='col';c.textContent=i;G.appendChild(c);}
+function toggleGrid(){document.body.classList.toggle('grid-on');}
+document.getElementById('gtog').addEventListener('click',toggleGrid);
+addEventListener('keydown',function(e){if(e.key==='g'||e.key==='G'||e.key==='п'||e.key==='П')toggleGrid();});
+function spark(id,pts,key,label,maxv,fmt){
+  var el=document.getElementById(id); if(!el) return;
+  pts=pts.filter(function(p){return p[key]!=null;});
+  if(!pts.length){el.innerHTML='<p class="note">нет данных</p>';return;}
+  var W=560,H=168,T=22,B=26,mx=maxv||Math.max.apply(null,pts.map(function(p){return p[key];}))*1.2;
+  function X(i){return 10+i*(W-20)/Math.max(pts.length-1,1);}
+  function Y(v){return H-B-(v/mx)*(H-T-B);}
+  var xy=pts.map(function(p,i){return X(i).toFixed(1)+','+Y(p[key]).toFixed(1);}).join(' ');
+  var grid=[0.33,0.66].map(function(f){var y=(T+f*(H-T-B)).toFixed(0);return '<line x1="0" x2="'+W+'" y1="'+y+'" y2="'+y+'" stroke="#e3e3e3" stroke-width="1"/>';}).join('');
+  var labs=pts.map(function(p,i){var v=fmt?fmt(p[key]):p[key];var anch=i===0?'start':(i===pts.length-1?'end':'middle');var lx=i===0?X(i):(i===pts.length-1?X(i):X(i));
+    return '<circle cx="'+X(i)+'" cy="'+Y(p[key]).toFixed(1)+'" r="4"><title>'+p.step+': '+v+'</title></circle>'
+      +'<text x="'+lx.toFixed(1)+'" y="'+(Y(p[key])-10).toFixed(1)+'" text-anchor="'+anch+'" font-family="ui-monospace,monospace" font-size="13" font-weight="'+(i===pts.length-1?'700':'400')+'">'+v+'</text>'
+      +'<text x="'+lx.toFixed(1)+'" y="'+(H-6)+'" text-anchor="'+anch+'" font-family="ui-monospace,monospace" font-size="11" fill="#777">'+Math.round(p.step/1000)+'k</text>';}).join('');
+  el.innerHTML='<svg class="spark" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none">'+grid+'<polyline class="'+(key==='stuck'?'stuckline':'')+'" points="'+xy+'"/>'+labs+'</svg><p class="note mono">'+label+': '+pts[pts.length-1][key]+'</p>';
+}
+function render(s){
+  document.getElementById('clock').textContent=s.time;
+  var g=s.gpu||{};
+  document.getElementById('gpu-line').textContent=g.util_pct==null?'Видеокарта: нет данных':
+    'Видеокарта: загрузка '+g.util_pct+'%, память '+Math.round(g.mem_used_mb)+' / '+Math.round(g.mem_total_mb)+' МБ'+(s.jobs&&s.jobs.some(function(j){return j.state==='running';})?' · идёт работа':'');
+  var ex=s.experiments||[];
+  var best=null; ex.forEach(function(e){if(!best||e.frags>best.frags)best=e;});
+  if(best){document.getElementById('kpi-best').textContent=best.frags.toFixed(2);
+    document.getElementById('kpi-best-note').textContent='лучшее: '+best.name+' · stuck '+Math.round(100*best.stuck)+'%';}
+  var running=(s.jobs||[]).filter(function(j){return j.state==='running';});
+  document.getElementById('kpi-now').textContent=running.length?running.length+' процесса':'—';
+  document.getElementById('kpi-now-note').textContent=running.length?running.map(function(j){return j.name;}).join(' + '):'ничего не бежит';
+  document.getElementById('kpi-gpu').textContent=g.util_pct==null?'—':Math.round(g.util_pct)+'%';
+  document.getElementById('kpi-gpu-note').textContent=g.util_pct==null?'видеокарта: нет данных':'видеокарта · память '+Math.round(g.mem_used_mb)+' / '+Math.round(g.mem_total_mb)+' МБ';
+  var jh='';
+  (s.jobs||[]).forEach(function(j){
+    var chip=j.state==='running'?'<span class="chip run">идёт</span>':(j.state==='done'?'<span class="chip done">готово</span>':'<span class="chip">ждёт</span>');
+    jh+='<div style="padding:4px 0">'+chip+'<b>'+j.name+'</b> <span style="color:#666">— '+j.detail+'</span></div>';
+  });
+  if(s.ppo){var pc=Math.min(100,Math.round(100*s.ppo.step/s.ppo.target));
+    jh+='<div style="padding-top:12px"><b>PPO-тренировка</b> <span class="mono">'+s.ppo.step+' / '+s.ppo.target+' шагов ('+pc+'%) · '+s.ppo.fps+' fps</span><div class="bar"><i style="width:'+pc+'%"></i></div></div>';
+    spark('ppo-chart',s.ppo.val,'val','Итоговая оценка',null,function(v){return v.toFixed(2);});
+    spark('stuck-chart',s.ppo.val,'stuck','Застревание, доля',0.3,function(v){return Math.round(100*v)+'%';});
+    document.getElementById('ppo-note').textContent='Текущий шаг: '+s.ppo.step+'. Ниже на графике — динамика по контрольным точкам каждые 100k шагов.';
+  }
+  document.getElementById('jobs').innerHTML=jh;
+  var mx=5;
+  var eh='';
+  (s.experiments||[]).forEach(function(e){
+    eh+='<div class="exp-row"><div class="nm" style="grid-column:1/5">'+e.name+(e.good?' <span class="chip done">гейт</span>':'')+'</div>'
+      +'<div class="bar"><i style="width:'+Math.min(100,100*e.frags/mx)+'%"></i></div>'
+      +'<div class="bar grey" style="margin-top:4px"><i style="width:'+Math.min(100,100*e.stuck/0.5)+'%"></i></div>'
+      +'<div class="num" style="grid-column:11/13">'+e.frags.toFixed(2)+' · '+Math.round(100*e.stuck)+'%</div>'
+      +'<div style="grid-column:1/13;font-size:12px;color:#666">'+e.note+'</div></div>';
+  });
+  document.getElementById('exps').innerHTML=eh||'<p class="note">нет данных</p>';
+  var mh='';
+  (s.milestones||[]).forEach(function(m){mh+='<div class="tl"><span class="when">'+m.when+'</span><b>'+m.title+'</b><div class="note">'+m.text+'</div></div>';});
+  document.getElementById('miles').innerHTML=mh;
+  document.getElementById('commits').innerHTML=(s.commits||[]).map(function(c){return '<div style="padding:2px 0">'+c+'</div>';}).join('');
+}
+function tick(){fetch('/api/status').then(function(r){return r.json();}).then(render).catch(function(){});}
+tick(); setInterval(tick,3000);
+// optical alignment: display ink (not box) on the column line
+function optical(){var cvs=document.createElement('canvas'),ctx=cvs.getContext('2d');
+ document.querySelectorAll('.bignum').forEach(function(el){el.style.marginLeft='0px';var cs=getComputedStyle(el),ch=(el.textContent||'').trim()[0];if(!ch)return;
+ if(cs.textTransform==='uppercase')ch=ch.toUpperCase();
+ ctx.font=cs.fontStyle+' '+cs.fontWeight+' '+cs.fontSize+' '+cs.fontFamily;ctx.textAlign='left';
+ var abl=ctx.measureText(ch).actualBoundingBoxLeft; if(isFinite(abl))el.style.marginLeft=abl.toFixed(2)+'px';});}
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(optical);
+addEventListener('resize',optical);
+</script></body></html>"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+
+    def do_GET(self):
+        if self.path.startswith('/api/status'):
+            body = json.dumps(status(), ensure_ascii=False).encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path in ('/', '/index.html'):
+            body = PAGE.encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--port', type=int, default=8791)
+    ap.add_argument('--host', default='127.0.0.1')
+    args = ap.parse_args()
+    srv = ThreadingHTTPServer((args.host, args.port), Handler)
+    print(f'mini dashboard: http://{args.host}:{args.port}/  (G = grid toggle)', flush=True)
+    srv.serve_forever()
+
+
+if __name__ == '__main__':
+    main()
