@@ -5,6 +5,22 @@ from doomagent.dm.config import DM
 from doomagent.dm.model import gru_gates, load_model, net_from_state, split_logits
 
 
+def sample_action_ids(logits_concat, temp: float, generator, only_move_turn: bool = True):
+    """[Query] Sample (move, turn, fire, weapon) from concatenated head logits at temperature.
+
+    Fire/weapon stay argmax when only_move_turn (external-review S2: noise only on move/turn,
+    never on combat heads). Deterministic given the generator state."""
+    parts = split_logits(logits_concat)
+    out = []
+    for i, lg in enumerate(parts):
+        if temp <= 0.0 or (only_move_turn and i >= 2):
+            out.append(int(lg.argmax()))
+        else:
+            probs = torch.softmax(lg.float() / float(temp), dim=0)
+            out.append(int(torch.multinomial(probs, 1, generator=generator)))
+    return tuple(out)
+
+
 def pick_device():
     return 'cuda' if torch.cuda.is_available() else 'cpu'
 
@@ -15,7 +31,7 @@ class DMAgent:
                  reset_on_death=False, frozen_memory=False, freeze_hot=False, freeze_cold=False, zero_l1=False,
                  freeze_topdown=False, shuffle_slots=False, recall_once=False, zero_aimstrip=False,
                  plan_noise_std=0.0, collect_diag=False, z_anchor_pull=True, x0_reinject=0.0,
-                 retract_target_rms=None):
+                 retract_target_rms=None, sample_temp=0.0, sample_all_heads=False):
         self.model, self.reset_every_step = model.eval(), reset_every_step
         self.num_loops, self.zero_plan = num_loops, zero_plan
         self.reset_on_death = reset_on_death
@@ -30,6 +46,9 @@ class DMAgent:
         ):
             if hasattr(model, attr):
                 setattr(model, attr, val)
+        self.sample_temp = float(sample_temp)
+        self.sample_all_heads = bool(sample_all_heads)
+        self._sample_gen = torch.Generator(device='cpu').manual_seed(777)
         self.dev = next(model.parameters()).device
         self.reset()
 
@@ -42,6 +61,7 @@ class DMAgent:
         self.h, self.since_reset = None, 0
         self._match_start = True
         self._prev_action = None
+        self._sample_gen = torch.Generator(device='cpu').manual_seed(777)
 
     @torch.no_grad()
     def _step(self, frames, vec, first):
@@ -95,8 +115,15 @@ class DMAgent:
         return logits, feat[0, 0], hid, z, prev
 
     def act(self, frames, vec, first):
-        # (move, turn, fire, weapon): the most likely value of each head
-        act = tuple(int(lg.argmax()) for lg in split_logits(self._step(frames, vec, first)[0]))
+        # (move, turn, fire, weapon): argmax by default; with sample_temp>0, move/turn are
+        # sampled at that temperature (seeded generator, reseeded per match in reset) while
+        # fire/weapon stay argmax unless sample_all_heads (external-review S2 screen).
+        lg = self._step(frames, vec, first)[0]
+        if getattr(self, 'sample_temp', 0.0) and float(self.sample_temp) > 0.0:
+            act = sample_action_ids(lg, float(self.sample_temp), self._sample_gen,
+                                    only_move_turn=not getattr(self, 'sample_all_heads', False))
+        else:
+            act = tuple(int(x.argmax()) for x in split_logits(lg))
         if getattr(self.model, 'arch', 'dmnet') in ('fastloop', 'corticalloop'):
             self._prev_action = torch.tensor([[act]], device=self.dev, dtype=torch.long)
         return act
@@ -119,11 +146,12 @@ class DMChooser:
                  num_loops=None, zero_plan=False, reset_on_death=False, frozen_memory=False, keep_diag=False,
                  freeze_hot=False, freeze_cold=False, zero_l1=False, freeze_topdown=False, shuffle_slots=False,
                  recall_once=False, zero_aimstrip=False, plan_noise_std=0.0, z_anchor_pull=True,
-                 x0_reinject=0.0, retract_target_rms=None):
+                 x0_reinject=0.0, retract_target_rms=None, sample_temp=0.0, sample_all_heads=False):
         self.state = {k: v.detach().cpu() for k, v in state.items()}
         self.memory, self.cfg, self.reset_every_step, self.keep_trace = memory, cfg, reset_every_step, keep_trace
         self.z_anchor_pull, self.x0_reinject = bool(z_anchor_pull), float(x0_reinject)
         self.retract_target_rms = retract_target_rms
+        self.sample_temp, self.sample_all_heads = float(sample_temp), bool(sample_all_heads)
         self.num_loops, self.zero_plan = num_loops, zero_plan
         self.reset_on_death, self.frozen_memory, self.keep_diag = reset_on_death, frozen_memory, keep_diag
         self.freeze_hot, self.freeze_cold, self.zero_l1 = freeze_hot, freeze_cold, zero_l1
@@ -152,7 +180,8 @@ class DMChooser:
                                  recall_once=self.recall_once, zero_aimstrip=self.zero_aimstrip,
                                  plan_noise_std=self.plan_noise_std, collect_diag=self.keep_diag,
                                  z_anchor_pull=self.z_anchor_pull, x0_reinject=self.x0_reinject,
-                                 retract_target_rms=self.retract_target_rms)
+                                 retract_target_rms=self.retract_target_rms,
+                                 sample_temp=self.sample_temp, sample_all_heads=self.sample_all_heads)
         self.steps += 1
         if not self.keep_trace:
             act = self.agent.act(obs.frames, obs.vec, obs.first)

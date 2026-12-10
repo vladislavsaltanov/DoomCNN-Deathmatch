@@ -89,3 +89,21 @@ def test_reset_every_n_empties_the_memory_after_n_steps():
     for i in range(7):
         c.act(*astuple(ob(i, first=i == 0)))
     assert not np.allclose(a.explain(*astuple(ob(7)))['h'], c.explain(*astuple(ob(7)))['h'])
+
+
+def test_sample_action_ids_reproducible_and_fire_weapon_argmax():
+    import torch
+    from doomagent.dm.agent import sample_action_ids
+    from doomagent.dm.model import split_logits
+    torch.manual_seed(0)
+    lg = torch.randn(28)  # HEAD_SIZES [9,15,2,2]
+    parts = split_logits(lg)
+    argmax_all = tuple(int(p.argmax()) for p in parts)
+    assert sample_action_ids(lg, 0.0, torch.Generator()) == argmax_all
+    g1 = torch.Generator().manual_seed(7)
+    a1 = [sample_action_ids(lg, 0.7, g1) for _ in range(8)]
+    g2 = torch.Generator().manual_seed(7)
+    a2 = [sample_action_ids(lg, 0.7, g2) for _ in range(8)]
+    assert a1 == a2  # seeded reproducibility
+    assert all(x[2] == argmax_all[2] and x[3] == argmax_all[3] for x in a1)  # combat heads untouched
+    assert any(x != argmax_all for x in a1)  # sampling actually moves move/turn

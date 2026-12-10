@@ -189,6 +189,9 @@ def main():
     ap.add_argument('--no-z-anchor-pull', action='store_true', help='screen: drop (1-a_c)*Z0 term (Parcae carry)')
     ap.add_argument('--x0-reinject', type=float, default=0.0, help='screen: static X0 re-injection weight s')
     ap.add_argument('--retract-target-rms', type=float, default=None, help='screen: X retraction target RMS (nGPT)')
+    ap.add_argument('--sample-temp', type=float, default=0.0, help='screen: sample move/turn at temp (0=argmax)')
+    ap.add_argument('--sample-all-heads', action='store_true', help='screen: also sample fire/weapon')
+    ap.add_argument('--plan-noise-std', type=float, default=0.0, help='screen: gaussian noise std on p_pre (null-perturbation control)')
     ap.add_argument('--offline', action='store_true')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
@@ -202,7 +205,8 @@ def main():
     else:
         seeds = parse_seeds(args)
         screen = dict(z_anchor_pull=not args.no_z_anchor_pull, x0_reinject=float(args.x0_reinject),
-                      retract_target_rms=args.retract_target_rms)
+                      retract_target_rms=args.retract_target_rms, sample_temp=float(args.sample_temp),
+                      sample_all_heads=bool(args.sample_all_heads), plan_noise_std=float(args.plan_noise_std))
         runs = [run_live(args.ckpt, k, seeds, args.mode, args.map, args.workers, screen=screen) for k in ks]
         for r in runs:
             r['screen'] = screen
