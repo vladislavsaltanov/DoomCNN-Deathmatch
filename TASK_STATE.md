@@ -49,7 +49,7 @@ Verified APIs (source or doc checked):
 - Legacy test inventory: `RGLRU` tests removed from `test_dm_rnn_g3b.py` and `test_dm_ppo.py`; shape-dependent legacy v3-v6 tests (`test_fastloop.py`, `test_fastloop_v5.py`, `test_fastloop_v6.py`, `test_dm_rnn*.py`, `test_dm_pool.py`); contract ecosystem tests (`test_dm_actions/agent/aim/auxtargets/config/dagger/data/ego/env/eval/evaluate/model/ppo/record/reports/teacher/train/variants/weapons`, `test_xray.py`, `test_corticalloop_stage0.py`).
 - `/code-review` Stage 2 findings fixed: `e_slot` orthogonal `gain=0.25` keeps `slot_mass_min ~ 0.11 > 1/16`, `attn_mix` competition share fixed before cell normalization, `_collect_step_diagnostics` extracted, explicit `W_cold` respawn preservation verified in `test_s0_2`.
 Open assumptions:
-- Max `B=4` for any T=32 GPU work; one GPU process at a time; `reserved <= 5.5 GB`; never touch `cig MAP05` or launch Stage 4 PPO.
+- Max `B=4` for any T=32 GPU work; parallel GPU processes ALLOWED per user override 2026-12-11 (utilize all resources) provided no race conditions/data risk: separate out files+dirs per process, no shared mutable state, check VRAM headroom before launching; `reserved <= 5.5 GB` per process retained as safety bound; never touch `cig MAP05`.
 Plan:
 - [x] Stage 0: Branch, 538-episode dataset audit, determinism runner, 9 contract tests (`e10005f`)
 - [x] Stage 1: System 1 (`34eb80b`), 24-match `OBSIDIAN MAP01` Go passed (`d0a845c`)
