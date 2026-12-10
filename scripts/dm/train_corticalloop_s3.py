@@ -71,6 +71,7 @@ def train_arm(
     model = load_model(init_ckpt, DM, contractive_mode=cfg.contractive_mode).to(dev)
     model.zero_plan = False
     model.collect_diag = False
+    model.every_depth = bool(cfg.every_depth)
     frozen = model.freeze_system1()
     assert len(frozen) >= 14, f'Unexpected System 1 freeze list: {frozen}'
 
@@ -129,7 +130,8 @@ def train_arm(
                 if k not in ('z0', 'm0', 'h_s1', 'reset_group')
             }
 
-            k_loop = int(py_rng.integers(1, int(cfg.random_k_max) + 1))  # Uniform K in {1..random_k_max}
+            # Every-depth: always unroll to random_k_max and supervise all readouts; else Uniform K segment.
+            k_loop = int(cfg.random_k_max) if cfg.every_depth else int(py_rng.integers(1, int(cfg.random_k_max) + 1))
             p_pre, st, _ = model.encode_s2_from_cache(
                 z0, m0, state=st, prev_actions=b_dev['prev_action'],
                 first=b_dev['respawn'], match_first=b_dev['match_first'],
@@ -159,9 +161,10 @@ def train_arm(
         avg = {k: round(v / max(steps, 1), 4) for k, v in sums.items()}
         if getattr(model.loop, 'contractive_mode', 'none') != 'none':
             with torch.no_grad():
-                a_c = torch.exp(-torch.nn.functional.softplus(model.loop.z_anchor_u.detach().float()))
-                avg['a_c_min'] = round(float(a_c.min()), 4)
-                avg['a_c_max'] = round(float(a_c.max()), 4)
+                if hasattr(model.loop, 'z_anchor_u'):
+                    a_c = torch.exp(-torch.nn.functional.softplus(model.loop.z_anchor_u.detach().float()))
+                    avg['a_c_min'] = round(float(a_c.min()), 4)
+                    avg['a_c_max'] = round(float(a_c.max()), 4)
                 avg['pool_tau'] = round(float(model.loop.pool_tau.detach().float()), 4)
         avg['epoch'] = ep
         avg['steps'] = steps
@@ -244,7 +247,8 @@ def main() -> None:
     ap.add_argument('--arms', choices=('a', 'b', 'both'), default='both')
     ap.add_argument('--recipe', choices=('v1', 'v2'), default='v2',
                     help='v1: original VICReg 0.1/0.1/0.02 and no slot-ortho loss (rollback); v2: Stage 3.4 defaults')
-    ap.add_argument('--contractive-mode', choices=('none', 'ms_ccl', 'ms_ccl_lite'), default='none')
+    ap.add_argument('--contractive-mode', choices=('none', 'ms_ccl', 'ms_ccl_lite', 'edc'), default='none')
+    ap.add_argument('--every-depth', action='store_true', help='supervise BC at every unrolled depth (EDC default)')
     ap.add_argument('--contract-w', type=float, default=None, help='default 0.05 when contractive-mode != none, else 0')
     ap.add_argument('--contract-rho', type=float, default=0.85)
     ap.add_argument('--random-k-max', type=int, default=None, help='default 8 for contractive modes, else 6')
@@ -274,9 +278,11 @@ def main() -> None:
     else:
         recipe_kw = {}
         recipe_label = 'v2'
-    contract_w = (0.05 if args.contractive_mode != 'none' else 0.0) if args.contract_w is None else float(args.contract_w)
+    contract_w = (0.05 if args.contractive_mode in ('ms_ccl', 'ms_ccl_lite') else 0.0) \
+        if args.contract_w is None else float(args.contract_w)
     contract_kw = dict(contractive_mode=args.contractive_mode, contract_w=contract_w,
                        contract_rho=float(args.contract_rho),
+                       every_depth=bool(args.every_depth or args.contractive_mode == 'edc'),
                        random_k_max=int(args.random_k_max) if args.random_k_max is not None
                        else (8 if args.contractive_mode != 'none' else 6))
     cfg_a = Stage3Config(memory_forcing=True, epochs=args.epochs, seed=0, **recipe_kw, **contract_kw)

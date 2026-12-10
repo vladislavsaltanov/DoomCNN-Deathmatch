@@ -166,6 +166,64 @@ def test_screen_flags_default_identity_and_effects():
     assert torch.equal(p_def2, p_def)  # defaults are identity
 
 
+def test_edc_init_eps_buffer_and_no_anchor_gate():
+    m = CorticalLoop(contractive_mode='edc')
+    eps = m.loop.slot_eps.detach()
+    assert eps.shape == (8,) and float(eps.mean()) == pytest.approx(1.0, abs=1e-5)
+    assert float(eps[0]) < float(eps[-1]) and not hasattr(m.loop, 'z_anchor_u') and not hasattr(m.loop, 'gate_proj')
+    assert hasattr(m.loop, 'pool_tau')
+
+
+def test_edc_damping_bounds_x_norms_vs_none_same_weights():
+    torch.manual_seed(0)
+    m_none = CorticalLoop(contractive_mode='none').eval()
+    torch.manual_seed(0)
+    m_edc = CorticalLoop(contractive_mode='edc').eval()
+    # EDC creation consumes no extra RNG draws: shared weights identical to none twin.
+    assert torch.equal(m_none.loop.pool_q.detach(), m_edc.loop.pool_q.detach())
+    B, T = 1, 4
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    with torch.no_grad():
+        _, _, d_none = m_none.encode_s2_from_cache(z0, m0, num_loops=8, collect_diag=True)
+        _, _, d_edc = m_edc.encode_s2_from_cache(z0, m0, num_loops=8, collect_diag=True)
+    assert d_edc['x_norms'][-1] < d_none['x_norms'][-1], (d_edc['x_norms'], d_none['x_norms'])
+    assert d_edc['z_norms'][-1] < d_none['z_norms'][-1]
+
+
+def test_edc_every_depth_readouts_and_stage3_loss():
+    from doomagent.dm.corticalloop_s3 import Stage3Config, Stage3Heads, compute_quadrants_z0, compute_stage3_loss
+    torch.manual_seed(1)
+    m = CorticalLoop(contractive_mode='edc').train()
+    m.every_depth = True
+    m.freeze_system1()
+    heads = Stage3Heads()
+    cfg = Stage3Config(memory_forcing=True, contractive_mode='edc', every_depth=True, contract_w=0.0,
+                       plan_var_w=0.1, plan_dc_w=0.1, plan_cov_w=0.02, slot_ortho_w=0.0)
+    B, T = 2, 8
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    h_s1 = torch.randn(B, T, 384)
+    p_pre, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=8)
+    assert m.last_p_pre_all is not None and m.last_p_pre_all.shape == (B, T, 8, 128)
+    assert torch.allclose(m.last_p_pre_all[:, :, -1], p_pre.detach(), atol=1e-6)
+    quad = torch.from_numpy(compute_quadrants_z0(z0.reshape(B * T, 96, 6, 8).numpy())).view(B, T, 768)
+    batch = {
+        'action': torch.zeros(B, T, 4, dtype=torch.long), 'valid': torch.ones(B, T, dtype=torch.bool),
+        'sample_weight': torch.ones(B, T),
+        'fut_act': torch.zeros(B, T, 4, 2, dtype=torch.long), 'fut_ok': torch.ones(B, T, 4, dtype=torch.bool),
+        'fut4_tgt': quad, 'fut4_ok': torch.ones(B, T, dtype=torch.bool),
+        'fut16_tgt': quad, 'fut16_ok': torch.ones(B, T, dtype=torch.bool),
+        'retro32_tgt': quad, 'retro32_ok': torch.ones(B, T, dtype=torch.bool),
+        'pos_stuck': torch.zeros(B, T, dtype=torch.bool),
+        'lc_label': torch.zeros(B, T, dtype=torch.bool), 'lc_ok': torch.ones(B, T, dtype=torch.bool),
+    }
+    loss, metrics = compute_stage3_loss(m, heads, h_s1, p_pre, batch, cfg)
+    assert metrics['bc_last'] > 0.0 and metrics['bc_nav'] > 0.0
+    loss.backward()
+    assert float(m.loop.pool_q.grad.norm()) > 0.0
+
+
 def test_ms_ccl_checkpoint_roundtrip_and_bc_s1_init(tmp_path):
     from doomagent.dm.model import load_model, save_model
     torch.manual_seed(0)

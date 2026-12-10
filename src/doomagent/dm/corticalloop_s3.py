@@ -66,6 +66,7 @@ class Stage3Config:
     contract_rho: float = 0.85
     contractive_mode: str = 'none'
     random_k_max: int = 6
+    every_depth: bool = False
 
 
 class Stage3Heads(nn.Module):
@@ -378,22 +379,23 @@ def compute_stage3_loss(
             keep = (torch.rand((*valid.shape, 1), device=h_det.device, generator=rng) >= cfg.s1_drop_p).float()
             s1_nav = s1_nav * keep
 
-    delta_nav = model.w_nav(p_pre.float())
-    nav_logits = s1_nav + delta_nav
     m_num, t_num = HEAD_SIZES[0], HEAD_SIZES[1]
-    ce_m = F.cross_entropy(
-        nav_logits[..., :m_num].reshape(-1, m_num),
-        batch['action'][..., 0].reshape(-1),
-        reduction='none',
-        label_smoothing=float(cfg.label_smoothing),
-    )
-    ce_t = F.cross_entropy(
-        nav_logits[..., m_num:].reshape(-1, t_num),
-        batch['action'][..., 1].reshape(-1),
-        reduction='none',
-        label_smoothing=float(cfg.label_smoothing),
-    )
-    bc_nav = ((ce_m + ce_t) * w_bc.reshape(-1)).sum() / w_sum
+
+    def _bc_at_k(p_k: torch.Tensor) -> torch.Tensor:
+        nav_logits = s1_nav + model.w_nav(p_k.float())
+        ce_m = F.cross_entropy(nav_logits[..., :m_num].reshape(-1, m_num), batch['action'][..., 0].reshape(-1),
+                               reduction='none', label_smoothing=float(cfg.label_smoothing))
+        ce_t = F.cross_entropy(nav_logits[..., m_num:].reshape(-1, t_num), batch['action'][..., 1].reshape(-1),
+                               reduction='none', label_smoothing=float(cfg.label_smoothing))
+        return ((ce_m + ce_t) * w_bc.reshape(-1)).sum() / w_sum
+
+    bc_nav = _bc_at_k(p_pre)
+    bc_last = bc_nav
+    if cfg.every_depth and getattr(model, 'last_p_pre_all', None) is not None:
+        # Mean-Depth: uniform BC supervision at every unrolled depth in the same forward.
+        per_k = [_bc_at_k(model.last_p_pre_all[:, :, kk]) for kk in range(model.last_p_pre_all.shape[2])]
+        bc_last = per_k[-1]
+        bc_nav = torch.stack(per_k).mean()
 
     pp_flat = p_pre.reshape(-1, D_LOOP)[valid.reshape(-1)]
     if pp_flat.shape[0] > 1:
@@ -432,6 +434,7 @@ def compute_stage3_loss(
 
     metrics = {
         'bc_nav': float(bc_nav.detach()),
+        'bc_last': float(bc_last.detach()),
         'ttt': float(ttt_loss.detach()),
         'var': float(var_loss.detach()),
         'dc': float(dc_loss.detach()),
