@@ -1,0 +1,670 @@
+{
+  "tag": "ppo_select",
+  "workers": 2,
+  "n": 24,
+  "seed_start": 50000,
+  "zero_ref": "reports/dm/check1_zeroplan24.json",
+  "candidates": [
+    {
+      "ckpt": "runs/dm/stage4_v1_ppo/best.pt",
+      "frags": 4.458333333333333,
+      "frags_ci": [
+        3.5,
+        5.541666666666667
+      ],
+      "stuck_share": 0.030103764734365306,
+      "bad_seeds_ge30": [],
+      "paired_frags_vs_zero": 1.875,
+      "paired_wlt": [
+        16,
+        5,
+        3
+      ],
+      "gate_pass": true,
+      "episodes": [
+        {
+          "seed": 50000,
+          "frags": 3.0,
+          "stuck_share": 0.0,
+          "kd": 0.75
+        },
+        {
+          "seed": 50001,
+          "frags": 6.0,
+          "stuck_share": 0.1535,
+          "kd": 2.0
+        },
+        {
+          "seed": 50002,
+          "frags": 10.0,
+          "stuck_share": 0.0086,
+          "kd": 10.0
+        },
+        {
+          "seed": 50003,
+          "frags": 4.0,
+          "stuck_share": 0.001,
+          "kd": 4.0
+        },
+        {
+          "seed": 50004,
+          "frags": 4.0,
+          "stuck_share": 0.0991,
+          "kd": 1.3333333333333333
+        },
+        {
+          "seed": 50005,
+          "frags": 10.0,
+          "stuck_share": 0.0048,
+          "kd": 10.0
+        },
+        {
+          "seed": 50006,
+          "frags": 2.0,
+          "stuck_share": 0.2297,
+          "kd": 0.5
+        },
+        {
+          "seed": 50007,
+          "frags": 3.0,
+          "stuck_share": 0.0848,
+          "kd": 3.0
+        },
+        {
+          "seed": 50008,
+          "frags": 7.0,
+          "stuck_share": 0.0,
+          "kd": 1.4
+        },
+        {
+          "seed": 50009,
+          "frags": 3.0,
+          "stuck_share": 0.0057,
+          "kd": 1.5
+        },
+        {
+          "seed": 50010,
+          "frags": 3.0,
+          "stuck_share": 0.0029,
+          "kd": 1.5
+        },
+        {
+          "seed": 50011,
+          "frags": 4.0,
+          "stuck_share": 0.001,
+          "kd": 4.0
+        },
+        {
+          "seed": 50012,
+          "frags": 5.0,
+          "stuck_share": 0.0019,
+          "kd": 2.5
+        },
+        {
+          "seed": 50013,
+          "frags": 1.0,
+          "stuck_share": 0.0019,
+          "kd": 0.3333333333333333
+        },
+        {
+          "seed": 50014,
+          "frags": 1.0,
+          "stuck_share": 0.103,
+          "kd": 0.25
+        },
+        {
+          "seed": 50015,
+          "frags": 5.0,
+          "stuck_share": 0.0,
+          "kd": 1.0
+        },
+        {
+          "seed": 50016,
+          "frags": 0.0,
+          "stuck_share": 0.001,
+          "kd": 0.0
+        },
+        {
+          "seed": 50017,
+          "frags": 3.0,
+          "stuck_share": 0.0019,
+          "kd": 1.0
+        },
+        {
+          "seed": 50018,
+          "frags": 8.0,
+          "stuck_share": 0.0048,
+          "kd": 4.0
+        },
+        {
+          "seed": 50019,
+          "frags": 6.0,
+          "stuck_share": 0.001,
+          "kd": 2.0
+        },
+        {
+          "seed": 50020,
+          "frags": 6.0,
+          "stuck_share": 0.0019,
+          "kd": 3.0
+        },
+        {
+          "seed": 50021,
+          "frags": 3.0,
+          "stuck_share": 0.0095,
+          "kd": 1.5
+        },
+        {
+          "seed": 50022,
+          "frags": 3.0,
+          "stuck_share": 0.0029,
+          "kd": 1.0
+        },
+        {
+          "seed": 50023,
+          "frags": 7.0,
+          "stuck_share": 0.0019,
+          "kd": 2.3333333333333335
+        }
+      ]
+    },
+    {
+      "ckpt": "runs/dm/stage4_v1_ppo/latest.pt",
+      "frags": 3.7916666666666665,
+      "frags_ci": [
+        3.0833333333333335,
+        4.501041666666661
+      ],
+      "stuck_share": 0.032470682585077244,
+      "bad_seeds_ge30": [
+        50021
+      ],
+      "paired_frags_vs_zero": 1.2083,
+      "paired_wlt": [
+        17,
+        5,
+        2
+      ],
+      "gate_pass": true,
+      "episodes": [
+        {
+          "seed": 50000,
+          "frags": 3.0,
+          "stuck_share": 0.0,
+          "kd": 1.0
+        },
+        {
+          "seed": 50001,
+          "frags": 6.0,
+          "stuck_share": 0.0029,
+          "kd": 2.0
+        },
+        {
+          "seed": 50002,
+          "frags": 7.0,
+          "stuck_share": 0.0153,
+          "kd": 3.5
+        },
+        {
+          "seed": 50003,
+          "frags": 3.0,
+          "stuck_share": 0.001,
+          "kd": 0.75
+        },
+        {
+          "seed": 50004,
+          "frags": 2.0,
+          "stuck_share": 0.0057,
+          "kd": 1.0
+        },
+        {
+          "seed": 50005,
+          "frags": 4.0,
+          "stuck_share": 0.0105,
+          "kd": 4.0
+        },
+        {
+          "seed": 50006,
+          "frags": 3.0,
+          "stuck_share": 0.0,
+          "kd": 0.75
+        },
+        {
+          "seed": 50007,
+          "frags": 2.0,
+          "stuck_share": 0.0019,
+          "kd": 2.0
+        },
+        {
+          "seed": 50008,
+          "frags": 6.0,
+          "stuck_share": 0.0,
+          "kd": 2.0
+        },
+        {
+          "seed": 50009,
+          "frags": 1.0,
+          "stuck_share": 0.1754,
+          "kd": 0.25
+        },
+        {
+          "seed": 50010,
+          "frags": 4.0,
+          "stuck_share": 0.001,
+          "kd": 2.0
+        },
+        {
+          "seed": 50011,
+          "frags": 6.0,
+          "stuck_share": 0.0076,
+          "kd": 1.5
+        },
+        {
+          "seed": 50012,
+          "frags": 3.0,
+          "stuck_share": 0.0038,
+          "kd": 3.0
+        },
+        {
+          "seed": 50013,
+          "frags": 3.0,
+          "stuck_share": 0.0324,
+          "kd": 1.5
+        },
+        {
+          "seed": 50014,
+          "frags": 4.0,
+          "stuck_share": 0.001,
+          "kd": 4.0
+        },
+        {
+          "seed": 50015,
+          "frags": 3.0,
+          "stuck_share": 0.0153,
+          "kd": 1.5
+        },
+        {
+          "seed": 50016,
+          "frags": 4.0,
+          "stuck_share": 0.0,
+          "kd": 1.3333333333333333
+        },
+        {
+          "seed": 50017,
+          "frags": 7.0,
+          "stuck_share": 0.001,
+          "kd": 2.3333333333333335
+        },
+        {
+          "seed": 50018,
+          "frags": 4.0,
+          "stuck_share": 0.0029,
+          "kd": 1.3333333333333333
+        },
+        {
+          "seed": 50019,
+          "frags": 2.0,
+          "stuck_share": 0.0095,
+          "kd": 2.0
+        },
+        {
+          "seed": 50020,
+          "frags": 4.0,
+          "stuck_share": 0.0095,
+          "kd": 1.3333333333333333
+        },
+        {
+          "seed": 50021,
+          "frags": 0.0,
+          "stuck_share": 0.4829,
+          "kd": 0.0
+        },
+        {
+          "seed": 50022,
+          "frags": 4.0,
+          "stuck_share": 0.0,
+          "kd": 2.0
+        },
+        {
+          "seed": 50023,
+          "frags": 6.0,
+          "stuck_share": 0.0,
+          "kd": 1.5
+        }
+      ]
+    },
+    {
+      "ckpt": "runs/dm/stage4_v1_ppo/step_00200k.pt",
+      "frags": 3.7083333333333335,
+      "frags_ci": [
+        2.5833333333333335,
+        4.916666666666667
+      ],
+      "stuck_share": 0.06428696271234875,
+      "bad_seeds_ge30": [
+        50011,
+        50019
+      ],
+      "paired_frags_vs_zero": 1.125,
+      "paired_wlt": [
+        16,
+        8,
+        0
+      ],
+      "gate_pass": true,
+      "episodes": [
+        {
+          "seed": 50000,
+          "frags": 3.0,
+          "stuck_share": 0.0124,
+          "kd": 1.5
+        },
+        {
+          "seed": 50001,
+          "frags": 1.0,
+          "stuck_share": 0.001,
+          "kd": 0.25
+        },
+        {
+          "seed": 50002,
+          "frags": 2.0,
+          "stuck_share": 0.1924,
+          "kd": 2.0
+        },
+        {
+          "seed": 50003,
+          "frags": 3.0,
+          "stuck_share": 0.001,
+          "kd": 1.0
+        },
+        {
+          "seed": 50004,
+          "frags": 0.0,
+          "stuck_share": 0.001,
+          "kd": 0.0
+        },
+        {
+          "seed": 50005,
+          "frags": 4.0,
+          "stuck_share": 0.0057,
+          "kd": 4.0
+        },
+        {
+          "seed": 50006,
+          "frags": 10.0,
+          "stuck_share": 0.001,
+          "kd": 3.3333333333333335
+        },
+        {
+          "seed": 50007,
+          "frags": 1.0,
+          "stuck_share": 0.2105,
+          "kd": 0.5
+        },
+        {
+          "seed": 50008,
+          "frags": 5.0,
+          "stuck_share": 0.0,
+          "kd": 1.0
+        },
+        {
+          "seed": 50009,
+          "frags": 4.0,
+          "stuck_share": 0.0,
+          "kd": 1.0
+        },
+        {
+          "seed": 50010,
+          "frags": 8.0,
+          "stuck_share": 0.0086,
+          "kd": 2.6666666666666665
+        },
+        {
+          "seed": 50011,
+          "frags": 0.0,
+          "stuck_share": 0.5552,
+          "kd": 0.0
+        },
+        {
+          "seed": 50012,
+          "frags": 7.0,
+          "stuck_share": 0.001,
+          "kd": 3.5
+        },
+        {
+          "seed": 50013,
+          "frags": 10.0,
+          "stuck_share": 0.019,
+          "kd": 5.0
+        },
+        {
+          "seed": 50014,
+          "frags": 2.0,
+          "stuck_share": 0.0067,
+          "kd": 2.0
+        },
+        {
+          "seed": 50015,
+          "frags": 2.0,
+          "stuck_share": 0.0181,
+          "kd": 0.5
+        },
+        {
+          "seed": 50016,
+          "frags": 1.0,
+          "stuck_share": 0.0076,
+          "kd": 0.5
+        },
+        {
+          "seed": 50017,
+          "frags": 5.0,
+          "stuck_share": 0.0114,
+          "kd": 1.6666666666666667
+        },
+        {
+          "seed": 50018,
+          "frags": 3.0,
+          "stuck_share": 0.0038,
+          "kd": 1.5
+        },
+        {
+          "seed": 50019,
+          "frags": 0.0,
+          "stuck_share": 0.4676,
+          "kd": 0.0
+        },
+        {
+          "seed": 50020,
+          "frags": 5.0,
+          "stuck_share": 0.0057,
+          "kd": 1.25
+        },
+        {
+          "seed": 50021,
+          "frags": 3.0,
+          "stuck_share": 0.0086,
+          "kd": 3.0
+        },
+        {
+          "seed": 50022,
+          "frags": 3.0,
+          "stuck_share": 0.001,
+          "kd": 0.6
+        },
+        {
+          "seed": 50023,
+          "frags": 7.0,
+          "stuck_share": 0.0038,
+          "kd": 1.75
+        }
+      ]
+    },
+    {
+      "ckpt": "runs/dm/stage4_v1_ppo/step_00301k.pt",
+      "frags": 3.4583333333333335,
+      "frags_ci": [
+        2.4166666666666665,
+        4.666666666666667
+      ],
+      "stuck_share": 0.04370666696929804,
+      "bad_seeds_ge30": [
+        50000,
+        50002
+      ],
+      "paired_frags_vs_zero": 0.875,
+      "paired_wlt": [
+        11,
+        9,
+        4
+      ],
+      "gate_pass": false,
+      "episodes": [
+        {
+          "seed": 50000,
+          "frags": 1.0,
+          "stuck_share": 0.3889,
+          "kd": 1.0
+        },
+        {
+          "seed": 50001,
+          "frags": 5.0,
+          "stuck_share": 0.001,
+          "kd": 1.0
+        },
+        {
+          "seed": 50002,
+          "frags": 1.0,
+          "stuck_share": 0.4362,
+          "kd": 1.0
+        },
+        {
+          "seed": 50003,
+          "frags": 1.0,
+          "stuck_share": 0.0,
+          "kd": 0.2
+        },
+        {
+          "seed": 50004,
+          "frags": 2.0,
+          "stuck_share": 0.0029,
+          "kd": 0.4
+        },
+        {
+          "seed": 50005,
+          "frags": 1.0,
+          "stuck_share": 0.0,
+          "kd": 0.3333333333333333
+        },
+        {
+          "seed": 50006,
+          "frags": 4.0,
+          "stuck_share": 0.001,
+          "kd": 1.0
+        },
+        {
+          "seed": 50007,
+          "frags": 2.0,
+          "stuck_share": 0.1819,
+          "kd": 2.0
+        },
+        {
+          "seed": 50008,
+          "frags": 3.0,
+          "stuck_share": 0.001,
+          "kd": 0.6
+        },
+        {
+          "seed": 50009,
+          "frags": 2.0,
+          "stuck_share": 0.0,
+          "kd": 0.5
+        },
+        {
+          "seed": 50010,
+          "frags": 2.0,
+          "stuck_share": 0.0038,
+          "kd": 0.5
+        },
+        {
+          "seed": 50011,
+          "frags": 4.0,
+          "stuck_share": 0.0095,
+          "kd": 2.0
+        },
+        {
+          "seed": 50012,
+          "frags": 5.0,
+          "stuck_share": 0.0019,
+          "kd": 1.6666666666666667
+        },
+        {
+          "seed": 50013,
+          "frags": 10.0,
+          "stuck_share": 0.001,
+          "kd": 3.3333333333333335
+        },
+        {
+          "seed": 50014,
+          "frags": 6.0,
+          "stuck_share": 0.0029,
+          "kd": 2.0
+        },
+        {
+          "seed": 50015,
+          "frags": 3.0,
+          "stuck_share": 0.0,
+          "kd": 1.0
+        },
+        {
+          "seed": 50016,
+          "frags": 6.0,
+          "stuck_share": 0.0019,
+          "kd": 2.0
+        },
+        {
+          "seed": 50017,
+          "frags": 12.0,
+          "stuck_share": 0.001,
+          "kd": 3.0
+        },
+        {
+          "seed": 50018,
+          "frags": 5.0,
+          "stuck_share": 0.0038,
+          "kd": 5.0
+        },
+        {
+          "seed": 50019,
+          "frags": 1.0,
+          "stuck_share": 0.001,
+          "kd": 0.3333333333333333
+        },
+        {
+          "seed": 50020,
+          "frags": 2.0,
+          "stuck_share": 0.0,
+          "kd": 0.3333333333333333
+        },
+        {
+          "seed": 50021,
+          "frags": 1.0,
+          "stuck_share": 0.0076,
+          "kd": 1.0
+        },
+        {
+          "seed": 50022,
+          "frags": 3.0,
+          "stuck_share": 0.0,
+          "kd": 1.0
+        },
+        {
+          "seed": 50023,
+          "frags": 1.0,
+          "stuck_share": 0.0019,
+          "kd": 0.3333333333333333
+        }
+      ]
+    }
+  ],
+  "winner": "runs/dm/stage4_v1_ppo/best.pt"
+}
