@@ -14,7 +14,8 @@ class DMAgent:
     def __init__(self, model, reset_every_step=False, num_loops=None, zero_plan=False,
                  reset_on_death=False, frozen_memory=False, freeze_hot=False, freeze_cold=False, zero_l1=False,
                  freeze_topdown=False, shuffle_slots=False, recall_once=False, zero_aimstrip=False,
-                 plan_noise_std=0.0, collect_diag=False):
+                 plan_noise_std=0.0, collect_diag=False, z_anchor_pull=True, x0_reinject=0.0,
+                 retract_target_rms=None):
         self.model, self.reset_every_step = model.eval(), reset_every_step
         self.num_loops, self.zero_plan = num_loops, zero_plan
         self.reset_on_death = reset_on_death
@@ -24,6 +25,8 @@ class DMAgent:
             ('freeze_topdown', freeze_topdown), ('shuffle_slots', shuffle_slots),
             ('recall_once', recall_once), ('zero_aimstrip', zero_aimstrip),
             ('plan_noise_std', float(plan_noise_std)), ('collect_diag', bool(collect_diag)),
+            ('z_anchor_pull', bool(z_anchor_pull)), ('x0_reinject', float(x0_reinject)),
+            ('retract_target_rms', retract_target_rms),
         ):
             if hasattr(model, attr):
                 setattr(model, attr, val)
@@ -115,9 +118,12 @@ class DMChooser:
     def __init__(self, state, memory, cfg=DM, reset_every_step=False, keep_trace=False,
                  num_loops=None, zero_plan=False, reset_on_death=False, frozen_memory=False, keep_diag=False,
                  freeze_hot=False, freeze_cold=False, zero_l1=False, freeze_topdown=False, shuffle_slots=False,
-                 recall_once=False, zero_aimstrip=False, plan_noise_std=0.0):
+                 recall_once=False, zero_aimstrip=False, plan_noise_std=0.0, z_anchor_pull=True,
+                 x0_reinject=0.0, retract_target_rms=None):
         self.state = {k: v.detach().cpu() for k, v in state.items()}
         self.memory, self.cfg, self.reset_every_step, self.keep_trace = memory, cfg, reset_every_step, keep_trace
+        self.z_anchor_pull, self.x0_reinject = bool(z_anchor_pull), float(x0_reinject)
+        self.retract_target_rms = retract_target_rms
         self.num_loops, self.zero_plan = num_loops, zero_plan
         self.reset_on_death, self.frozen_memory, self.keep_diag = reset_on_death, frozen_memory, keep_diag
         self.freeze_hot, self.freeze_cold, self.zero_l1 = freeze_hot, freeze_cold, zero_l1
@@ -144,7 +150,9 @@ class DMChooser:
                                  freeze_hot=self.freeze_hot, freeze_cold=self.freeze_cold, zero_l1=self.zero_l1,
                                  freeze_topdown=self.freeze_topdown, shuffle_slots=self.shuffle_slots,
                                  recall_once=self.recall_once, zero_aimstrip=self.zero_aimstrip,
-                                 plan_noise_std=self.plan_noise_std, collect_diag=self.keep_diag)
+                                 plan_noise_std=self.plan_noise_std, collect_diag=self.keep_diag,
+                                 z_anchor_pull=self.z_anchor_pull, x0_reinject=self.x0_reinject,
+                                 retract_target_rms=self.retract_target_rms)
         self.steps += 1
         if not self.keep_trace:
             act = self.agent.act(obs.frames, obs.vec, obs.first)

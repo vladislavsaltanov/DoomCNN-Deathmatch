@@ -75,7 +75,7 @@ def ci95(vals):
     return [round(float(v.mean() - 1.96 * se), 4), round(float(v.mean() + 1.96 * se), 4)]
 
 
-def run_live(ckpt, k, seeds, mode, map_name, workers):
+def run_live(ckpt, k, seeds, mode, map_name, workers, screen=None):
     from dataclasses import replace
     cfg = replace(DM, map=map_name)
     variant = Variant(f'newmap_{map_name}', pwads=(WADS[map_name],), split='newmap', kind='map')
@@ -85,7 +85,7 @@ def run_live(ckpt, k, seeds, mode, map_name, workers):
     state, mem = model.state_dict(), model.memory
     cmode = getattr(model.loop, 'contractive_mode', 'none')
     del model
-    chooser = DiagChooser(state, mem, cfg, keep_diag=True, num_loops=int(k), **MODES[mode])
+    chooser = DiagChooser(state, mem, cfg, keep_diag=True, num_loops=int(k), **MODES[mode], **(screen or {}))
     res = evaluate_plan(plan, chooser, cfg, workers=workers, trace=False)
     arch = chooser.finish() if workers <= 1 else []
     s = summarize(res)
@@ -185,6 +185,9 @@ def main():
     ap.add_argument('--mode', choices=tuple(MODES), default='baseline')
     ap.add_argument('--map', choices=('map01', 'map02'), default='map01')
     ap.add_argument('--workers', type=int, default=1)
+    ap.add_argument('--no-z-anchor-pull', action='store_true', help='screen: drop (1-a_c)*Z0 term (Parcae carry)')
+    ap.add_argument('--x0-reinject', type=float, default=0.0, help='screen: static X0 re-injection weight s')
+    ap.add_argument('--retract-target-rms', type=float, default=None, help='screen: X retraction target RMS (nGPT)')
     ap.add_argument('--offline', action='store_true')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
@@ -197,7 +200,11 @@ def main():
         out = run_offline(args.ckpt, ks)
     else:
         seeds = parse_seeds(args)
-        runs = [run_live(args.ckpt, k, seeds, args.mode, args.map, args.workers) for k in ks]
+        screen = dict(z_anchor_pull=not args.no_z_anchor_pull, x0_reinject=float(args.x0_reinject),
+                      retract_target_rms=args.retract_target_rms)
+        runs = [run_live(args.ckpt, k, seeds, args.mode, args.map, args.workers, screen=screen) for k in ks]
+        for r in runs:
+            r['screen'] = screen
         out = runs[0] if len(runs) == 1 else dict(ckpt=args.ckpt, mode=args.mode, map=args.map, runs=runs)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, 'w', encoding='utf-8') as fh:

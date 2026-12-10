@@ -143,6 +143,29 @@ def test_ms_ccl_t1_vs_tchunk_equivalence_from_cache():
     assert float((torch.cat(outs, dim=1) - p_chunk).abs().max()) < 1e-5
 
 
+def test_screen_flags_default_identity_and_effects():
+    torch.manual_seed(0)
+    B, T = 1, 4
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    m = CorticalLoop(contractive_mode='ms_ccl_lite').eval()
+    with torch.no_grad():
+        p_def, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+        m.z_anchor_pull = False
+        p_np, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+        m.z_anchor_pull = True
+        m.x0_reinject = 0.25
+        p_re, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+        m.x0_reinject = 0.0
+        m.retract_target_rms = 0.777
+        p_rt, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+        m.retract_target_rms = None
+        p_def2, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    for p in (p_np, p_re, p_rt):
+        assert torch.isfinite(p).all() and not torch.equal(p, p_def)
+    assert torch.equal(p_def2, p_def)  # defaults are identity
+
+
 def test_ms_ccl_checkpoint_roundtrip_and_bc_s1_init(tmp_path):
     from doomagent.dm.model import load_model, save_model
     torch.manual_seed(0)

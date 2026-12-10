@@ -674,6 +674,9 @@ class BidirectionalCorticalLoop(nn.Module):
         shuffle_slots: bool = False,
         recall_once: bool = False,
         collect_diag: bool = False,
+        z_anchor_pull: bool = True,
+        x0_reinject: float = 0.0,
+        retract_target_rms: float | None = None,
     ) -> tuple[torch.Tensor, dict | None]:
         """[Query] Run K loop iterations -> p_pre (BT, 128) and optional X-Ray trace dict."""
         BT = z0_adapt.shape[0]
@@ -724,8 +727,10 @@ class BidirectionalCorticalLoop(nn.Module):
                 dz_block = self.alpha_z.view(1, 96, 1, 1) * self.canvas_res(z_tilde + 0.5 * z0_adapt)
                 if self.contractive_mode != 'none':
                     # Per-channel (spatially uniform) exponential anchor to Z0: preserves 6x8 energy contrast.
+                    # z_anchor_pull=False drops the (1-a_c)*Z0 term (Parcae-style carry screen): fresh dz_block
+                    # already re-injects 0.5*z0_adapt internally, so equilibrium follows injection, not Z0.
                     a_c = torch.exp(-F.softplus(self.z_anchor_u)).view(1, 96, 1, 1).to(dz_block.dtype)
-                    z_next = a_c * z + (1.0 - a_c) * z0_adapt + dz_block
+                    z_next = a_c * z + dz_block if not z_anchor_pull else a_c * z + (1.0 - a_c) * z0_adapt + dz_block
                 else:
                     z_next = z + dz_block
             last_s = s_map
@@ -772,6 +777,12 @@ class BidirectionalCorticalLoop(nn.Module):
                     gm = g_slot.float().mean()
                     g_sum = gm if g_sum is None else g_sum + gm
                     g_count += 1
+            # Eval-screen flags (python scalars baked at graph capture; defaults are identity):
+            # static X0 re-injection (Huginn/FPRM screen) and X-only RMS retraction (nGPT screen).
+            if x0_reinject:
+                x_next = x_next + float(x0_reinject) * x0_anchor
+            if retract_target_rms is not None:
+                x_next = _rms_no_gain(x_next) * float(retract_target_rms)
             if track_step:
                 assert step_norm_list is not None
                 step_norm_list.append((x_next - x).float().flatten(1).norm(dim=-1))
@@ -877,6 +888,9 @@ class CorticalLoop(nn.Module):
         self.freeze_topdown = False
         self.shuffle_slots = False
         self.recall_once = False
+        self.z_anchor_pull = True
+        self.x0_reinject = 0.0
+        self.retract_target_rms: float | None = None
         self.zero_aimstrip = False
         self.plan_noise_std = 0.0
         self.s1_logit_drop_p = 0.0
@@ -1139,6 +1153,9 @@ class CorticalLoop(nn.Module):
             shuffle_slots=self.shuffle_slots,
             recall_once=self.recall_once,
             collect_diag=diag_on,
+            z_anchor_pull=self.z_anchor_pull,
+            x0_reinject=self.x0_reinject,
+            retract_target_rms=self.retract_target_rms,
         )
         loop_last = getattr(self.loop, '_last_slots', None)
         self.last_slots = (

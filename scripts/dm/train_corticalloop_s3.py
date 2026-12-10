@@ -247,6 +247,7 @@ def main() -> None:
     ap.add_argument('--contractive-mode', choices=('none', 'ms_ccl', 'ms_ccl_lite'), default='none')
     ap.add_argument('--contract-w', type=float, default=None, help='default 0.05 when contractive-mode != none, else 0')
     ap.add_argument('--contract-rho', type=float, default=0.85)
+    ap.add_argument('--random-k-max', type=int, default=None, help='default 8 for contractive modes, else 6')
     ap.add_argument('--arm-name', default='')
     ap.add_argument('--skip-sanity', action='store_true')
     args = ap.parse_args()
@@ -276,7 +277,8 @@ def main() -> None:
     contract_w = (0.05 if args.contractive_mode != 'none' else 0.0) if args.contract_w is None else float(args.contract_w)
     contract_kw = dict(contractive_mode=args.contractive_mode, contract_w=contract_w,
                        contract_rho=float(args.contract_rho),
-                       random_k_max=8 if args.contractive_mode != 'none' else 6)
+                       random_k_max=int(args.random_k_max) if args.random_k_max is not None
+                       else (8 if args.contractive_mode != 'none' else 6))
     cfg_a = Stage3Config(memory_forcing=True, epochs=args.epochs, seed=0, **recipe_kw, **contract_kw)
     cfg_b = Stage3Config(memory_forcing=False, epochs=args.epochs, seed=0, **recipe_kw, **contract_kw)
     print(f'Stage 3 recipe: {recipe_label} {recipe_kw or "defaults (v2)"} contract={contract_kw}', flush=True)
