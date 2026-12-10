@@ -1,0 +1,380 @@
+{
+  "mode": "baseline",
+  "ckpt": "runs/dm/corticalloop_s3/arm_a_mf.pt",
+  "map": "map01",
+  "K": 4,
+  "contractive_mode": "none",
+  "rms_rescale": false,
+  "workers": 2,
+  "seeds": [
+    51000,
+    51001,
+    51002,
+    51003,
+    51004,
+    51005,
+    51006,
+    51007,
+    51008,
+    51009,
+    51010,
+    51011,
+    51012,
+    51013,
+    51014,
+    51015,
+    51016,
+    51017,
+    51018,
+    51019,
+    51020,
+    51021,
+    51022,
+    51023,
+    51024,
+    51025,
+    51026,
+    51027,
+    51028,
+    51029,
+    51030,
+    51031,
+    51032,
+    51033,
+    51034,
+    51035,
+    51036,
+    51037,
+    51038,
+    51039,
+    51040,
+    51041,
+    51042,
+    51043,
+    51044,
+    51045,
+    51046,
+    51047
+  ],
+  "matches": 48,
+  "frags": 3.3541666666666665,
+  "frags_ci": [
+    2.7078125,
+    4.0
+  ],
+  "stuck_share": 0.1263423214853148,
+  "stuck_ci": [
+    0.0652,
+    0.1875
+  ],
+  "hits_per_shot": 0.7162357573359371,
+  "kd_total": 1.2014925373134329,
+  "bad_seeds_ge30": [
+    51000,
+    51003,
+    51007,
+    51026,
+    51028,
+    51034,
+    51036,
+    51038
+  ],
+  "flip_online_mean": null,
+  "g_mean": null,
+  "p_pre_std_ep_mean": null,
+  "episodes": [
+    {
+      "seed": 51000,
+      "frags": 3.0,
+      "stuck_share": 0.449,
+      "kd": 1.0
+    },
+    {
+      "seed": 51001,
+      "frags": 3.0,
+      "stuck_share": 0.0,
+      "kd": 0.75
+    },
+    {
+      "seed": 51002,
+      "frags": 7.0,
+      "stuck_share": 0.0038,
+      "kd": 1.75
+    },
+    {
+      "seed": 51003,
+      "frags": 1.0,
+      "stuck_share": 0.5286,
+      "kd": 1.0
+    },
+    {
+      "seed": 51004,
+      "frags": 5.0,
+      "stuck_share": 0.0029,
+      "kd": 2.5
+    },
+    {
+      "seed": 51005,
+      "frags": 2.0,
+      "stuck_share": 0.0019,
+      "kd": 0.5
+    },
+    {
+      "seed": 51006,
+      "frags": 7.0,
+      "stuck_share": 0.001,
+      "kd": 3.5
+    },
+    {
+      "seed": 51007,
+      "frags": 3.0,
+      "stuck_share": 0.66,
+      "kd": 3.0
+    },
+    {
+      "seed": 51008,
+      "frags": 4.0,
+      "stuck_share": 0.0057,
+      "kd": 2.0
+    },
+    {
+      "seed": 51009,
+      "frags": 4.0,
+      "stuck_share": 0.101,
+      "kd": 1.0
+    },
+    {
+      "seed": 51010,
+      "frags": 0.0,
+      "stuck_share": 0.001,
+      "kd": 0.0
+    },
+    {
+      "seed": 51011,
+      "frags": 2.0,
+      "stuck_share": 0.0114,
+      "kd": 1.0
+    },
+    {
+      "seed": 51012,
+      "frags": 2.0,
+      "stuck_share": 0.001,
+      "kd": 0.6666666666666666
+    },
+    {
+      "seed": 51013,
+      "frags": 1.0,
+      "stuck_share": 0.0915,
+      "kd": 0.3333333333333333
+    },
+    {
+      "seed": 51014,
+      "frags": 4.0,
+      "stuck_share": 0.0029,
+      "kd": 1.0
+    },
+    {
+      "seed": 51015,
+      "frags": 4.0,
+      "stuck_share": 0.001,
+      "kd": 1.0
+    },
+    {
+      "seed": 51016,
+      "frags": 1.0,
+      "stuck_share": 0.1362,
+      "kd": 0.5
+    },
+    {
+      "seed": 51017,
+      "frags": 2.0,
+      "stuck_share": 0.1192,
+      "kd": 1.0
+    },
+    {
+      "seed": 51018,
+      "frags": 4.0,
+      "stuck_share": 0.0038,
+      "kd": 2.0
+    },
+    {
+      "seed": 51019,
+      "frags": 1.0,
+      "stuck_share": 0.0782,
+      "kd": 0.3333333333333333
+    },
+    {
+      "seed": 51020,
+      "frags": 3.0,
+      "stuck_share": 0.0971,
+      "kd": 1.0
+    },
+    {
+      "seed": 51021,
+      "frags": 5.0,
+      "stuck_share": 0.0019,
+      "kd": 2.5
+    },
+    {
+      "seed": 51022,
+      "frags": 2.0,
+      "stuck_share": 0.0791,
+      "kd": 1.0
+    },
+    {
+      "seed": 51023,
+      "frags": 5.0,
+      "stuck_share": 0.001,
+      "kd": 1.6666666666666667
+    },
+    {
+      "seed": 51024,
+      "frags": 3.0,
+      "stuck_share": 0.123,
+      "kd": 1.0
+    },
+    {
+      "seed": 51025,
+      "frags": 6.0,
+      "stuck_share": 0.0019,
+      "kd": 1.5
+    },
+    {
+      "seed": 51026,
+      "frags": 1.0,
+      "stuck_share": 0.5148,
+      "kd": 0.5
+    },
+    {
+      "seed": 51027,
+      "frags": 6.0,
+      "stuck_share": 0.0019,
+      "kd": 1.5
+    },
+    {
+      "seed": 51028,
+      "frags": 2.0,
+      "stuck_share": 0.4328,
+      "kd": 0.6666666666666666
+    },
+    {
+      "seed": 51029,
+      "frags": 1.0,
+      "stuck_share": 0.1249,
+      "kd": 0.3333333333333333
+    },
+    {
+      "seed": 51030,
+      "frags": 2.0,
+      "stuck_share": 0.0,
+      "kd": 1.0
+    },
+    {
+      "seed": 51031,
+      "frags": 8.0,
+      "stuck_share": 0.0181,
+      "kd": 4.0
+    },
+    {
+      "seed": 51032,
+      "frags": 5.0,
+      "stuck_share": 0.0,
+      "kd": 1.0
+    },
+    {
+      "seed": 51033,
+      "frags": 7.0,
+      "stuck_share": 0.1563,
+      "kd": 7.0
+    },
+    {
+      "seed": 51034,
+      "frags": 0.0,
+      "stuck_share": 0.9124,
+      "kd": 0.0
+    },
+    {
+      "seed": 51035,
+      "frags": 8.0,
+      "stuck_share": 0.0,
+      "kd": 4.0
+    },
+    {
+      "seed": 51036,
+      "frags": 0.0,
+      "stuck_share": 0.341,
+      "kd": 0.0
+    },
+    {
+      "seed": 51037,
+      "frags": 0.0,
+      "stuck_share": 0.1745,
+      "kd": 0.0
+    },
+    {
+      "seed": 51038,
+      "frags": 1.0,
+      "stuck_share": 0.6857,
+      "kd": 1.0
+    },
+    {
+      "seed": 51039,
+      "frags": 6.0,
+      "stuck_share": 0.0333,
+      "kd": 1.5
+    },
+    {
+      "seed": 51040,
+      "frags": 4.0,
+      "stuck_share": 0.001,
+      "kd": 0.8
+    },
+    {
+      "seed": 51041,
+      "frags": 1.0,
+      "stuck_share": 0.0048,
+      "kd": 0.25
+    },
+    {
+      "seed": 51042,
+      "frags": 2.0,
+      "stuck_share": 0.1268,
+      "kd": 0.5
+    },
+    {
+      "seed": 51043,
+      "frags": 8.0,
+      "stuck_share": 0.0048,
+      "kd": 2.0
+    },
+    {
+      "seed": 51044,
+      "frags": 4.0,
+      "stuck_share": 0.0019,
+      "kd": 1.0
+    },
+    {
+      "seed": 51045,
+      "frags": 1.0,
+      "stuck_share": 0.0019,
+      "kd": 0.25
+    },
+    {
+      "seed": 51046,
+      "frags": 4.0,
+      "stuck_share": 0.0,
+      "kd": 1.0
+    },
+    {
+      "seed": 51047,
+      "frags": 6.0,
+      "stuck_share": 0.0238,
+      "kd": 3.0
+    }
+  ],
+  "screen": {
+    "z_anchor_pull": true,
+    "x0_reinject": 0.0,
+    "retract_target_rms": null
+  }
+}
