@@ -113,7 +113,8 @@ def experiments_info():
     if ks and ks.get('runs'):
         for r in ks['runs']:
             add(f"DSL свип K={r.get('K')}", r.get('frags'), r.get('stuck_share'), 'глубина × 24 сида, workers=2')
-    for rel, label, note in [('reports/dm/delib_stucksel_12.json', 'DSL stuck-селекция (12 сид.)', 'скор заменён stuck-предиктором'),
+    for rel, label, note in [('reports/dm/delibB_k4_24.json', 'DSL фаза B joint (K=4)', 'со всеми фиксами скора'),
+                             ('reports/dm/delib_stucksel_12.json', 'DSL stuck-селекция (12 сид.)', 'скор заменён stuck-предиктором'),
                              ('reports/dm/screen_temp05_ppo_best.json', 'PPO-best T=0.5 сэмплинг', 'экран: шум ломает ловушки ценой фрагов'),
                              ('reports/dm/screen_temp05_v1.json', 'v1 T=0.5 сэмплинг', 'экран')]:
         d = rj(rel)
@@ -191,23 +192,33 @@ def _probes_info():
     return out
 
 
+def _epoch_series(epochs):
+    all_keys = sorted({k for e in epochs for k in e if isinstance(e.get(k), (int, float)) and k not in ('epoch', 'steps')})
+    return {k: [dict(epoch=int(e.get('epoch', i + 1)), value=e.get(k)) for i, e in enumerate(epochs) if e.get(k) is not None]
+            for k in all_keys}
+
+
+def _load_epochs(report_rel, progress_rel, arm_key='dagger_mem'):
+    rep = rj(report_rel)
+    if rep and rep.get(arm_key, {}).get('epochs'):
+        return rep[arm_key]['epochs'], None
+    prog = rj(progress_rel)
+    if prog:
+        return prog.get('history', []), prog
+    return [], None
+
+
 def training_info():
     """Current training metrics: delib epoch history (progress/report), F-B diversity, probe."""
-    epochs = []
-    rep = rj('reports/dm/corticalloop_delib_report.json')
-    if rep and rep.get('dagger_mem', {}).get('epochs'):
-        epochs = rep['dagger_mem']['epochs']
-    else:
-        prog = rj('runs/dm/corticalloop_delib/progress.json')
-        if prog:
-            epochs = prog.get('history', [])
-    all_keys = sorted({k for e in epochs for k in e if isinstance(e.get(k), (int, float)) and k not in ('epoch', 'steps')})
-    series = {k: [dict(epoch=int(e.get('epoch', i + 1)), value=e.get(k)) for i, e in enumerate(epochs) if e.get(k) is not None]
-              for k in all_keys}
+    epochs, _ = _load_epochs('reports/dm/corticalloop_delib_report.json',
+                             'runs/dm/corticalloop_delib/progress.json')
+    epochs_b, prog_b = _load_epochs('reports/dm/corticalloop_delibB_report.json',
+                                    'runs/dm/corticalloop_delibB/progress.json')
     fb_new = rj('reports/dm/slot_diversity_delibA.json') or {}
     fb_old = rj('reports/dm/slot_diversity_best.json') or {}
     probe = rj('reports/dm/probe_disp17_dagger.json') or {}
-    return dict(epochs=series, fb_new=fb_new, fb_old=fb_old, probe=probe,
+    return dict(epochs=_epoch_series(epochs), epochs_b=_epoch_series(epochs_b), progress_b=prog_b,
+                fb_new=fb_new, fb_old=fb_old, probe=probe,
                 ppo_series=_ppo_series(), probes=_probes_info())
 
 
@@ -296,6 +307,12 @@ button#gtog:hover{background:var(--ink);color:#fff}
   <div class="span3 card" id="card-ent"></div>
   <div class="span6 card" id="card-div" style="margin-top:16px"></div>
   <div class="span6 card" id="card-probe" style="margin-top:16px"></div>
+  <div class="span12" style="margin-top:16px;border-top:1px solid var(--hair);padding-top:8px">
+   <span style="font-weight:700">Фаза B — joint fine-tune</span> <span class="mono" id="b-status" style="color:var(--grey)"></span></div>
+  <div class="span3 card" id="cardb-bc"></div>
+  <div class="span3 card" id="cardb-bcmin"></div>
+  <div class="span3 card" id="cardb-score"></div>
+  <div class="span3 card" id="cardb-ent"></div>
  </div>
 
  <div class="band"><div class="span12"><h2>Все метрики по ходу обучения</h2></div>
@@ -452,6 +469,13 @@ function render(s){
   metricCard('card-bcmin','Лучший слот (min CE)',ep.bc_slot_min,f2,'ниже — лучше');
   metricCard('card-score','Скор выбирает верно',ep.slot_score_acc,function(v){return Math.round(100*v)+'%';},'выше — лучше · шанс 12.5%');
   metricCard('card-ent','Энтропия выбора',ep.slot_sel_entropy,f2,'выше — равномернее');
+  var eb=tr.epochs_b||{}, pb=tr.progress_b||{};
+  var bst=document.getElementById('b-status');
+  if(bst){bst.textContent=pb&&pb.epoch?('идёт: эпоха '+pb.epoch+', шагов '+pb.steps+', прошло '+Math.round((pb.elapsed_s||0)/60)+' мин'):(Object.keys(eb).length?'эпохи готовы':'ждёт запуска');}
+  metricCard('cardb-bc','B · BC softmin',eb.bc_nav,f2,'ниже — лучше');
+  metricCard('cardb-bcmin','B · Лучший слот',eb.bc_slot_min,f2,'ниже — лучше');
+  metricCard('cardb-score','B · Скор выбирает верно',eb.slot_score_acc,function(v){return Math.round(100*v)+'%';},'выше — лучше · шанс 12.5%');
+  metricCard('cardb-ent','B · Энтропия выбора',eb.slot_sel_entropy,f2,'выше — равномернее');
   var div=document.getElementById('card-div');
   if(div){var fn=tr.fb_new||{}, fo=tr.fb_old||{};
     function dbar(label,nv,ov,unit){
