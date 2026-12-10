@@ -1,0 +1,37 @@
+{
+  "ckpt": "runs/dm/corticalloop_delib/dagger_mem.pt",
+  "n_steps": 12592,
+  "per_slot_agree": [
+    0.1461,
+    0.0998,
+    0.1172,
+    0.2177,
+    0.1234,
+    0.2682,
+    0.1234,
+    0.1741
+  ],
+  "per_slot_ce_mean": [
+    7.2157,
+    6.2672,
+    7.3387,
+    4.2836,
+    6.7325,
+    4.0152,
+    7.2838,
+    5.883
+  ],
+  "winner_dist": [
+    0.0527,
+    0.1376,
+    0.055,
+    0.1649,
+    0.0862,
+    0.3362,
+    0.048,
+    0.1195
+  ],
+  "winner_entropy": 1.862,
+  "any_slot_matches_teacher": 0.4688,
+  "move_disagreement_rate": 0.8586
+}
