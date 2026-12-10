@@ -72,6 +72,7 @@ def train_arm(
     model.zero_plan = False
     model.collect_diag = False
     model.every_depth = bool(cfg.every_depth)
+    model.z_anchor_pull = bool(cfg.z_anchor_pull)
     frozen = model.freeze_system1()
     assert len(frozen) >= 14, f'Unexpected System 1 freeze list: {frozen}'
 
@@ -249,6 +250,7 @@ def main() -> None:
                     help='v1: original VICReg 0.1/0.1/0.02 and no slot-ortho loss (rollback); v2: Stage 3.4 defaults')
     ap.add_argument('--contractive-mode', choices=('none', 'ms_ccl', 'ms_ccl_lite', 'edc'), default='none')
     ap.add_argument('--every-depth', action='store_true', help='supervise BC at every unrolled depth (EDC default)')
+    ap.add_argument('--no-z-anchor-pull', action='store_true', help='Parcae carry: drop (1-a_c)*Z0 term in training')
     ap.add_argument('--contract-w', type=float, default=None, help='default 0.05 when contractive-mode != none, else 0')
     ap.add_argument('--contract-rho', type=float, default=0.85)
     ap.add_argument('--random-k-max', type=int, default=None, help='default 8 for contractive modes, else 6')
@@ -283,6 +285,7 @@ def main() -> None:
     contract_kw = dict(contractive_mode=args.contractive_mode, contract_w=contract_w,
                        contract_rho=float(args.contract_rho),
                        every_depth=bool(args.every_depth or args.contractive_mode == 'edc'),
+                       z_anchor_pull=not args.no_z_anchor_pull,
                        random_k_max=int(args.random_k_max) if args.random_k_max is not None
                        else (8 if args.contractive_mode != 'none' else 6))
     cfg_a = Stage3Config(memory_forcing=True, epochs=args.epochs, seed=0, **recipe_kw, **contract_kw)

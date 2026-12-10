@@ -67,6 +67,7 @@ class Stage3Config:
     contractive_mode: str = 'none'
     random_k_max: int = 6
     every_depth: bool = False
+    z_anchor_pull: bool = True
 
 
 class Stage3Heads(nn.Module):
