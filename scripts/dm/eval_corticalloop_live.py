@@ -110,12 +110,13 @@ def run_live(ckpt, k, seeds, mode, map_name, workers, screen=None):
     return out
 
 
-def run_offline(ckpt, ks, n_eps=4):
+def run_offline(ckpt, ks, n_eps=4, z_anchor_pull=True):
     from doomagent.dm.actions import HEAD_SIZES
     from doomagent.dm.corticalloop import D_LOOP, SWA_DIM
     from doomagent.dm.corticalloop_s3 import build_s3_splits, iter_episode_groups
     dev = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     model = load_model(ckpt, DM).to(dev).eval()
+    model.z_anchor_pull = bool(z_anchor_pull)
     cmode = getattr(model.loop, 'contractive_mode', 'none')
     _, val_items = build_s3_splits()
     sub = val_items[:n_eps]
@@ -197,7 +198,7 @@ def main():
     torch.use_deterministic_algorithms(True)
     ks = [int(x) for x in args.ks.split(',')] if ':' not in args.ks else list(range(int(args.ks.split(':')[0]), int(args.ks.split(':')[1]) + 1))
     if args.offline:
-        out = run_offline(args.ckpt, ks)
+        out = run_offline(args.ckpt, ks, z_anchor_pull=not args.no_z_anchor_pull)
     else:
         seeds = parse_seeds(args)
         screen = dict(z_anchor_pull=not args.no_z_anchor_pull, x0_reinject=float(args.x0_reinject),
