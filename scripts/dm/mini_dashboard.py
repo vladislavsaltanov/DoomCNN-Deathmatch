@@ -59,20 +59,65 @@ def ppo_info():
                 done=int(last.get('step', 0)) >= 500000)
 
 
+_JOB_EST_MIN = {
+    'Гейты DSL фазы A — K=4, 24 матча': 25,
+    'Память выключена (freeze) — проверка причинности': 12,
+    'Свип глубин K = 1, 2, 4, 8, 16, 24': 55,
+    'Пост-хок обучение скора (фаза B)': 20,
+    'Файн-тюн со всеми фиксами фазы B': 35,
+    'Профилирование конвейера (часть B)': 15,
+}
+_STATE_PATH = os.path.join(ROOT, 'runs/dm/.mini_dashboard_state.json')
+
+
+def _job_state():
+    try:
+        return json.load(open(_STATE_PATH, encoding='utf-8'))
+    except Exception:
+        return {}
+
+
 def jobs_info():
     def done(rel):
         return os.path.exists(os.path.join(ROOT, rel))
-    return [
+    jobs = [
         dict(name='Гейты DSL фазы A — K=4, 24 матча', state='done' if done('reports/dm/delibA_k4_24.json') else 'running',
              detail='серийно, те же сиды, что у PPO-best'),
         dict(name='Память выключена (freeze) — проверка причинности', state='done' if done('reports/dm/delibA_freeze12.json') else 'queued',
              detail='12 матчей'),
         dict(name='Свип глубин K = 1, 2, 4, 8, 16, 24', state='done' if done('reports/dm/delibA_ksweep24.json') else 'running',
              detail='24 сида, два воркера, параллельно с гейтами'),
-        dict(name='Пост-хок обучение скора (фаза B)', state='queued', detail='заморозить всё, кроме скора'),
-        dict(name='Файн-тюн со всеми фиксами фазы B', state='queued', detail='selected-BC + balance + stuck + anneal'),
+        dict(name='Пост-хок обучение скора (фаза B)', state='done' if done('runs/dm/corticalloop_delib/dagger_mem_posthoc.pt') else 'queued',
+             detail='заморозить всё, кроме скора'),
+        dict(name='Файн-тюн со всеми фиксами фазы B', state='running' if done('runs/dm/corticalloop_delibB/progress.json') and not done('reports/dm/corticalloop_delibB_report.json')
+             else ('done' if done('reports/dm/corticalloop_delibB_report.json') else 'queued'),
+             detail='selected-BC + balance + stuck + anneal'),
         dict(name='Профилирование конвейера (часть B)', state='queued', detail='таймеры по подшагам collect'),
     ]
+    # Theoretical progress: track first-seen-running timestamps in a small state file.
+    state = _job_state()
+    changed = False
+    now = time.time()
+    for j in jobs:
+        est = _JOB_EST_MIN.get(j['name'])
+        j['est_min'] = est
+        if j['state'] == 'running' and est:
+            if j['name'] not in state:
+                state[j['name']] = now
+                changed = True
+            elapsed = max(0.0, (now - float(state[j['name']])) / 60.0)
+            j['elapsed_min'] = round(elapsed, 1)
+            j['eta_min'] = round(max(0.0, est - elapsed), 1)
+            j['pct'] = round(min(95.0, 100.0 * elapsed / est), 1) if est else None
+        elif j['state'] == 'done':
+            j['pct'] = 100.0
+    if changed:
+        try:
+            with open(_STATE_PATH, 'w', encoding='utf-8') as fh:
+                json.dump(state, fh)
+        except Exception:
+            pass
+    return jobs
 
 
 def experiments_info():
@@ -217,7 +262,21 @@ def training_info():
     fb_new = rj('reports/dm/slot_diversity_delibA.json') or {}
     fb_old = rj('reports/dm/slot_diversity_best.json') or {}
     probe = rj('reports/dm/probe_disp17_dagger.json') or {}
-    return dict(epochs=_epoch_series(epochs), epochs_b=_epoch_series(epochs_b), progress_b=prog_b,
+    # Theoretical progress for Phase B fine-tune from its live progress.json.
+    eta_b = None
+    if prog_b and prog_b.get('steps') and prog_b.get('elapsed_s'):
+        steps_per_ep = 3333
+        rep_a = rj('reports/dm/corticalloop_delib_report.json')
+        if rep_a and rep_a.get('dagger_mem', {}).get('epochs'):
+            steps_per_ep = int(rep_a['dagger_mem']['epochs'][0].get('steps', 3333))
+        total_ep = int(prog_b.get('epochs', 2))
+        done_steps = (int(prog_b.get('epoch', 1)) - 1) * steps_per_ep + int(prog_b['steps'])
+        total_steps = total_ep * steps_per_ep
+        rate = float(prog_b['steps']) / float(prog_b['elapsed_s'])
+        eta_b = dict(done_steps=done_steps, total_steps=total_steps,
+                     pct=round(100.0 * done_steps / max(total_steps, 1), 1),
+                     eta_min=round((total_steps - done_steps) / rate / 60.0, 1) if rate > 0 else None)
+    return dict(epochs=_epoch_series(epochs), epochs_b=_epoch_series(epochs_b), progress_b=prog_b, eta_b=eta_b,
                 fb_new=fb_new, fb_old=fb_old, probe=probe,
                 ppo_series=_ppo_series(), probes=_probes_info())
 
@@ -421,7 +480,9 @@ function render(s){
   var jh='';
   (s.jobs||[]).forEach(function(j){
     var chip=j.state==='running'?'<span class="chip run">идёт</span>':(j.state==='done'?'<span class="chip done">готово</span>':'<span class="chip">ждёт</span>');
-    jh+='<div style="padding:4px 0">'+chip+'<b>'+j.name+'</b> <span style="color:#666">— '+j.detail+'</span></div>';
+    jh+='<div style="padding:4px 0">'+chip+'<b>'+j.name+'</b> <span style="color:#666">— '+j.detail+'</span>';
+    if(j.state==='running'&&j.est_min){jh+='<span class="mono" style="color:#666"> · прошло ~'+j.elapsed_min+' мин из ~'+j.est_min+' · осталось ~'+j.eta_min+' мин (оценка)</span><div class="bar" style="margin-top:4px"><i style="width:'+(j.pct||0)+'%"></i></div>';}
+    jh+='</div>';
   });
   if(s.ppo){var pc=Math.min(100,Math.round(100*s.ppo.step/s.ppo.target));
     jh+='<div style="padding-top:12px"><b>PPO-тренировка</b> <span class="mono">'+s.ppo.step+' / '+s.ppo.target+' шагов ('+pc+'%) · '+s.ppo.fps+' fps</span><div class="bar"><i style="width:'+pc+'%"></i></div></div>';
@@ -471,7 +532,9 @@ function render(s){
   metricCard('card-ent','Энтропия выбора',ep.slot_sel_entropy,f2,'выше — равномернее');
   var eb=tr.epochs_b||{}, pb=tr.progress_b||{};
   var bst=document.getElementById('b-status');
-  if(bst){bst.textContent=pb&&pb.epoch?('идёт: эпоха '+pb.epoch+', шагов '+pb.steps+', прошло '+Math.round((pb.elapsed_s||0)/60)+' мин'):(Object.keys(eb).length?'эпохи готовы':'ждёт запуска');}
+  if(bst){var eta=tr.eta_b;
+    bst.textContent=eta?('идёт: '+eta.done_steps+' / '+eta.total_steps+' шагов ('+eta.pct+'%) · осталось ~'+eta.eta_min+' мин (оценка)')
+      :(pb&&pb.epoch?('идёт: эпоха '+pb.epoch+', шагов '+pb.steps):(Object.keys(eb).length?'эпохи готовы':'ждёт запуска'));}
   metricCard('cardb-bc','B · BC softmin',eb.bc_nav,f2,'ниже — лучше');
   metricCard('cardb-bcmin','B · Лучший слот',eb.bc_slot_min,f2,'ниже — лучше');
   metricCard('cardb-score','B · Скор выбирает верно',eb.slot_score_acc,function(v){return Math.round(100*v)+'%';},'выше — лучше · шанс 12.5%');
