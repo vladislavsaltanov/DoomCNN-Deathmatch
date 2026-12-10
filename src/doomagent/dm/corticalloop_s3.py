@@ -19,7 +19,7 @@ from sklearn.metrics import r2_score, roc_auc_score
 from sklearn.preprocessing import StandardScaler
 
 from doomagent.dm.actions import HEAD_SIZES
-from doomagent.dm.corticalloop import D_LOOP, D_NAV, CorticalLoop, SWA_DIM, contract_hinge_loss
+from doomagent.dm.corticalloop import D_COLD, D_HOT, D_LOOP, D_NAV, CorticalLoop, SWA_DIM, contract_hinge_loss
 from doomagent.dm.corticalloop_ops import (
     aux_chunk_loss,
     compute_bc_sample_weights,
@@ -68,6 +68,7 @@ class Stage3Config:
     random_k_max: int = 6
     every_depth: bool = False
     z_anchor_pull: bool = True
+    mem_distill_w: float = 0.0
 
 
 class Stage3Heads(nn.Module):
@@ -206,6 +207,9 @@ def load_cached_episode(item: dict, label_cache: dict[str, dict[str, np.ndarray]
         z0 = np.asarray(c['z0'], dtype=np.float32)
         m0 = np.asarray(c['m0'], dtype=np.float32)
         h_s1 = np.asarray(c['h_s1'], dtype=np.float32)
+        # DAgger-Mem teacher-forced memory-error trace targets (absent in legacy caches -> zeros, distill off).
+        e_hot_tgt = np.asarray(c['e_hot_t'], dtype=np.float32) if 'e_hot_t' in c.files else np.zeros((len(z0), D_HOT), dtype=np.float32)
+        e_cold_tgt = np.asarray(c['e_cold_t'], dtype=np.float32) if 'e_cold_t' in c.files else np.zeros((len(z0), D_COLD), dtype=np.float32)
 
     lbl = label_cache[item['npz']] if label_cache and item['npz'] in label_cache else load_episode_labels(item)
     T = len(lbl['action'])
@@ -219,6 +223,8 @@ def load_cached_episode(item: dict, label_cache: dict[str, dict[str, np.ndarray]
         'z0': z0,
         'm0': m0,
         'h_s1': h_s1,
+        'e_hot_tgt': e_hot_tgt,
+        'e_cold_tgt': e_cold_tgt,
         'action': lbl['action'],
         'prev_action': lbl['prev_action'],
         'match_first': lbl['match_first'],
@@ -262,6 +268,8 @@ def _pad_chunk(ep: dict[str, np.ndarray], start: int, seg_len: int, is_chunk0: b
         'z0': np.zeros((seg_len, 96, 6, 8), dtype=np.float32),
         'm0': np.zeros((seg_len, 32, 6, 8), dtype=np.float32),
         'h_s1': np.zeros((seg_len, SWA_DIM), dtype=np.float32),
+        'e_hot_tgt': np.zeros((seg_len, D_HOT), dtype=np.float32),
+        'e_cold_tgt': np.zeros((seg_len, D_COLD), dtype=np.float32),
         'action': np.zeros((seg_len, 4), dtype=np.int64),
         'prev_action': np.zeros((seg_len, 4), dtype=np.int64),
         'match_first': np.zeros((seg_len,), dtype=bool),
@@ -422,6 +430,12 @@ def compute_stage3_loss(
     )
     g_mean_val = float(model.last_g_mean.detach()) if getattr(model, 'last_g_mean', None) is not None else 0.0
 
+    mem_distill = p_pre.new_zeros(())
+    if cfg.mem_distill_w > 0.0 and getattr(model, 'last_e_hot', None) is not None and 'e_hot_tgt' in batch:
+        eh = (model.last_e_hot.float() - batch['e_hot_tgt'].float()).pow(2).mean(dim=-1)
+        ec = (model.last_e_cold.float() - batch['e_cold_tgt'].float()).pow(2).mean(dim=-1)
+        mem_distill = (((eh + ec) * v_f).sum() / v_sum)
+
     total = (
         cfg.bc_nav_w * bc_nav
         + cfg.ttt_w * ttt_loss
@@ -431,6 +445,7 @@ def compute_stage3_loss(
         + cfg.aux_chunk_w * chunk_loss
         + cfg.slot_ortho_w * slot_ortho
         + cfg.contract_w * contract_loss
+        + cfg.mem_distill_w * mem_distill
     )
 
     metrics = {
@@ -445,6 +460,7 @@ def compute_stage3_loss(
         'slot_ortho': float(slot_ortho.detach()),
         'contract': float(contract_loss.detach()),
         'g_mean': g_mean_val,
+        'mem_distill': float(mem_distill.detach()),
     }
 
     if cfg.memory_forcing:

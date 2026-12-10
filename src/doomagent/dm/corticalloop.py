@@ -935,6 +935,8 @@ class CorticalLoop(nn.Module):
         self.last_step_norms: torch.Tensor | None = None
         self.last_g_mean: torch.Tensor | None = None
         self.last_p_pre_all: torch.Tensor | None = None  # (B, T, K, D_LOOP) when every_depth, else None
+        self.last_e_hot: torch.Tensor | None = None   # (B, T, D_HOT) memory prediction errors, for DAgger-Mem distill
+        self.last_e_cold: torch.Tensor | None = None  # (B, T, D_COLD)
 
         # System 1
         self.backbone = ImpalaBackbone(in_channels=in_channels, grad_checkpoint=grad_checkpoint)
@@ -1166,6 +1168,8 @@ class CorticalLoop(nn.Module):
             collect_diag=diag_on,
         )
         self.last_ttt_loss = ttt_loss
+        self.last_e_hot = e_hot
+        self.last_e_cold = e_cold
 
         BT = B * T
         z0_adapt = self.z_adapt(z0_det.reshape(BT, 96, 6, 8))

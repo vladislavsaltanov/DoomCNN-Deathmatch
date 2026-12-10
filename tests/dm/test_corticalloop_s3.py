@@ -171,6 +171,63 @@ def test_slot_ortho_loss_trains_loop_and_spares_system1():
     assert m.backbone.conv1.weight.grad is None
 
 
+def test_mem_distill_loss_trains_mem_and_loader_roundtrip(tmp_path):
+    import numpy as np
+    import torch
+    from doomagent.dm.corticalloop_s3 import load_cached_episode, _pad_chunk
+    # Loader roundtrip: synthetic cache with e_*_tgt survives load + padding.
+    T = 10
+    cache_p = tmp_path / 'cache' / 'ep_x.npz'
+    cache_p.parent.mkdir()
+    np.savez(cache_p, z0=np.random.randn(T, 96, 6, 8).astype(np.float16),
+             m0=np.random.randn(T, 32, 6, 8).astype(np.float16),
+             h_s1=np.random.randn(T, 384).astype(np.float16),
+             e_hot_t=np.ones((T, 64), dtype=np.float16), e_cold_t=np.full((T, 128), 0.5, dtype=np.float16))
+    npz_p = tmp_path / 'ep_x.npz'
+    first = np.zeros(T, dtype=bool); first[0] = True
+    np.savez(npz_p, actions=np.zeros((T, 4), dtype=np.int64), executed=np.zeros((T, 4), dtype=np.int64),
+             first=first, pose=np.zeros((T, 3)), stats=np.zeros((T, 4)), counters=np.zeros((T, 3)),
+             bot_visible=np.zeros(T, dtype=bool), weapon=np.zeros(T, dtype=np.int8))
+    ep = load_cached_episode({'npz': str(npz_p), 'cache': str(cache_p), 'dir': 'x', 'weight': 1.0})
+    assert ep['e_hot_tgt'].shape == (T, 64) and float(ep['e_hot_tgt'][0, 0]) == 1.0
+    ch = _pad_chunk(ep, 0, 32, is_chunk0=True)
+    assert ch['e_hot_tgt'].shape == (32, 64) and float(ch['e_cold_tgt'][9, 0]) == 0.5
+
+
+def test_mem_distill_loss_positive_and_grads_to_mem():
+    import torch
+    from doomagent.dm.actions import HEAD_SIZES
+    from doomagent.dm.corticalloop import CorticalLoop
+    from doomagent.dm.corticalloop_s3 import Stage3Config, Stage3Heads, compute_quadrants_z0, compute_stage3_loss
+    torch.manual_seed(1)
+    m = CorticalLoop().train()
+    m.freeze_system1()
+    heads = Stage3Heads()
+    cfg = Stage3Config(memory_forcing=True, mem_distill_w=0.5, plan_var_w=0.1, plan_dc_w=0.1,
+                       plan_cov_w=0.02, slot_ortho_w=0.0)
+    B, T = 2, 8
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    h_s1 = torch.randn(B, T, 384)
+    p_pre, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    quad = torch.from_numpy(compute_quadrants_z0(z0.reshape(B * T, 96, 6, 8).numpy())).view(B, T, 768)
+    batch = {
+        'action': torch.zeros(B, T, 4, dtype=torch.long), 'valid': torch.ones(B, T, dtype=torch.bool),
+        'sample_weight': torch.ones(B, T),
+        'fut_act': torch.zeros(B, T, 4, 2, dtype=torch.long), 'fut_ok': torch.ones(B, T, 4, dtype=torch.bool),
+        'fut4_tgt': quad, 'fut4_ok': torch.ones(B, T, dtype=torch.bool),
+        'fut16_tgt': quad, 'fut16_ok': torch.ones(B, T, dtype=torch.bool),
+        'retro32_tgt': quad, 'retro32_ok': torch.ones(B, T, dtype=torch.bool),
+        'pos_stuck': torch.zeros(B, T, dtype=torch.bool),
+        'lc_label': torch.zeros(B, T, dtype=torch.bool), 'lc_ok': torch.ones(B, T, dtype=torch.bool),
+        'e_hot_tgt': torch.zeros(B, T, 64), 'e_cold_tgt': torch.zeros(B, T, 128),
+    }
+    loss, metrics = compute_stage3_loss(m, heads, h_s1, p_pre, batch, cfg)
+    assert metrics['mem_distill'] > 0.0
+    loss.backward()
+    assert m.mem.W0_hot.grad is not None and float(m.mem.W0_hot.grad.norm()) > 0.0
+
+
 def test_slot_ortho_skipped_without_encode():
     m = CorticalLoop()
     assert m.last_slots is None
