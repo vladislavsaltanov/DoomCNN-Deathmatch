@@ -16,7 +16,7 @@ def sample_action_ids(logits_concat, temp: float, generator, only_move_turn: boo
         if temp <= 0.0 or (only_move_turn and i >= 2):
             out.append(int(lg.argmax()))
         else:
-            probs = torch.softmax(lg.float() / float(temp), dim=0)
+            probs = torch.softmax(lg.float().cpu() / float(temp), dim=0)  # CPU: generator is CPU-seeded
             out.append(int(torch.multinomial(probs, 1, generator=generator)))
     return tuple(out)
 

@@ -51,11 +51,11 @@ def collect(model, items, dev, max_eps):
             st = st.detach()
             slots_mean = model.last_slots[0].float().mean(dim=1).cpu().numpy()  # (32,128)
             vm = ch['valid']
-            idx = np.arange(s, min(s + 32, T))
+            gidx = s + np.where(vm)[0]  # global step indices of valid positions (vm is seg_len-padded)
             Xp.append(p_pre[0, vm].float().cpu().numpy())
             Xs.append(slots_mean[vm])
-            y_stuck.append(lbl['pos_stuck'][idx[vm]])
-            y_disp.append(disp[idx[vm]])
+            y_stuck.append(lbl['pos_stuck'][gidx])
+            y_disp.append(disp[gidx])
             ep_ids.append(np.full(int(vm.sum()), ei))
     return (np.concatenate(Xp), np.concatenate(Xs), np.concatenate(y_stuck),
             np.concatenate(y_disp), np.concatenate(ep_ids))
