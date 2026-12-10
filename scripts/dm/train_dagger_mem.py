@@ -31,7 +31,8 @@ def main():
     ap.add_argument('--report', default='reports/dm/corticalloop_dagger_report.json')
     ap.add_argument('--epochs', type=int, default=2)
     ap.add_argument('--lr', type=float, default=1e-4)
-    ap.add_argument('--mem-distill-w', type=float, default=0.5)
+    ap.add_argument('--mem-distill-w', type=float, default=0.1,
+                    help='external review: e_* are prediction errors; keep small vs BC loss')
     ap.add_argument('--dagger-weight', type=float, default=2.0)
     ap.add_argument('--contractive-mode', default='none', choices=('none', 'ms_ccl', 'ms_ccl_lite', 'edc'))
     ap.add_argument('--random-k-max', type=int, default=6)
