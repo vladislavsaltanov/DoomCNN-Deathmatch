@@ -105,6 +105,14 @@ def experiments_info():
     ser = rj('reports/dm/stage4_v1_ppo_best_serial24.json')
     if ser:
         add('PPO-best серийно (подтверждение)', ser.get('frags'), ser.get('stuck_share'), 'тот же результат, что workers', good=True)
+    d = rj('reports/dm/delibA_k4_24.json')
+    if d:
+        add('DSL фаза A (K=4, серийно)', d.get('frags'), d.get('stuck_share'),
+            'слоты-кандидаты есть, скор у шанса', good=bool(d.get('frags', 0) >= 3.5 and d.get('stuck_share', 1) < 0.10))
+    ks = rj('reports/dm/delibA_ksweep24.json')
+    if ks and ks.get('runs'):
+        for r in ks['runs']:
+            add(f"DSL свип K={r.get('K')}", r.get('frags'), r.get('stuck_share'), 'глубина × 24 сида, workers=2')
     return rows
 
 
