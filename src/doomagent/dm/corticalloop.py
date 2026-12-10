@@ -63,6 +63,11 @@ def contract_hinge_loss(step_norms: torch.Tensor, rho: float = 0.85, eps: float 
     return hinge.mean()
 
 
+def softmin_loss(ce: torch.Tensor, tau: float = 0.5) -> torch.Tensor:
+    """[Query] Smooth minimum over the last dim: -tau * logsumexp(-ce/tau). tau->0 recovers min (BoD-style)."""
+    return -float(tau) * torch.logsumexp(-ce / float(tau), dim=-1)
+
+
 @dataclass
 class CorticalLoopState:
     """Recurrent per-environment state carried across T=1 steps, T=32 chunks, and CUDA Graph buffers."""
@@ -564,7 +569,7 @@ class BidirectionalCorticalLoop(nn.Module):
                  n_heads: int = LOOP_HEADS, ffn_dim: int = LOOP_FFN_DIM, num_loops: int = 4,
                  contractive_mode: str = 'none'):
         super().__init__()
-        if contractive_mode not in ('none', 'ms_ccl', 'ms_ccl_lite', 'edc'):
+        if contractive_mode not in ('none', 'ms_ccl', 'ms_ccl_lite', 'edc', 'delib'):
             raise ValueError(f'unknown contractive_mode: {contractive_mode!r}')
         self.n_slots, self.d, self.d_hot, self.d_cold = n_slots, d, d_hot, d_cold
         self.n_heads, self.head_dim, self.num_loops = n_heads, d // n_heads, int(num_loops)
@@ -573,6 +578,8 @@ class BidirectionalCorticalLoop(nn.Module):
         self._last_step_norms: torch.Tensor | None = None
         self._last_g_mean_ts: torch.Tensor | None = None
         self._last_pooled_all: torch.Tensor | None = None
+        self._last_p_slots: torch.Tensor | None = None
+        self._last_slot_scores: torch.Tensor | None = None
 
         # Slot initialization: [AvgPool(Z_0_det)=96, e_hot=64, e_cold=128] = 288 -> 128 + orthogonal E_slot.
         self.w_init = nn.Linear(96 + d_hot + d_cold, d)
@@ -641,6 +648,12 @@ class BidirectionalCorticalLoop(nn.Module):
             self.pool_tau = nn.Parameter(torch.tensor(0.78))
             eps_raw = torch.exp(torch.linspace(math.log(0.35), math.log(1.0), n_slots))
             self.register_buffer('slot_eps', eps_raw / eps_raw.mean())
+        # DSL (opt-in): per-slot candidate scoring head; selection replaces AttnPool averaging.
+        # Zero-init weight so selection starts uniform (=mean of per-slot readouts).
+        if self.contractive_mode == 'delib':
+            self.score_head = nn.Linear(d, 1, bias=True)
+            nn.init.zeros_(self.score_head.weight)
+            nn.init.zeros_(self.score_head.bias)
         # MS-CCL full: per-slot convex gate g=exp(-lambda_s * softplus(Wd RMSNorm(x)+b));
         # Wd=0 soft start with per-slot bias set so g_init=0.70 for every slot given log-spaced lambda_s.
         if self.contractive_mode == 'ms_ccl':
@@ -736,7 +749,7 @@ class BidirectionalCorticalLoop(nn.Module):
                 dz_block = self.alpha_z.view(1, 96, 1, 1) * self.canvas_res(z_tilde + 0.5 * z0_adapt)
                 if self.contractive_mode == 'edc':
                     z_next = z + dz_block / float(K)
-                elif self.contractive_mode != 'none':
+                elif self.contractive_mode in ('ms_ccl', 'ms_ccl_lite'):
                     # Per-channel (spatially uniform) exponential anchor to Z0: preserves 6x8 energy contrast.
                     # z_anchor_pull=False drops the (1-a_c)*Z0 term (Parcae-style carry screen): fresh dz_block
                     # already re-injects 0.5*z0_adapt internally, so equilibrium follows injection, not Z0.
@@ -819,7 +832,7 @@ class BidirectionalCorticalLoop(nn.Module):
                 trace['slot_attn'].append(weights[-1].detach().float().cpu())
 
             x, z, logits_prev = x_next, z_next, logits_k
-            if pooled_list is not None:
+            if pooled_list is not None and self.contractive_mode != 'delib':
                 if self.contractive_mode != 'none':
                     ps = self.pool_tau * torch.einsum('qd,bnd->bqn', self.pool_q[0], _rms_no_gain(x)) / math.sqrt(float(self.d))
                 else:
@@ -827,6 +840,8 @@ class BidirectionalCorticalLoop(nn.Module):
                 pooled_list.append(torch.bmm(torch.softmax(ps, dim=-1), x).squeeze(1))
 
         self._last_pooled_all = torch.stack(pooled_list, dim=1) if pooled_list else None
+        self._last_p_slots: torch.Tensor | None = None
+        self._last_slot_scores: torch.Tensor | None = None
 
         if track_step and step_norm_list:
             self._last_step_norms = torch.stack(step_norm_list, dim=1)  # (BT, K) Frobenius step norms
@@ -839,7 +854,17 @@ class BidirectionalCorticalLoop(nn.Module):
 
         # AttnPool (1 learned query over 8 slots) -> RMSNorm -> readout_proj (bias=False).
         # MS-CCL/EDC: scale-free scores on RMSNorm(X) with learned tau, decoupled from ||X_K|| / K.
-        if pooled_list:
+        # DSL/delib: per-slot readouts + learned score head + soft selection (candidates, not averages).
+        if self.contractive_mode == 'delib':
+            p_slots = self.readout_proj(self.out_norm(x))          # (BT, N_SLOTS, d)
+            slot_scores = self.score_head(x).squeeze(-1)          # (BT, N_SLOTS)
+            pool_w = torch.softmax(slot_scores / 0.5, dim=-1).unsqueeze(1)  # (BT,1,N) for diag compat
+            pooled = p_slots  # sentinel: p_pre computed below from selection, bypassing shared readout
+            p_pre = torch.einsum('bn,bnd->bd', pool_w[:, 0], p_slots)
+            if self.training:
+                self._last_p_slots = p_slots
+                self._last_slot_scores = slot_scores
+        elif pooled_list:
             pooled = pooled_list[-1]
             pool_w = torch.softmax(
                 (self.pool_tau * torch.einsum('qd,bnd->bqn', self.pool_q[0], _rms_no_gain(x)) / math.sqrt(float(self.d)))
@@ -852,7 +877,8 @@ class BidirectionalCorticalLoop(nn.Module):
                 pool_scores = torch.einsum('qd,bnd->bqn', self.pool_q[0], x) / math.sqrt(float(self.d))
             pool_w = torch.softmax(pool_scores, dim=-1)  # (BT, 1, 8)
             pooled = torch.bmm(pool_w, x).squeeze(1)     # (BT, 128)
-        p_pre = self.readout_proj(self.out_norm(pooled))
+        if self.contractive_mode != 'delib':
+            p_pre = self.readout_proj(self.out_norm(pooled))
 
         if collect_diag:
             # Slot competition metrics: mean share of the 48 spatial cells won by each slot (sums to 1 over N=8).
@@ -935,6 +961,8 @@ class CorticalLoop(nn.Module):
         self.last_step_norms: torch.Tensor | None = None
         self.last_g_mean: torch.Tensor | None = None
         self.last_p_pre_all: torch.Tensor | None = None  # (B, T, K, D_LOOP) when every_depth, else None
+        self.last_p_slots: torch.Tensor | None = None    # (B, T, N_SLOTS, D_LOOP) delib train stash
+        self.last_slot_scores: torch.Tensor | None = None  # (B, T, N_SLOTS) delib train stash
         self.last_e_hot: torch.Tensor | None = None   # (B, T, D_HOT) memory prediction errors, for DAgger-Mem distill
         self.last_e_cold: torch.Tensor | None = None  # (B, T, D_COLD)
 
@@ -1201,6 +1229,14 @@ class CorticalLoop(nn.Module):
         )
         self.last_step_norms = getattr(self.loop, '_last_step_norms', None)
         self.last_g_mean = getattr(self.loop, '_last_g_mean_ts', None)
+        if getattr(self.loop, 'contractive_mode', 'none') == 'delib' and self.training:
+            ps = getattr(self.loop, '_last_p_slots', None)
+            self.last_p_slots = ps.reshape(B, T, self.loop.n_slots, self.loop.d) if ps is not None else None
+            ss = getattr(self.loop, '_last_slot_scores', None)
+            self.last_slot_scores = ss.reshape(B, T, self.loop.n_slots) if ss is not None else None
+        else:
+            self.last_p_slots = None
+            self.last_slot_scores = None
         pooled_all = getattr(self.loop, '_last_pooled_all', None)
         if pooled_all is not None and self.every_depth:
             kk = pooled_all.shape[1]

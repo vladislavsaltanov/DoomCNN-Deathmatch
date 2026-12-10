@@ -34,7 +34,7 @@ def main():
     ap.add_argument('--mem-distill-w', type=float, default=0.1,
                     help='external review: e_* are prediction errors; keep small vs BC loss')
     ap.add_argument('--dagger-weight', type=float, default=2.0)
-    ap.add_argument('--contractive-mode', default='none', choices=('none', 'ms_ccl', 'ms_ccl_lite', 'edc'))
+    ap.add_argument('--contractive-mode', default='none', choices=('none', 'ms_ccl', 'ms_ccl_lite', 'edc', 'delib'))
     ap.add_argument('--random-k-max', type=int, default=6)
     ap.add_argument('--seed', type=int, default=0)
     args = ap.parse_args()
@@ -63,6 +63,7 @@ def main():
         memory_forcing=True, epochs=args.epochs, seed=args.seed, lr=float(args.lr),
         plan_var_w=0.1, plan_dc_w=0.1, plan_cov_w=0.02, slot_ortho_w=0.0,
         contractive_mode=args.contractive_mode, contract_w=0.0,
+        deliberative=bool(args.contractive_mode == 'delib'),
         mem_distill_w=float(args.mem_distill_w), random_k_max=int(args.random_k_max))
     result = train_arm('dagger_mem', args.init, args.out_dir, mix, val_items, cfg, dev, label_cache=label_cache)
     report = {'init': args.init, 'n_dagger': len(dagger_items), 'n_orig_train': len(train_items),

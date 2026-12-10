@@ -166,7 +166,8 @@ def train_arm(
                     a_c = torch.exp(-torch.nn.functional.softplus(model.loop.z_anchor_u.detach().float()))
                     avg['a_c_min'] = round(float(a_c.min()), 4)
                     avg['a_c_max'] = round(float(a_c.max()), 4)
-                avg['pool_tau'] = round(float(model.loop.pool_tau.detach().float()), 4)
+                if hasattr(model.loop, 'pool_tau'):
+                    avg['pool_tau'] = round(float(model.loop.pool_tau.detach().float()), 4)
         avg['epoch'] = ep
         avg['steps'] = steps
         avg['w_nav_norm'] = round(float(model.w_nav.weight.detach().norm()), 4)
@@ -248,7 +249,7 @@ def main() -> None:
     ap.add_argument('--arms', choices=('a', 'b', 'both'), default='both')
     ap.add_argument('--recipe', choices=('v1', 'v2'), default='v2',
                     help='v1: original VICReg 0.1/0.1/0.02 and no slot-ortho loss (rollback); v2: Stage 3.4 defaults')
-    ap.add_argument('--contractive-mode', choices=('none', 'ms_ccl', 'ms_ccl_lite', 'edc'), default='none')
+    ap.add_argument('--contractive-mode', choices=('none', 'ms_ccl', 'ms_ccl_lite', 'edc', 'delib'), default='none')
     ap.add_argument('--every-depth', action='store_true', help='supervise BC at every unrolled depth (EDC default)')
     ap.add_argument('--no-z-anchor-pull', action='store_true', help='Parcae carry: drop (1-a_c)*Z0 term in training')
     ap.add_argument('--contract-w', type=float, default=None, help='default 0.05 when contractive-mode != none, else 0')
@@ -285,6 +286,7 @@ def main() -> None:
     contract_kw = dict(contractive_mode=args.contractive_mode, contract_w=contract_w,
                        contract_rho=float(args.contract_rho),
                        every_depth=bool(args.every_depth or args.contractive_mode == 'edc'),
+                       deliberative=bool(args.contractive_mode == 'delib'),
                        z_anchor_pull=not args.no_z_anchor_pull,
                        random_k_max=int(args.random_k_max) if args.random_k_max is not None
                        else (8 if args.contractive_mode != 'none' else 6))

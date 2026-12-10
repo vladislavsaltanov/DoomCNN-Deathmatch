@@ -9,7 +9,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from doomagent.dm.corticalloop import CorticalLoop, contract_hinge_loss
+from doomagent.dm.corticalloop import CorticalLoop, contract_hinge_loss, softmin_loss
 
 
 def _z_anchor_a(loop):
@@ -222,6 +222,69 @@ def test_edc_every_depth_readouts_and_stage3_loss():
     assert metrics['bc_last'] > 0.0 and metrics['bc_nav'] > 0.0
     loss.backward()
     assert float(m.loop.pool_q.grad.norm()) > 0.0
+
+
+def test_softmin_loss_properties():
+    ce = torch.tensor([[1.0, 2.0, 4.0]])
+    assert float(softmin_loss(ce, tau=0.05)) == pytest.approx(1.0, abs=0.1)  # tau->0 recovers min
+    assert float(softmin_loss(ce, tau=0.5)) < 1.0  # softmin <= min
+    assert float(softmin_loss(ce, tau=0.5)) > float(softmin_loss(ce, tau=2.0))  # decreasing in tau
+
+
+def test_delib_init_forward_stash_and_roundtrip(tmp_path):
+    from doomagent.dm.model import load_model, save_model
+    torch.manual_seed(0)
+    m = CorticalLoop(contractive_mode='delib').train()
+    assert hasattr(m.loop, 'score_head') and m.loop.score_head.weight.shape == (1, 128)
+    assert not hasattr(m.loop, 'z_anchor_u') and not hasattr(m.loop, 'gate_proj') and not hasattr(m.loop, 'slot_eps')
+    B, T = 1, 4
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    p, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    assert torch.isfinite(p).all()
+    assert m.last_p_slots is not None and m.last_p_slots.shape == (B, T, 8, 128)
+    assert m.last_slot_scores is not None and m.last_slot_scores.shape == (B, T, 8)
+    m.eval()
+    with torch.no_grad():
+        p_ev, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    assert torch.isfinite(p_ev).all() and m.last_p_slots is None  # no stash in eval/graph mode
+    path = str(tmp_path / 'delib.pt')
+    save_model(m, path)
+    m2 = load_model(path).eval()
+    assert m2.loop.contractive_mode == 'delib'
+    with torch.no_grad():
+        p2, _, _ = m2.encode_s2_from_cache(z0, m0, num_loops=4)
+    assert torch.equal(p.to('cpu'), p2.to('cpu'))
+
+
+def test_delib_stage3_loss_slot_metrics_and_grads():
+    from doomagent.dm.corticalloop_s3 import Stage3Config, Stage3Heads, compute_quadrants_z0, compute_stage3_loss
+    torch.manual_seed(1)
+    m = CorticalLoop(contractive_mode='delib').train()
+    m.freeze_system1()
+    heads = Stage3Heads()
+    cfg = Stage3Config(memory_forcing=True, contractive_mode='delib', deliberative=True,
+                       plan_var_w=0.1, plan_dc_w=0.1, plan_cov_w=0.02, slot_ortho_w=0.0)
+    B, T = 2, 8
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    h_s1 = torch.randn(B, T, 384)
+    p_pre, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    quad = torch.from_numpy(compute_quadrants_z0(z0.reshape(B * T, 96, 6, 8).numpy())).view(B, T, 768)
+    batch = {
+        'action': torch.zeros(B, T, 4, dtype=torch.long), 'valid': torch.ones(B, T, dtype=torch.bool),
+        'sample_weight': torch.ones(B, T),
+        'fut_act': torch.zeros(B, T, 4, 2, dtype=torch.long), 'fut_ok': torch.ones(B, T, 4, dtype=torch.bool),
+        'fut4_tgt': quad, 'fut4_ok': torch.ones(B, T, dtype=torch.bool),
+        'fut16_tgt': quad, 'fut16_ok': torch.ones(B, T, dtype=torch.bool),
+        'retro32_tgt': quad, 'retro32_ok': torch.ones(B, T, dtype=torch.bool),
+        'pos_stuck': torch.zeros(B, T, dtype=torch.bool),
+        'lc_label': torch.zeros(B, T, dtype=torch.bool), 'lc_ok': torch.ones(B, T, dtype=torch.bool),
+    }
+    loss, metrics = compute_stage3_loss(m, heads, h_s1, p_pre, batch, cfg)
+    assert 0.0 <= metrics['slot_score_acc'] <= 1.0 and metrics['bc_slot_min'] >= 0.0
+    loss.backward()
+    assert float(m.loop.score_head.weight.grad.norm()) > 0.0
 
 
 def test_ms_ccl_checkpoint_roundtrip_and_bc_s1_init(tmp_path):

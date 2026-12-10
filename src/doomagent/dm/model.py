@@ -415,7 +415,8 @@ def net_from_state(state, cfg=DM, memory=None, contractive_mode=None):
     if 'swa.w_q.weight' in state:
         from doomagent.dm.corticalloop import CorticalLoop
         pool_k = (10, 1) if state['vis_proj.0.weight'].shape[1] > 1700 else (10, 2)
-        mode = contractive_mode or ('edc' if 'loop.slot_eps' in state else
+        mode = contractive_mode or ('delib' if 'loop.score_head.weight' in state else
+                                    'edc' if 'loop.slot_eps' in state else
                                     'ms_ccl' if 'loop.gate_proj.weight' in state else
                                     'ms_ccl_lite' if 'loop.z_anchor_u' in state else 'none')
         return CorticalLoop(cfg, in_channels=state['backbone.conv1.weight'].shape[1],
@@ -461,7 +462,7 @@ def load_model(path, cfg=DM, map_location='cpu', contractive_mode=None):
         init_from(m, state)
         return m
     _cmode = getattr(m, 'contractive_mode', 'none')
-    _mode_key = 'loop.slot_eps' if _cmode == 'edc' else 'loop.z_anchor_u'
+    _mode_key = {'edc': 'loop.slot_eps', 'delib': 'loop.score_head.weight'}.get(_cmode, 'loop.z_anchor_u')
     if getattr(m, 'arch', '') == 'corticalloop' and _cmode != 'none' and _mode_key not in state:
         # Expanded MS-CCL/EDC architecture from a plain v1 checkpoint: common weights load, new loop.* stay fresh.
         init_from(m, state)

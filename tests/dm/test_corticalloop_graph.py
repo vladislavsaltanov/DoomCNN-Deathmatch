@@ -287,7 +287,7 @@ def test_step4_collector_corticalloop_uint8_fbuf_and_graph():
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason='CUDA required for MS-CCL graph test')
 @pytest.mark.parametrize('k', [1, 4, 8])
-@pytest.mark.parametrize('mode', ['ms_ccl', 'ms_ccl_lite'])
+@pytest.mark.parametrize('mode', ['ms_ccl', 'ms_ccl_lite', 'delib'])
 def test_ms_ccl_cuda_graph_t1_equivalence(k, mode):
     torch.manual_seed(0)
     dev = torch.device('cuda')

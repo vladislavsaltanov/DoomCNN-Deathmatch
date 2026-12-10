@@ -19,7 +19,7 @@ from sklearn.metrics import r2_score, roc_auc_score
 from sklearn.preprocessing import StandardScaler
 
 from doomagent.dm.actions import HEAD_SIZES
-from doomagent.dm.corticalloop import D_COLD, D_HOT, D_LOOP, D_NAV, CorticalLoop, SWA_DIM, contract_hinge_loss
+from doomagent.dm.corticalloop import D_COLD, D_HOT, D_LOOP, D_NAV, CorticalLoop, SWA_DIM, contract_hinge_loss, softmin_loss
 from doomagent.dm.corticalloop_ops import (
     aux_chunk_loss,
     compute_bc_sample_weights,
@@ -69,6 +69,9 @@ class Stage3Config:
     every_depth: bool = False
     z_anchor_pull: bool = True
     mem_distill_w: float = 0.0
+    deliberative: bool = False
+    softmin_tau: float = 0.5
+    delib_score_w: float = 0.1
 
 
 class Stage3Heads(nn.Module):
@@ -400,7 +403,35 @@ def compute_stage3_loss(
 
     bc_nav = _bc_at_k(p_pre)
     bc_last = bc_nav
-    if cfg.every_depth and getattr(model, 'last_p_pre_all', None) is not None:
+    slot_ce = None
+    slot_score_loss = p_pre.new_zeros(())
+    slot_score_acc = 0.0
+    bc_slot_min = bc_nav
+    if cfg.deliberative and getattr(model, 'last_p_slots', None) is not None and getattr(model, 'last_slot_scores', None) is not None:
+        # Deliberative slots: per-slot nav CE (BT, N_SLOTS), softmin plan loss (BoD-style),
+        # score CE against the detached argmin-CE slot (winner supervision).
+        ps = model.last_p_slots.reshape(-1, model.last_p_slots.shape[2], D_LOOP)
+        s1_flat = s1_nav.reshape(-1, s1_nav.shape[-1])
+        ce_list = []
+        for s_idx in range(ps.shape[1]):
+            nav_s = s1_flat + model.w_nav(ps[:, s_idx].float())
+            ce_m = F.cross_entropy(nav_s[..., :m_num].reshape(-1, m_num), batch['action'][..., 0].reshape(-1),
+                                   reduction='none', label_smoothing=float(cfg.label_smoothing))
+            ce_t = F.cross_entropy(nav_s[..., m_num:].reshape(-1, t_num), batch['action'][..., 1].reshape(-1),
+                                   reduction='none', label_smoothing=float(cfg.label_smoothing))
+            ce_list.append(ce_m + ce_t)
+        slot_ce = torch.stack(ce_list, dim=1)  # (BT, N_SLOTS)
+        wf = w_bc.reshape(-1)
+        bc_nav = (softmin_loss(slot_ce, tau=cfg.softmin_tau) * wf).sum() / w_sum
+        with torch.no_grad():
+            target_slot = slot_ce.detach().argmin(dim=1)
+            bc_slot_min = (slot_ce.detach().min(dim=1).values * wf).sum() / w_sum
+        scores_flat = model.last_slot_scores.reshape(-1, model.last_slot_scores.shape[2])
+        vf = valid.reshape(-1).float()
+        slot_score_loss = (F.cross_entropy(scores_flat, target_slot, reduction='none') * vf).sum() / vf.sum().clamp_min(1.0)
+        slot_score_acc = float((scores_flat.detach().argmax(dim=1) == target_slot).float().mean())
+        bc_last = bc_nav
+    if cfg.every_depth and not cfg.deliberative and getattr(model, 'last_p_pre_all', None) is not None:
         # Mean-Depth: uniform BC supervision at every unrolled depth in the same forward.
         per_k = [_bc_at_k(model.last_p_pre_all[:, :, kk]) for kk in range(model.last_p_pre_all.shape[2])]
         bc_last = per_k[-1]
@@ -446,6 +477,7 @@ def compute_stage3_loss(
         + cfg.slot_ortho_w * slot_ortho
         + cfg.contract_w * contract_loss
         + cfg.mem_distill_w * mem_distill
+        + float(cfg.delib_score_w) * slot_score_loss
     )
 
     metrics = {
@@ -461,6 +493,9 @@ def compute_stage3_loss(
         'contract': float(contract_loss.detach()),
         'g_mean': g_mean_val,
         'mem_distill': float(mem_distill.detach()),
+        'bc_slot_min': float(bc_slot_min.detach()) if torch.is_tensor(bc_slot_min) else float(bc_slot_min),
+        'slot_score_acc': float(slot_score_acc),
+        'slot_score_loss': float(slot_score_loss.detach()),
     }
 
     if cfg.memory_forcing:
