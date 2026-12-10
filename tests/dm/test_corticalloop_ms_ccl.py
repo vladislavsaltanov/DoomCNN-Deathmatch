@@ -339,6 +339,29 @@ def test_delib_phaseb_selected_bc_grad_and_metrics():
     assert float(m.loop.stuck_head.weight.grad.norm()) > 0.0
 
 
+def test_delib_pre_stuck_checkpoint_loads_with_fresh_zero_stuck(tmp_path):
+    # Phase A delib checkpoints predate stuck_head/score_stuck_mix: zero-init makes fallback exact.
+    from doomagent.dm.model import load_model, save_model
+    torch.manual_seed(0)
+    m = CorticalLoop(contractive_mode='delib').eval()
+    B, T = 1, 4
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    with torch.no_grad():
+        p0, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    path = str(tmp_path / 'delib_pre_stuck.pt')
+    save_model(m, path)
+    d = torch.load(path, map_location='cpu')
+    for k in ('loop.stuck_head.weight', 'loop.stuck_head.bias', 'loop.score_stuck_mix'):
+        d['state'].pop(k)
+    torch.save(d, path)
+    m2 = load_model(path).eval()
+    assert m2.loop.contractive_mode == 'delib'
+    with torch.no_grad():
+        p2, _, _ = m2.encode_s2_from_cache(z0, m0, num_loops=4)
+    assert torch.equal(p0, p2)  # zero-init stuck head + mix=0 -> adj scores unchanged
+
+
 def test_ms_ccl_checkpoint_roundtrip_and_bc_s1_init(tmp_path):
     from doomagent.dm.model import load_model, save_model
     torch.manual_seed(0)

@@ -463,7 +463,8 @@ def load_model(path, cfg=DM, map_location='cpu', contractive_mode=None):
         return m
     _cmode = getattr(m, 'contractive_mode', 'none')
     _mode_key = {'edc': 'loop.slot_eps', 'delib': 'loop.score_head.weight'}.get(_cmode, 'loop.z_anchor_u')
-    if getattr(m, 'arch', '') == 'corticalloop' and _cmode != 'none' and _mode_key not in state:
+    _delib_pre_stuck = _cmode == 'delib' and 'loop.stuck_head.weight' not in state
+    if getattr(m, 'arch', '') == 'corticalloop' and _cmode != 'none' and (_mode_key not in state or _delib_pre_stuck):
         # Expanded MS-CCL/EDC architecture from a plain v1 checkpoint: common weights load, new loop.* stay fresh.
         init_from(m, state)
         return m
