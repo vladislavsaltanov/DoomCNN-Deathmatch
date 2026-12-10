@@ -333,6 +333,7 @@ def test_delib_phaseb_selected_bc_grad_and_metrics():
     }
     loss, metrics = compute_stage3_loss(m, heads, h_s1, p_pre, batch, cfg)
     assert metrics['bc_sel'] > 0.0 and metrics['slot_balance'] >= 0.0 and metrics['slot_stuck_bce'] >= 0.0
+    assert 0.0 <= metrics['slot_sel_entropy'] <= 2.08  # <= ln(8) for 8 slots
     loss.backward()
     assert float(m.loop.score_head.weight.grad.norm()) > 0.0
     assert float(m.loop.stuck_head.weight.grad.norm()) > 0.0

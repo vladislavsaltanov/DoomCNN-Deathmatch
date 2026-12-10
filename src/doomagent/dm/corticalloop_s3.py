@@ -419,6 +419,7 @@ def compute_stage3_loss(
     slot_score_loss = p_pre.new_zeros(())
     slot_balance = p_pre.new_zeros(())
     slot_stuck_bce = p_pre.new_zeros(())
+    slot_sel_entropy = 0.0
     slot_score_acc = 0.0
     bc_slot_min = bc_nav
     if cfg.deliberative and getattr(model, 'last_p_slots', None) is not None and getattr(model, 'last_slot_scores', None) is not None:
@@ -455,6 +456,8 @@ def compute_stage3_loss(
             slot_stuck_bce = (F.binary_cross_entropy_with_logits(
                 stuck_flat, batch['pos_stuck'].reshape(-1).float().unsqueeze(1).expand_as(stuck_flat),
                 reduction='none').mean(dim=1) * vf).sum() / vf.sum().clamp_min(1.0)
+            slot_sel_entropy = float((-(sel_w * sel_w.clamp_min(1e-8).log()).sum(dim=1) * vf).sum().detach()
+                                     / vf.sum().clamp_min(1.0))
     if cfg.every_depth and not cfg.deliberative and getattr(model, 'last_p_pre_all', None) is not None:
         # Mean-Depth: uniform BC supervision at every unrolled depth in the same forward.
         per_k = [_bc_at_k(model.last_p_pre_all[:, :, kk]) for kk in range(model.last_p_pre_all.shape[2])]
@@ -526,6 +529,7 @@ def compute_stage3_loss(
         'bc_sel': float(bc_sel0.detach()),
         'slot_balance': float(slot_balance.detach()),
         'slot_stuck_bce': float(slot_stuck_bce.detach()),
+        'slot_sel_entropy': float(slot_sel_entropy),
     }
 
     if cfg.memory_forcing:
