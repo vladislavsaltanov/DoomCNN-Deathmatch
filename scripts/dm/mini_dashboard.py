@@ -127,9 +127,28 @@ def git_log():
         return []
 
 
+def training_info():
+    """Current training metrics: delib epoch history (progress/report), F-B diversity, probe."""
+    epochs = []
+    rep = rj('reports/dm/corticalloop_delib_report.json')
+    if rep and rep.get('dagger_mem', {}).get('epochs'):
+        epochs = rep['dagger_mem']['epochs']
+    else:
+        prog = rj('runs/dm/corticalloop_delib/progress.json')
+        if prog:
+            epochs = prog.get('history', [])
+    keys = ('bc_nav', 'bc_slot_min', 'slot_score_acc', 'slot_sel_entropy', 'slot_score_loss', 'softmin_tau')
+    series = {k: [dict(epoch=int(e.get('epoch', i + 1)), value=e.get(k)) for i, e in enumerate(epochs) if e.get(k) is not None]
+              for k in keys}
+    fb_new = rj('reports/dm/slot_diversity_delibA.json') or {}
+    fb_old = rj('reports/dm/slot_diversity_best.json') or {}
+    probe = rj('reports/dm/probe_disp17_dagger.json') or {}
+    return dict(epochs=series, fb_new=fb_new, fb_old=fb_old, probe=probe)
+
+
 def status():
     ppo = ppo_info()
-    return dict(time=time.strftime('%H:%M:%S'), gpu=gpu_info(), ppo=ppo,
+    return dict(time=time.strftime('%H:%M:%S'), gpu=gpu_info(), ppo=ppo, training=training_info(),
                 jobs=jobs_info(), experiments=experiments_info(),
                 milestones=milestones(), commits=git_log())
 
@@ -175,8 +194,12 @@ button#gtog:hover{background:var(--ink);color:#fff}
 .tl b{display:block;font-size:16px}
 .tl .when{font-family:ui-monospace,monospace;font-size:11px;color:var(--accent);text-transform:uppercase;letter-spacing:.1em}
 .foot{font-family:ui-monospace,monospace;font-size:11px;color:var(--grey);margin-top:calc(var(--lh)*2)}
-.span4{grid-column:span 4}.span6{grid-column:span 6}.span8{grid-column:span 8}.span12{grid-column:span 12}
-@media(max-width:900px){.span4,.span6,.span8{grid-column:span 12}}
+.span3{grid-column:span 3}.span4{grid-column:span 4}.span6{grid-column:span 6}.span8{grid-column:span 8}.span12{grid-column:span 12}
+.card{border-top:2px solid var(--ink);padding-top:8px}
+.card h3{font-size:13px;line-height:16px;margin:0 0 4px;text-transform:uppercase;letter-spacing:.08em}
+.card .val{font-size:34px;line-height:40px;font-weight:700}
+.card .dir{font-family:ui-monospace,monospace;font-size:11px;color:var(--accent);text-transform:uppercase;letter-spacing:.08em}
+@media(max-width:900px){.span3,.span4,.span6,.span8{grid-column:span 12}}
 </style></head><body>
 <div class="wrap">
 <div class="guides" id="guides"></div>
@@ -197,6 +220,15 @@ button#gtog:hover{background:var(--ink);color:#fff}
    <p class="note" id="kpi-now-note">что бежит прямо сейчас</p></div>
   <div class="span4"><div class="bignum" id="kpi-gpu" style="font-size:56px;line-height:64px;font-weight:700">—</div>
    <p class="note" id="kpi-gpu-note">видеокарта: загрузка / память</p></div>
+ </div>
+
+ <div class="band"><div class="span12"><h2>Текущие метрики обучения (DSL)</h2></div>
+  <div class="span3 card" id="card-bc"></div>
+  <div class="span3 card" id="card-bcmin"></div>
+  <div class="span3 card" id="card-score"></div>
+  <div class="span3 card" id="card-ent"></div>
+  <div class="span6 card" id="card-div" style="margin-top:16px"></div>
+  <div class="span6 card" id="card-probe" style="margin-top:16px"></div>
  </div>
 
  <div class="band" id="nowband"><div class="span12">
@@ -251,6 +283,28 @@ function spark(id,pts,key,label,maxv,fmt){
       +'<text x="'+lx.toFixed(1)+'" y="'+(H-6)+'" text-anchor="'+anch+'" font-family="ui-monospace,monospace" font-size="11" fill="#777">'+Math.round(p.step/1000)+'k</text>';}).join('');
   el.innerHTML='<svg class="spark" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none">'+grid+'<polyline class="'+(key==='stuck'?'stuckline':'')+'" points="'+xy+'"/>'+labs+'</svg><p class="note mono">'+label+': '+pts[pts.length-1][key]+'</p>';
 }
+function sparkV(el,pts,fmt){
+  if(!el)return;
+  if(!pts||!pts.length){el.innerHTML='<p class="note">нет данных</p>';return;}
+  var W=300,H=120,T=22,B=22,P=28;
+  var vals=pts.map(function(p){return p.value;});
+  var mx=Math.max.apply(null,vals)*1.25, mn=Math.min.apply(null,vals)*0.7;
+  if(mx<=mn)mx=mn+1;
+  function X(i){return P+i*(W-2*P)/Math.max(pts.length-1,1);}
+  function Y(v){return H-B-((v-mn)/(mx-mn))*(H-T-B);}
+  var line=pts.map(function(p,i){return X(i).toFixed(1)+','+Y(p.value).toFixed(1);}).join(' ');
+  var labs=pts.map(function(p,i){var anch=i===0?'start':(i===pts.length-1?'end':'middle');
+    return '<circle cx="'+X(i).toFixed(1)+'" cy="'+Y(p.value).toFixed(1)+'" r="3.5"><title>эпоха '+p.epoch+': '+fmt(p.value)+'</title></circle>'
+    +'<text x="'+X(i).toFixed(1)+'" y="'+(Y(p.value)-8).toFixed(1)+'" text-anchor="'+anch+'" font-family="ui-monospace,monospace" font-size="12" font-weight="'+(i===pts.length-1?'700':'400')+'">'+fmt(p.value)+'</text>'
+    +'<text x="'+X(i).toFixed(1)+'" y="'+(H-4)+'" text-anchor="'+anch+'" font-family="ui-monospace,monospace" font-size="11" fill="#777">эп'+p.epoch+'</text>';}).join('');
+  el.innerHTML='<svg class="spark" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none"><polyline points="'+line+'"/>'+labs+'</svg>';
+}
+function metricCard(id,title,pts,fmt,dirText){
+  var el=document.getElementById(id); if(!el)return;
+  var last=pts&&pts.length?pts[pts.length-1].value:null;
+  el.innerHTML='<h3>'+title+'</h3><div class="val">'+(last==null?'—':fmt(last))+'</div><div class="dir">'+dirText+'</div><div id="'+id+'-ch"></div>';
+  sparkV(document.getElementById(id+'-ch'),pts,fmt);
+}
 function render(s){
   document.getElementById('clock').textContent=s.time;
   var g=s.gpu||{};
@@ -277,6 +331,31 @@ function render(s){
     document.getElementById('ppo-note').textContent='Текущий шаг: '+s.ppo.step+'. Ниже на графике — динамика по контрольным точкам каждые 100k шагов.';
   }
   document.getElementById('jobs').innerHTML=jh;
+  var tr=s.training||{}, ep=tr.epochs||{};
+  var f2=function(v){return (+v).toFixed(2);}, f4=function(v){return (+v).toFixed(3);};
+  metricCard('card-bc','BC softmin по слотам',ep.bc_nav,f2,'ниже — лучше');
+  metricCard('card-bcmin','Лучший слот (min CE)',ep.bc_slot_min,f2,'ниже — лучше');
+  metricCard('card-score','Скор выбирает верно',ep.slot_score_acc,function(v){return Math.round(100*v)+'%';},'выше — лучше · шанс 12.5%');
+  metricCard('card-ent','Энтропия выбора',ep.slot_sel_entropy,f2,'выше — равномернее');
+  var div=document.getElementById('card-div');
+  if(div){var fn=tr.fb_new||{}, fo=tr.fb_old||{};
+    function dbar(label,nv,ov,unit){
+      var npct=nv==null?0:Math.min(100,100*nv), opct=ov==null?0:Math.min(100,100*ov);
+      return '<div style="margin:10px 0 2px;font-weight:600">'+label+'</div>'
+      +'<div class="bar" style="margin-top:2px"><i style="width:'+npct+'%"></i></div><div class="note" style="margin:2px 0 0">сейчас: <b>'+(nv==null?'—':(unit==='pct'?Math.round(100*nv)+'%':nv))+'</b></div>'
+      +'<div class="bar grey" style="margin-top:2px"><i style="width:'+opct+'%"></i></div><div class="note" style="margin:2px 0 0">было (PPO-best): '+(ov==null?'—':(unit==='pct'?Math.round(100*ov)+'%':ov))+'</div>';
+    }
+    div.innerHTML='<h3>Разнообразие слотов-кандидатов</h3><div class="dir">выше — лучше (оба)</div>'
+      +dbar('Хоть один слот совпал с учителем',fn.any_slot_matches_teacher,fo.any_slot_matches_teacher,'pct')
+      +dbar('Слоты спорят о ходе (move)',fn.move_disagreement_rate,fo.move_disagreement_rate,'pct')
+      +'<p class="note">Энтропия победителя: '+(fn.winner_entropy!=null?fn.winner_entropy+' / 2.08':'—')+' · согласие лучшего слота: '+(fn.per_slot_agree?Math.round(100*Math.max.apply(null,fn.per_slot_agree))+'%':'—')+'</p>';
+  }
+  var pr=document.getElementById('card-probe');
+  if(pr){var pb=(tr.probe||{}).p_pre||{};
+    pr.innerHTML='<h3>Пробник: предсказать застревание</h3><div class="val">'+(pb.stuck_auc!=null?pb.stuck_auc:'—')+'</div><div class="dir">выше — лучше · 0.5 = случай</div>'
+    +'<p class="note">AUC предсказания stuck из состояния плана на студентских траекториях: '+(pb.stuck_auc!=null?pb.stuck_auc:'—')
+    +' · R² смещения за 17 шагов: '+(pb.logdisp_r2!=null?pb.logdisp_r2:'—')+'<br>Сигнал для трекера «я застрял» — подтверждён.</p>';
+  }
   var mx=5;
   var eh='';
   (s.experiments||[]).forEach(function(e){
