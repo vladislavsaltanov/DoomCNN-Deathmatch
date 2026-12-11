@@ -92,6 +92,9 @@ def jobs_info():
         dict(name='Файн-тюн со всеми фиксами фазы B', state='running' if done('runs/dm/corticalloop_delibB/progress.json') and not done('reports/dm/corticalloop_delibB_report.json')
              else ('done' if done('reports/dm/corticalloop_delibB_report.json') else 'queued'),
              detail='selected-BC + balance + stuck + anneal'),
+        dict(name='M1 MapLoop обучение (одометрия + коридоры)', state='done' if done('reports/dm/corticalloop_s3_v6map_report.json')
+             else ('running' if done('runs/dm/corticalloop_s3_v6map/progress.json') else 'queued'),
+             detail='аукc-головы в Stage 3, 4 эпохи'),
         dict(name='Профилирование конвейера (часть B)', state='queued', detail='таймеры по подшагам collect'),
     ]
     # Theoretical progress: track first-seen-running timestamps in a small state file.
@@ -259,6 +262,8 @@ def training_info():
                              'runs/dm/corticalloop_delib/progress.json')
     epochs_b, prog_b = _load_epochs('reports/dm/corticalloop_delibB_report.json',
                                     'runs/dm/corticalloop_delibB/progress.json')
+    epochs_m1, prog_m1 = _load_epochs('reports/dm/corticalloop_s3_v6map_report.json',
+                                      'runs/dm/corticalloop_s3_v6map/progress.json', arm_key='arm_a_map')
     fb_new = rj('reports/dm/slot_diversity_delibA.json') or {}
     fb_old = rj('reports/dm/slot_diversity_best.json') or {}
     probe = rj('reports/dm/probe_disp17_dagger.json') or {}
@@ -280,6 +285,7 @@ def training_info():
                      eta_min=round((total_steps - done_steps) / rate / 60.0, 1) if rate > 0 else None,
                      age_s=age_s)
     return dict(epochs=_epoch_series(epochs), epochs_b=_epoch_series(epochs_b), progress_b=prog_b, eta_b=eta_b,
+                epochs_m1=_epoch_series(epochs_m1), progress_m1=prog_m1,
                 fb_new=fb_new, fb_old=fb_old, probe=probe,
                 ppo_series=_ppo_series(), probes=_probes_info())
 
@@ -383,6 +389,7 @@ button#gtog:hover{background:var(--ink);color:#fff}
   <div class="span3 card" id="mc-fps"></div><div class="span3 card" id="mc-collect"></div>
   <div class="span3 card" id="mc-upd"></div><div class="span3 card" id="mc-mfrags"></div>
   <div class="span12" id="mc-delib-extra" style="margin-top:8px"></div>
+  <div class="span12" id="mc-m1-row" style="margin-top:8px"></div>
   <div class="span12 card" id="mc-probes" style="margin-top:16px"></div>
  </div>
 
@@ -509,16 +516,30 @@ function render(s){
   if(extra){var shown={bc_nav:1,bc_slot_min:1,slot_score_acc:1,slot_sel_entropy:1};
     var titles={bc_sel:'Выбранный план CE',slot_balance:'Баланс селекции',slot_stuck_bce:'Stuck-предиктор',slot_score_loss:'Ошибка скора',
       mf_stuck:'MF stuck',chunk_ce:'След. действия CE',var:'VICReg var',dc:'VICReg dc',cov:'VICReg cov',ttt:'TTT памяти',
-      contract:'Hinge контракции',w_nav_norm:'Сила плана w_nav',mem_distill:'Дистилляция памяти',total:'Тотал лосс',softmin_tau:'Tau softmin'};
+      contract:'Hinge контракции',w_nav_norm:'Сила плана w_nav',mem_distill:'Дистилляция памяти',total:'Тотал лосс',softmin_tau:'Tau softmin',
+      odo_mse:'Одометрия (ход)',egomap_bce:'Коридоры (egomap)'};
     var dirs={bc_sel:'ниже — лучше',slot_balance:'ниже — равномернее',slot_stuck_bce:'ниже — лучше',slot_score_loss:'ниже — лучше',
       mf_stuck:'ниже — лучше',chunk_ce:'ниже — лучше',var:'ниже — лучше',dc:'ниже — лучше',cov:'ниже — лучше',ttt:'ниже — лучше',
-      contract:'ниже — лучше',w_nav_norm:'выше — сильнее план',mem_distill:'ниже — лучше',total:'ниже — лучше',softmin_tau:'anneal 0.5→0.25'};
+      contract:'ниже — лучше',w_nav_norm:'выше — сильнее план',mem_distill:'ниже — лучше',total:'ниже — лучше',softmin_tau:'anneal 0.5→0.25',
+      odo_mse:'ниже — лучше',egomap_bce:'ниже — лучше'};
     var html='<div style="display:grid;grid-template-columns:repeat(12,1fr);column-gap:24px">';
     var keys=Object.keys(ep).filter(function(k){return !shown[k]&&titles[k];});
     keys.forEach(function(k,i){html+='<div class="card" id="mcx-'+k+'" style="grid-column:span 3"></div>';});
     html+='</div>';
     extra.innerHTML=html;
     keys.forEach(function(k){metricCard('mcx-'+k,titles[k],ep[k],f2x,dirs[k]||'');});
+  }
+  var m1row=document.getElementById('mc-m1-row');
+  if(m1row){var em=tr.epochs_m1||{}, pm=tr.progress_m1||{};
+    var showKeys=['bc_nav','odo_mse','egomap_bce','mf_stuck'].filter(function(k){return em[k]&&em[k].length;});
+    var head='<div style="font-weight:700;margin:8px 0 4px">M1 MapLoop (одометрия + коридоры)'+(pm&&pm.epoch?' · идёт: эпоха '+pm.epoch+', шагов '+pm.steps:'')+'</div>';
+    if(showKeys.length){var gh='<div style="display:grid;grid-template-columns:repeat(12,1fr);column-gap:24px">';
+      showKeys.forEach(function(k){gh+='<div class="card" id="m1x-'+k+'" style="grid-column:span 3"></div>';});
+      gh+='</div>'; m1row.innerHTML=head+gh;
+      var t2={bc_nav:'BC nav (M1)',odo_mse:'Одометрия MSE',egomap_bce:'Коридоры BCE',mf_stuck:'MF stuck'};
+      var d2={bc_nav:'ниже — лучше',odo_mse:'ниже — лучше',egomap_bce:'ниже — лучше',mf_stuck:'ниже — лучше'};
+      showKeys.forEach(function(k){metricCard('m1x-'+k,t2[k],em[k],f2x,d2[k]);});
+    } else { m1row.innerHTML=head+'<p class="note">первая эпоха ещё не завершена</p>'; }
   }
   var prb=document.getElementById('mc-probes');
   if(prb){var rows=(s.training||{}).probes||[];var ph='<h3>Офлайн-пробы MAP02 по моделям</h3><div class="dir">lc / stuck AUC — выше лучше</div>';
