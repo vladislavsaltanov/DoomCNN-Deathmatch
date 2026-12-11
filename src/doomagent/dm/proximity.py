@@ -66,6 +66,12 @@ def labels_for_episode(pose, walls, max_d=MAX_D):
     return out
 
 
+def flip_sample(frame, lab):
+    """Horizontal mirror augmentation: frame (H,W) flipped, bearing labels reversed.
+    Exact under world mirror x->-x, heading->180-heading (tested vs raycast)."""
+    return np.ascontiguousarray(frame[:, ::-1]), np.ascontiguousarray(lab[::-1])
+
+
 def _wrap180(d):
     return (d + 180.0) % 360.0 - 180.0
 

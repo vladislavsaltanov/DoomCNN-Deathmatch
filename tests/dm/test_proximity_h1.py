@@ -4,7 +4,7 @@ import numpy as np
 import torch
 
 from doomagent.dm.nav import NavGrid, walls_from_sectors
-from doomagent.dm.proximity import (MAX_D, ProximityEncoder, bearing_offsets,
+from doomagent.dm.proximity import (MAX_D, ProximityEncoder, bearing_offsets, flip_sample,
                                     labels_for_episode, raycast_depths, raycast_depths_seg,
                                     repeatability_detail, repeatability_errors)
 
@@ -12,6 +12,21 @@ from doomagent.dm.proximity import (MAX_D, ProximityEncoder, bearing_offsets,
 ROOM = [(0.0, 128.0, (
     (0.0, 0.0, 100.0, 0.0, True), (100.0, 0.0, 100.0, 100.0, True),
     (100.0, 100.0, 0.0, 100.0, True), (0.0, 100.0, 0.0, 0.0, True)))]
+
+
+def test_flip_sample_mirrors_labels_exactly():
+    # asymmetric fixture: room plus one extra wall block on the east side
+    sectors = ROOM + [(0.0, 128.0, ((70.0, 40.0, 70.0, 60.0, True),))]
+    walls = walls_from_sectors(sectors)
+    pose = np.array([[50.0, 50.0, 10.0]])
+    lab = labels_for_episode(pose, walls)[0]
+    fr = np.arange(240 * 320, dtype=np.float32).reshape(240, 320)
+    ffr, flab = flip_sample(fr, lab)
+    assert np.array_equal(ffr, fr[:, ::-1])
+    # mirrored world: x -> -x, heading -> 180-heading; labels must equal lab reversed
+    mwalls = walls * np.array([-1.0, 1.0, -1.0, 1.0])
+    mlab = labels_for_episode(np.array([[-50.0, 50.0, 170.0]]), mwalls)[0]
+    assert np.allclose(flab, mlab, atol=1e-4)
 
 
 def test_bearing_offsets_span_fov_left_to_right():

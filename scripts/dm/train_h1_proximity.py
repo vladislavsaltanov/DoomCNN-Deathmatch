@@ -8,6 +8,8 @@ numpy eval metric). Bars: held_ep median <=40u, repeatability <=32u, held_map
 import argparse
 import json
 import os
+import pickle
+import re
 import time
 
 import numpy as np
@@ -15,8 +17,9 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
 
+from doomagent.dm.nav import walls_from_sectors
 from doomagent.dm.proximity import (MAX_D, N_BEARINGS, ProximityEncoder, bearing_offsets,
-                                    repeatability_errors)
+                                    flip_sample, raycast_depths_seg, repeatability_detail)
 
 MANIFEST = 'data/dm_h1/manifest.json'
 LAB = 'data/dm_h1/labels'
@@ -39,6 +42,7 @@ class StepDataset(Dataset):
         self.items = []
         self._mm = {}
         self._lab = {}
+        self.rng = np.random.default_rng(1234)
         for i, f in enumerate(files):
             lab = np.load(label_path(group, f), mmap_mode='r')
             self._lab[i] = lab
@@ -53,34 +57,56 @@ class StepDataset(Dataset):
         if i not in self._mm:
             self._mm[i] = frames_mm(f)
         fr = np.ascontiguousarray(self._mm[i][t])
-        return torch.from_numpy(fr[None].astype(np.float32) / 255.0), torch.from_numpy(np.array(self._lab[i][t]))
+        lab = np.array(self._lab[i][t])
+        if self.rng.random() < 0.5:  # exact mirror augmentation (labels reversed)
+            fr, lab = flip_sample(fr, lab)
+            fr = np.ascontiguousarray(fr)
+        return torch.from_numpy(fr[None].astype(np.float32) / 255.0), torch.from_numpy(lab)
+
+
+def _geom_key(variant):
+    m = re.search(r'map(\d+)', str(variant).lower())
+    return 'map' + m.group(1) if m and str(variant).startswith(('obs_', 'newmap_')) else 'map02'
 
 
 def pair_index(files, group):
-    """(file, t, t2) same-life pairs, 1<=t2-t<=30, |dheading|>=15deg."""
+    """(file, t, t2) same-life pairs, t2-t in {2,5,10,20,30}, |dheading|>=5deg;
+    plus per-file segment-id labels (T,16) for same-wall masking of the rep loss."""
     pairs = []
+    seg_by_file = {}
+    walls = {}
     for f in files:
         with np.load(f) as z:
             pose = z['pose'].astype(np.float64)
             first = z['first']
+            variant = str(z['variant']) if 'variant' in z.files else 'base'
+        gk = _geom_key(variant)
+        if gk not in walls:
+            with open(f'data/dm_h1/sectors/{gk}.pkl', 'rb') as fh:
+                walls[gk] = walls_from_sectors(pickle.load(fh))
+        seg_by_file[f] = np.array([raycast_depths_seg(walls[gk], x, y, a)[1]
+                                   for x, y, a in pose], np.int16)
         idx = np.where(first, np.arange(len(first)), 0)
         starts = np.maximum.accumulate(idx)
         for t in range(len(pose) - 1):
-            for k in (5, 10, 20, 30):
+            for k in (2, 5, 10, 20, 30):
                 t2 = t + k
                 if t2 < len(pose) and starts[t2] == starts[t]:
                     dh = abs((pose[t2, 2] - pose[t, 2] + 180) % 360 - 180)
-                    if dh >= 15:
+                    if dh >= 5:
                         pairs.append((f, t, t2))
         del pose
-    return pairs
+    return pairs, seg_by_file
 
 
 def rep_loss_torch(enc, batch, device):
+    """Same-wall consistency: point P from view-1 prediction (detached target),
+    view-2 depth interpolated toward P; masked to bearings whose wall segment
+    agrees from both poses (plan: 'odnoi steny' - one wall from two viewpoints)."""
     offs = torch.tensor(bearing_offsets(), dtype=torch.float32, device=device)
-    (f1, p1, f2, p2) = batch
+    (f1, p1, s1, f2, p2, s2) = batch
     o1, o2 = enc(f1), enc(f2)
-    d1, d2 = o1['depth'], o2['depth']
+    d1, d2 = o1['depth'].detach(), o2['depth']
     wdir = (p1[:, 2:3] + offs[None, :]) * (np.pi / 180.0)
     px = p1[:, 0:1] + d1 * torch.cos(wdir)
     py = p1[:, 1:2] + d1 * torch.sin(wdir)
@@ -94,14 +120,18 @@ def rep_loss_torch(enc, batch, device):
     lo = torch.clamp(torch.floor(f).long(), 0, N_BEARINGS - 2)
     frac = torch.clamp(f - lo.float(), 0, 1)
     interp = d2.gather(1, lo) * (1 - frac) + d2.gather(1, lo + 1) * frac
+    near = torch.clamp(torch.round(f).long(), 0, N_BEARINGS - 1)
+    same_seg = (s1 == s2.gather(1, near)) & (s1 >= 0)
+    mask = ok & same_seg
     err = (interp - dist2).abs()
-    return (err * ok).sum() / ok.sum().clamp(min=1) / 100.0
+    return (err * mask).sum() / mask.sum().clamp(min=1) / 100.0
 
 
 def evaluate(enc, group, device, stride=2):
     enc.eval()
     files = ep_files(group)
     errs, near_errs, rep_all = [], [], []
+    _walls = {}
     false_wall = missed_wall = tot = 0
     with torch.no_grad():
         for f in files:
@@ -123,17 +153,24 @@ def evaluate(enc, group, device, stride=2):
                 with np.load(f) as z:
                     pose = z['pose'].astype(np.float64)
                     first = z['first']
-                sl = slice(None, None, 3)
-                rep_all.append(repeatability_errors(pose[sl], first[sl], preds[sl].astype(np.float64)))
+                    variant = str(z['variant']) if 'variant' in z.files else 'base'
+                gk = _geom_key(variant)
+                if gk not in _walls:
+                    with open(f'data/dm_h1/sectors/{gk}.pkl', 'rb') as fh:
+                        _walls[gk] = walls_from_sectors(pickle.load(fh))
+                segs = np.array([raycast_depths_seg(_walls[gk], x, y, a)[1] for x, y, a in pose])
+                rep_all.append(repeatability_detail(pose, first, preds.astype(np.float64), segs))
     enc.train()
     out = dict(median_err=float(np.median(np.concatenate(errs))) if errs else None,
                median_err_near512=float(np.median(np.concatenate(near_errs))) if near_errs else None,
                false_wall_rate=false_wall / max(tot, 1), missed_wall_rate=missed_wall / max(tot, 1),
                n_rays=int(tot))
     if rep_all:
-        r = np.concatenate(rep_all)
-        out['repeatability_median'] = float(np.median(r)) if len(r) else None
-        out['repeatability_n'] = int(len(r))
+        r = {k: np.concatenate([p[k] for p in rep_all]) for k in rep_all[0]}
+        out['repeatability_median'] = float(np.median(r['err_interp'])) if len(r['err_interp']) else None
+        out['repeatability_n'] = int(len(r['err_interp']))
+        out['repeatability_same_seg_median'] = (float(np.median(r['err_interp'][r['same_seg']]))
+                                                if r['same_seg'].any() else None)
     return out
 
 
@@ -158,25 +195,26 @@ def main():
         ds = StepDataset(ep_files('train'), 'train', stride=2)
         dl = DataLoader(ds, batch_size=args.bs, shuffle=True, num_workers=0)
         print('train samples', len(ds), flush=True)
-        pairs = pair_index(ep_files('train'), 'train')
+        pairs, seg_by_file = pair_index(ep_files('train'), 'train')
         print('rep pairs', len(pairs), flush=True)
         rng = np.random.default_rng(0)
         pair_mm = {}
 
         def pair_batch(n=32):
             pick = [pairs[i] for i in rng.integers(0, len(pairs), n)]
-            frs, poss = [], []
+            frs, poss, segs = [], [], []
             for f, t, t2 in pick:
                 if f not in pair_mm:
                     pair_mm[f] = (frames_mm(f), None)
                     with np.load(f) as z:
                         pair_mm[f] = (pair_mm[f][0], z['pose'].astype(np.float32))
                 mm, pose = pair_mm[f]
-                frs.append((np.ascontiguousarray(mm[t]), pose[t]))
-                frs.append((np.ascontiguousarray(mm[t2]), pose[t2]))
-            frames = torch.from_numpy(np.stack([x[0] for x in frs])[:, None].astype(np.float32) / 255.0).to(device)
-            poss = torch.from_numpy(np.stack([x[1] for x in frs])).to(device)
-            return frames, poss
+                frs.append(np.ascontiguousarray(mm[t])); poss.append(pose[t]); segs.append(seg_by_file[f][t])
+                frs.append(np.ascontiguousarray(mm[t2])); poss.append(pose[t2]); segs.append(seg_by_file[f][t2])
+            frames = torch.from_numpy(np.stack(frs)[:, None].astype(np.float32) / 255.0).to(device)
+            poss_t = torch.from_numpy(np.stack(poss)).to(device)
+            segs_t = torch.from_numpy(np.stack(segs).astype(np.int64)).to(device)
+            return frames, poss_t, segs_t
 
         opt = torch.optim.AdamW(enc.parameters(), lr=args.lr, weight_decay=1e-4)
         total_steps = args.epochs * len(dl)
@@ -192,9 +230,10 @@ def main():
                 hit = lab < MAX_D
                 dloss = (o['depth'] - lab).abs()[hit].mean() / 100.0
                 closs = F.binary_cross_entropy_with_logits(o['conf_logit'], hit.float())
-                frames, poss = pair_batch()
-                rloss = rep_loss_torch(enc, (frames[0::2], poss[0::2], frames[1::2], poss[1::2]), device)
-                loss = dloss + 0.25 * closs + 0.5 * rloss
+                frames, poss, segs_t = pair_batch()
+                rloss = rep_loss_torch(enc, (frames[0::2], poss[0::2], segs_t[0::2],
+                                             frames[1::2], poss[1::2], segs_t[1::2]), device)
+                loss = dloss + 0.25 * closs + 2.0 * rloss
                 opt.zero_grad(); loss.backward()
                 torch.nn.utils.clip_grad_norm_(enc.parameters(), 5.0)
                 opt.step(); sched.step()
