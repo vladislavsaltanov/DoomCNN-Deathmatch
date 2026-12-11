@@ -21,8 +21,13 @@ from doomagent.dm.evaluate import evaluate_plan, summarize
 from doomagent.dm.model import load_model
 from doomagent.variants import Variant
 
-MODES = {'baseline': {}, 'zero_plan': dict(zero_plan=True), 'freeze_memory': dict(frozen_memory=True)}
-WADS = {'map01': 'data/dm/obsidian_dm_v1.wad', 'map02': 'data/dm/obsidian_dm_v1.wad'}
+MODES = {'baseline': {}, 'zero_plan': dict(zero_plan=True), 'freeze_memory': dict(frozen_memory=True),
+         'freeze_hot': dict(freeze_hot=True), 'freeze_cold': dict(freeze_cold=True),
+         'zero_l1': dict(zero_l1=True), 'freeze_topdown': dict(freeze_topdown=True),
+         'shuffle_slots': dict(shuffle_slots=True), 'recall_once': dict(recall_once=True),
+         'zero_aimstrip': dict(zero_aimstrip=True)}
+_WAD = 'data/dm/obsidian_dm_v1.wad'
+WADS = {m: _WAD for m in ('map01', 'map02', 'map17', 'map23', 'map27', 'map31')}
 
 
 class DiagChooser(DMChooser):
@@ -78,7 +83,7 @@ def ci95(vals):
 def run_live(ckpt, k, seeds, mode, map_name, workers, screen=None):
     from dataclasses import replace
     cfg = replace(DM, map=map_name)
-    variant = Variant(f'newmap_{map_name}', pwads=(WADS[map_name],), split='newmap', kind='map')
+    variant = Variant(f'newmap_{map_name}', pwads=(WADS[map_name],), split='newmap', kind='map', doom_map=map_name)
     plan = [(variant, tuple(seeds))]
     model = load_model(ckpt, cfg)
     assert model.loop.rms_rescale is False, 'RMS must be OFF for MS-CCL/v1 live gates'
@@ -184,7 +189,7 @@ def main():
     ap.add_argument('--seed-start', type=int, default=50000)
     ap.add_argument('--n', type=int, default=24)
     ap.add_argument('--mode', choices=tuple(MODES), default='baseline')
-    ap.add_argument('--map', choices=('map01', 'map02'), default='map01')
+    ap.add_argument('--map', choices=tuple(WADS), default='map01')
     ap.add_argument('--workers', type=int, default=1)
     ap.add_argument('--no-z-anchor-pull', action='store_true', help='screen: drop (1-a_c)*Z0 term (Parcae carry)')
     ap.add_argument('--x0-reinject', type=float, default=0.0, help='screen: static X0 re-injection weight s')

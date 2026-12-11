@@ -1,0 +1,60 @@
+{
+  "mode": "freeze_hot",
+  "ckpt": "runs/dm/stage4_v1_ppo2/best.pt",
+  "map": "map17",
+  "K": 4,
+  "contractive_mode": "none",
+  "rms_rescale": false,
+  "workers": 1,
+  "seeds": [
+    51000
+  ],
+  "matches": 1,
+  "frags": 1.0,
+  "frags_ci": [
+    1.0,
+    1.0
+  ],
+  "stuck_share": 0.0009532888465204957,
+  "stuck_ci": [
+    0.001,
+    0.001
+  ],
+  "hits_per_shot": 0.9444444444444444,
+  "kd_total": 1.0,
+  "bad_seeds_ge30": [],
+  "flip_online_mean": 0.1449,
+  "g_mean": null,
+  "p_pre_std_ep_mean": 0.5589,
+  "episodes": [
+    {
+      "seed": 51000,
+      "frags": 1.0,
+      "stuck_share": 0.001,
+      "kd": 1.0,
+      "steps": 1049,
+      "p_pre_std_ep": 0.5588613152503967,
+      "flip_online": 0.14489990467111535,
+      "g_mean": null,
+      "slot_mass_mean": [
+        0.042,
+        0.3343,
+        0.0535,
+        0.313,
+        0.0449,
+        0.1176,
+        0.0429,
+        0.0516
+      ],
+      "slot_mass_min_ep": 0.042048697279068376
+    }
+  ],
+  "screen": {
+    "z_anchor_pull": true,
+    "x0_reinject": 0.0,
+    "retract_target_rms": null,
+    "sample_temp": 0.0,
+    "sample_all_heads": false,
+    "plan_noise_std": 0.0
+  }
+}
