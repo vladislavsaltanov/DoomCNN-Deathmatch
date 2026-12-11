@@ -1,0 +1,10 @@
+{
+  "changed": [
+    "head_fire.weight",
+    "head_fire.bias",
+    "head_weapon.weight",
+    "head_weapon.bias"
+  ],
+  "out": "runs/dm/combat_refit.pt",
+  "parent": "runs/dm/stage4_v1_ppo2/best.pt"
+}
