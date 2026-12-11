@@ -1,0 +1,107 @@
+"""H1 proximity tract (TRILOOP plan §3): own small encoder from the frame -> 16 bearings
+across the 90deg FOV x (wall depth in map units, confidence). Labels are raycast against
+walls_from_sectors geometry from the privileged pose (walls only; sprites never occlude
+a label). Repeatability: one predicted wall point seen from two poses <=30 steps apart
+after a known-heading turn must give the same distance."""
+import math
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+N_BEARINGS = 16
+FOV_DEG = 90.0
+MAX_D = 1024.0
+
+
+def bearing_offsets():
+    # image left -> right; left is heading+ (teacher: left = angle+90, nav.wall_dist)
+    step = FOV_DEG / N_BEARINGS
+    return FOV_DEG / 2 - step / 2 - step * np.arange(N_BEARINGS)
+
+
+def raycast_depths(walls, x, y, angle_deg, max_d=MAX_D):
+    """(16,) distances along the FOV bearings from (x, y, angle_deg); max_d when no wall."""
+    if len(walls) == 0:
+        return np.full(N_BEARINGS, max_d)
+    ang = np.radians(angle_deg + bearing_offsets())          # (16,)
+    dx, dy = np.cos(ang)[:, None], np.sin(ang)[:, None]       # (16, 1)
+    x1, y1, x2, y2 = (walls[:, i][None, :] for i in range(4))
+    ex, ey = x2 - x1, y2 - y1
+    den = dx * ey - dy * ex
+    with np.errstate(divide='ignore', invalid='ignore'):
+        t = ((x1 - x) * ey - (y1 - y) * ex) / den
+        u = ((x1 - x) * dy - (y1 - y) * dx) / den
+    ok = (np.abs(den) > 1e-9) & (t > 0) & (u >= 0) & (u <= 1)
+    t = np.where(ok, t, np.inf)
+    return np.minimum(t.min(axis=1), max_d)
+
+
+def labels_for_episode(pose, walls, max_d=MAX_D):
+    """pose (T,3) x,y,angle_deg -> (T,16) float32 wall distances in map units."""
+    out = np.empty((len(pose), N_BEARINGS), np.float32)
+    for t, (x, y, a) in enumerate(pose):
+        out[t] = raycast_depths(walls, float(x), float(y), float(a), max_d)
+    return out
+
+
+def _wrap180(d):
+    return (d + 180.0) % 360.0 - 180.0
+
+
+def repeatability_errors(pose, first, preds, horizon=30, min_turn_deg=15.0):
+    """Self-consistency errors (units) of predicted wall points across pose pairs."""
+    pose = np.asarray(pose, np.float64)
+    preds = np.asarray(preds, np.float64)
+    offs = bearing_offsets()
+    step = FOV_DEG / N_BEARINGS
+    top = FOV_DEG / 2 - step / 2
+    idx = np.where(np.asarray(first, bool), np.arange(len(first)), 0)
+    starts = np.maximum.accumulate(idx)
+    errs = []
+    for t in range(len(pose)):
+        for k in range(1, horizon + 1):
+            t2 = t + k
+            if t2 >= len(pose) or starts[t2] != starts[t]:
+                continue
+            if abs(_wrap180(pose[t2, 2] - pose[t, 2])) < min_turn_deg:
+                continue
+            if math.hypot(*(pose[t2, :2] - pose[t, :2])) < 1.0:
+                continue
+            wdir = np.radians(pose[t, 2] + offs)
+            px = pose[t, 0] + preds[t] * np.cos(wdir)
+            py = pose[t, 1] + preds[t] * np.sin(wdir)
+            vx, vy = px - pose[t2, 0], py - pose[t2, 1]
+            dist2 = np.hypot(vx, vy)
+            off2 = _wrap180(np.degrees(np.arctan2(vy, vx)) - pose[t2, 2])
+            f = (top - off2) / step
+            ok = (f >= 0) & (f <= N_BEARINGS - 1)
+            if not ok.any():
+                continue
+            lo = np.clip(np.floor(f).astype(int), 0, N_BEARINGS - 2)
+            frac = np.clip(f - lo, 0.0, 1.0)
+            interp = preds[t2, lo] * (1 - frac) + preds[t2, lo + 1] * frac
+            errs.append(np.abs(interp - dist2)[ok])
+    return np.concatenate(errs) if errs else np.empty(0)
+
+
+class ProximityEncoder(nn.Module):
+    """3 conv blocks from the grayscale frame (stack=1) -> per-bearing (depth, conf)."""
+
+    def __init__(self):
+        super().__init__()
+        self.conv = nn.Sequential(
+            nn.Conv2d(1, 32, 7, stride=2, padding=3), nn.BatchNorm2d(32), nn.ReLU(),
+            nn.Conv2d(32, 64, 5, stride=2, padding=2), nn.BatchNorm2d(64), nn.ReLU(),
+            nn.Conv2d(64, 128, 3, stride=2, padding=1), nn.BatchNorm2d(128), nn.ReLU(),
+        )
+        self.feat = nn.Linear(128 * 4, 128)
+        self.head = nn.Linear(128, 2)
+
+    def forward(self, x):
+        h = F.adaptive_avg_pool2d(self.conv(x), (4, N_BEARINGS))   # (B,128,4,16)
+        h = h.permute(0, 3, 1, 2).reshape(x.shape[0], N_BEARINGS, -1)
+        o = self.head(F.relu(self.feat(h)))                        # (B,16,2)
+        depth = (F.softplus(o[..., 0]) * 64.0).clamp(1.0, MAX_D)
+        return dict(depth=depth, conf_logit=o[..., 1])
