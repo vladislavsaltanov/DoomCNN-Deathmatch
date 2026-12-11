@@ -1,0 +1,13 @@
+{
+  "ckpt": "runs/dm/stage4_v1_ppo2_tracker/ppo/step_00251k.pt",
+  "n": 48268,
+  "flip_move_rate": 0.0,
+  "flip_turn_rate": 6.215297919946963e-05,
+  "gate_open_rate": 0.06913483052954339,
+  "flip_move_rate_gateopen": 0.0,
+  "flip_turn_rate_gateopen": 0.0008990110878034162,
+  "dm_max_mean": 0.003122263588011265,
+  "dm_max_p99": 0.052358996123075485,
+  "dt_max_mean": 0.002915490884333849,
+  "dt_max_p99": 0.053296588361263275
+}
