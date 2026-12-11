@@ -1,0 +1,43 @@
+{
+  "descriptor": "heading-canonicalized grid (rotate by -true heading) per-cell 32->16 flatten768 -> MLP128; baseline frozen h_s1",
+  "note": "THE one authorized revival run; bars unchanged; offline only",
+  "results": {
+    "grid_canon": {
+      "thr_train": 0.5300000000000007,
+      "balacc_train": 0.7238140676117776,
+      "balacc_held_at_train_thr": 0.5805145413870246,
+      "balacc_held_best": 0.580604629151609,
+      "thr_held": 0.5200000000000007,
+      "auc_held": 0.607422417254632,
+      "retrieval_tot": 1588,
+      "retrieval_same128_rate": 0.09697732997481108,
+      "retrieval_within64_rate": 0.10516372795969774,
+      "_thr_for_clustering": 0.5300000000000007,
+      "purity128": 0.4945033996314418,
+      "edge_validity": 0.6790780141843972,
+      "n_edge_trav_ge3": 564,
+      "median_clusters": 125.0
+    },
+    "hs1": {
+      "thr_train": 0.5800000000000007,
+      "balacc_train": 0.5844697743148844,
+      "balacc_held_at_train_thr": 0.575966373774924,
+      "balacc_held_best": 0.575966373774924,
+      "thr_held": 0.5800000000000007,
+      "auc_held": 0.5798494705418498,
+      "retrieval_tot": 1588,
+      "retrieval_same128_rate": 0.07682619647355164,
+      "retrieval_within64_rate": 0.07745591939546599,
+      "_thr_for_clustering": 0.5800000000000007,
+      "purity128": 0.4027451229586325,
+      "edge_validity": 0.4251012145748988,
+      "n_edge_trav_ge3": 741,
+      "median_clusters": 97.0
+    }
+  },
+  "pass_bars": {
+    "balacc_held_at_train_thr_ge75": false,
+    "purity128_ge80": false,
+    "edge_validity_ge70": false
+  }
+}
