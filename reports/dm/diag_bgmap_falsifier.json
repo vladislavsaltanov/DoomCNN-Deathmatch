@@ -1,0 +1,50 @@
+{
+  "thresholds": {
+    "thr_match": 0.54,
+    "thr_alloc": 0.39
+  },
+  "heading_action_integration": {
+    "n_lives": 152,
+    "end_of_life_abs_err_deg_med": 80.2623901367187,
+    "end_of_life_abs_err_deg_p90": 80.92353515625017
+  },
+  "heading_search": {
+    "n_events": 352,
+    "median_abs_err_deg_plus": 90.54199218749999,
+    "median_abs_err_deg_minus": 90.24536132812501,
+    "chosen_sign": "minus"
+  },
+  "F0": {
+    "median_nodes_at_300": 4.5,
+    "p10": 3.0,
+    "p90": 7.0
+  },
+  "F1": {
+    "n_nodes_ge5": 494,
+    "median_spread_u": 257.30838117048023,
+    "frac_nodes_le350": 0.6356275303643725,
+    "frac_assign_within64u": 0.10048094862971102
+  },
+  "F2": {
+    "validity_weighted": 0.3671970624235006,
+    "n_edge_traversals_ge3": 1634
+  },
+  "F3": {
+    "retrieval_node_match_300u": 0.4408921933085502,
+    "n_300u": 1345,
+    "retrieval_node_match_64u": 0.6109510086455331,
+    "n_64u": 694
+  },
+  "F6": {
+    "retrieval_direction_acc": 0.29417989417989415,
+    "n": 2835,
+    "majority_baseline": 0.2768959435626102,
+    "shuffled_acc": 0.29417989417989415
+  },
+  "pass_bars": {
+    "F0_8_48": false,
+    "F1_coarse": false,
+    "F2_ge85": false,
+    "F6_ge60_and_plus15": false
+  }
+}

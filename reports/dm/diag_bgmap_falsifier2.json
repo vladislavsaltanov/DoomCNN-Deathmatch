@@ -1,0 +1,45 @@
+{
+  "descriptor": "frozen h_s1 L2 (384d), no training",
+  "thresholds": {
+    "thr_match": 0.45000000000000057,
+    "thr_alloc": 0.3000000000000006,
+    "calib_bal_acc": 0.6469696744339779
+  },
+  "heading_action_integration": {
+    "per_step_median_abs_err_deg": 0.0012207031249647888,
+    "frac_steps_below_1deg": 0.9937442846454402
+  },
+  "F0": {
+    "median_nodes_at_300": 7.0,
+    "p10": 4.0,
+    "p90": 9.0
+  },
+  "F1": {
+    "n_nodes_ge5": 864,
+    "median_spread_u": 193.1812835666725,
+    "frac_nodes_le350": 0.6759259259259259,
+    "frac_assign_within64u": 0.12682633239249544
+  },
+  "F2": {
+    "validity_weighted": 0.4199799532241898,
+    "n_edge_traversals_ge3": 2993
+  },
+  "F3": {
+    "retrieval_node_match_300u": 0.3338289962825279,
+    "n_300u": 1345,
+    "retrieval_node_match_64u": 0.4956772334293948,
+    "n_64u": 694
+  },
+  "F6": {
+    "retrieval_direction_acc": 0.3453629878304658,
+    "n": 2383,
+    "majority_baseline": 0.31389005455308433,
+    "donor_shuffled_acc": 0.2896551724137931
+  },
+  "pass_bars": {
+    "F0_8_48": false,
+    "F1_coarse": false,
+    "F2_ge85": false,
+    "F6_ge60_and_plus15": false
+  }
+}
