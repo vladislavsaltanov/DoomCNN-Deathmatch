@@ -1,0 +1,26 @@
+{
+  "n_pairs": 7574,
+  "n_pos": 1521,
+  "heading_aligned_frac": 0.304,
+  "auc_z48": 0.6829,
+  "auc_z48_aligned": 0.814,
+  "recall_z48": {
+    "anchors": 733,
+    "r1": 0.4652,
+    "r5": 0.5498
+  },
+  "auc_z48max": 0.6778,
+  "auc_z48max_aligned": 0.8148,
+  "recall_z48max": {
+    "anchors": 733,
+    "r1": 0.4802,
+    "r5": 0.5525
+  },
+  "auc_h": 0.7574,
+  "auc_h_aligned": 0.857,
+  "recall_h": {
+    "anchors": 733,
+    "r1": 0.4925,
+    "r5": 0.5662
+  }
+}
