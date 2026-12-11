@@ -41,8 +41,10 @@ Anti-goals (kill criteria):
   memory causality (DAgger fine-tune RED). All parent weights stay frozen in stages 1–2;
   the residual is zero-init so stage-1 start = exactly the 401k policy.
 - **Default off.** New mode behind a flag (`tracker_on`, default False): old checkpoints load
-  and behave bit-identically (unit test). Tracker params are registered modules, so they ride
-  the existing save_model format automatically.
+  and behave bit-identically (unit test). Saving tracker params is automatic (state_dict), but
+  loading is **not** (builder-check correction): `load_model` strict-loads, `net_from_state`
+  builds a plain model, `init_from` whitelists prefixes, and the live `DMChooser` rebuilds and
+  strict-loads — all four paths get the tracker-aware treatment in the resolutions section below.
 - **Graph-safe.** Tracker ops are dense tensor ops inside the loop forward; no data-dependent
   Python control flow on GPU tensors; the T=1 CUDA-graph contract (`collect_diag=False`) must
   still hold (extend existing graph tests).
@@ -112,7 +114,8 @@ from stage-1/parent critic as available). New freeze option in the PPO path (`--
 inverse of `--freeze-system1` semantics; builder implements minimally in `dm_ppo.py`/`ppo.py`).
 Prior-KL anchor to the stage-1 reference model (existing mechanism) prevents drift.
 Settings: ~200–300k steps, temp 0.5, lr 5e-6 actor / 3e-4 critic, rewards identical to PPO-2,
-warp-p 0 (tracker is the variable; warp already evaluated in PPO-2), `--no-eval` +
+warp-p 0.5 kept identical to PPO-2 (builder-check corrected: isolate the tracker variable;
+rewards/prior/temp read from PPO-2's `config.json`/`.cmd`, NOT `PPOCfg()` defaults), `--no-eval` +
 external snapshot watcher from PPO-2 reused for step selection.
 Gates: same screening protocol as PPO-2 (spaced snapshots MAP01-24 w2 → serial confirmatory
 baseline24 + freeze12 → fresh48). Success: beats 401k on frags at gate+fresh paired, or equal
@@ -132,6 +135,40 @@ frags with stuck < 0.41%/0.71% and zero bad seeds. Else 401k remains best and tr
   prefer decays ≤0.97 or accept constructor bias; builder measures grouped-CV with chunking identical to training.
 - Distribution shift: tracker was probed on BC/DAgger student states; on 401k live states the
   signal may shift — stage 0 + stage 1b exist precisely to catch this before PPO money is spent.
+
+## Builder-check resolutions (2026-12-11, supersede conflicting lines above)
+
+Fresh builder-check (subagent, read doc + code + data) raised 5 questions; resolutions:
+
+1. **Registration/loading (builder call).** Always-register `trk_*` modules. `net_from_state`
+   infers `tracker_on` from `trk_*` key presence. Load paths (`load_model`, `init_from`,
+   live `DMChooser` rebuild, PPO prior load) tolerate **missing `trk_*` only** (zero/identity
+   init) and stay strict otherwise; `init_from` allowlist gains `trk_.`. Enabled-ness persists
+   through checkpoints (no CLI-only state); an explicit CLI scale override may exist for screens.
+2. **Stage-2 trainable set (builder call).** Trainable = `trk_res` (+ any residual-scale param)
+   + `value_head`. The critic **is** `value_head` (inside CorticalLoop, already trained in 401k,
+   inherited unchanged through stage 1) → warm start, critic-only warmup cut to 4096 steps.
+   Detector heads (`trk_stuck`/`trk_disp`/`trk_bot`) frozen in stage 2.
+3. **Bot gate (in, per P1 sketch).** Labels verified present (`bot_visible`, `enemy_x` in all 46
+   dagger npz). Gate = `σ(trk_stuck)·(1−σ(trk_bot))`, **detached in both stages** — stage-2 RL
+   shapes only the residual, never the detector semantics (PPO update has no supervised
+   stuck/bot loss, so an attached gate would receive only reward gradient and corrupt meaning).
+4. **Resets (builder call).** Tracker EMA + stored prev-z0 summary reset on `life_reset`
+   (`first|respawn|match_first`, Δz0 = 0 on the reset step) — not match-only like `W_cold`.
+   Disp17 loss masked within-life; stuck uses the existing 35-step/`compute_positional_stuck`
+   label as provided. EMA bank may span the 35-step horizon (decays to 0.99 permitted).
+5. **Cache provenance (verified by measurement).** All 75 non-loop/mem/w_nav/value/aux tensors
+   are **byte-identical** between stage4 parent `best.pt` and PPO-2 401k (hash check 2026-12-11),
+   so cached z0/m0/h_s1 measure live 401k features. No re-recording needed.
+
+Corrections folded in: the residual must execute on **four** paths (BC cache decode, PPO update
+decode, live eval decode, and the PPO collector CUDA graph's `decode_all_turn_logits_step` —
+a decode-only seam would desync collection vs update logp); tracker state fields must be added
+to every hand-enumerated plumbing site (`detach`, `copy_from_`, `init_state`, three state
+constructors), not just the `fields()`-generic ones, with a tracker-on graph-vs-eager output
+equality test (the `copy_from_` omission trap freezes EMA inside the graph silently);
+stage-2 rewards = PPO-2 CLI overrides (frag 1.4, stuck −0.025, damage 0.0075, item 0.01,
+explore 0.01, linger −0.005, territory −0.015, blind_fire −0.002, region 0.15, region_stay −0.01).
 
 ## Builder's remaining choices (not partner decisions)
 Exact EMA decays/dims and feature concat; gate detach on/off (default detached); BC loss weights
