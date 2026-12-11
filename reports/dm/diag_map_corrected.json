@@ -1,0 +1,21 @@
+{
+  "n_test_eps": 15,
+  "threshold": 17.79,
+  "variants": {
+    "realistic": {
+      "drift100_med": 164.7,
+      "drift300_med": 669.6,
+      "drift_end_med": 395.4,
+      "visited_iou": 0.1553,
+      "visited_iou128": 0.3818
+    },
+    "oracle": {
+      "drift100_med": 164.7,
+      "drift300_med": 669.6,
+      "drift_end_med": 337.7,
+      "visited_iou": 0.1772,
+      "visited_iou128": 0.4084
+    }
+  },
+  "note": "oracle snap uses keyframe TRUE pose (upper bound); realistic snaps to its estimated pose"
+}
