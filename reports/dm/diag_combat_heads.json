@@ -1,0 +1,41 @@
+{
+  "current": {
+    "fire_balacc": 0.7765381450797191,
+    "fire_f1": 0.47931930985582605,
+    "fire_agree": 0.8600113987922668,
+    "fire_recall_on_teacher": 0.6733067631721497,
+    "weapon_agree": 0.9879900217056274,
+    "hit_event_fire_recall": 0.7649918794631958,
+    "n_te": 15737
+  },
+  "refit_h": {
+    "fire_balacc": 0.7907061002470804,
+    "fire_f1": 0.6639912440715068,
+    "fire_agree": 0.9414754509925842,
+    "fire_recall_on_teacher": 0.6042496562004089,
+    "weapon_agree": 0.9891338348388672,
+    "hit_event_fire_recall": 0.3225283622741699,
+    "n_te": 15737
+  },
+  "concat_hp": {
+    "fire_balacc": 0.8141888679325748,
+    "fire_f1": 0.6952212389380531,
+    "fire_agree": 0.9452881217002869,
+    "fire_recall_on_teacher": 0.6520584225654602,
+    "weapon_agree": 0.9890702962875366,
+    "hit_event_fire_recall": 0.34359803795814514,
+    "n_te": 15737
+  },
+  "residual_ppre": {
+    "fire_balacc": 0.8001566451034687,
+    "fire_f1": 0.657439446366782,
+    "fire_agree": 0.9370908737182617,
+    "fire_recall_on_teacher": 0.6308100819587708,
+    "weapon_agree": 0.9893245100975037,
+    "hit_event_fire_recall": 0.34359803795814514,
+    "n_te": 15737
+  },
+  "pass": true,
+  "best_variant": "concat_hp",
+  "elapsed_s": 3.7
+}
