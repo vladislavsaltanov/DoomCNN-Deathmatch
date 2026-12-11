@@ -1,0 +1,42 @@
+{
+  "descriptor": "grid per-cell 32->16 flatten768 -> MLP128 (no spatial pool); baseline frozen h_s1",
+  "results": {
+    "grid": {
+      "thr_train": 0.6800000000000008,
+      "balacc_train": 0.8631911314984709,
+      "balacc_held_at_train_thr": 0.6712452956989248,
+      "balacc_held_best": 0.699869623655914,
+      "thr_held": 0.5200000000000007,
+      "auc_held": 0.7757393313172043,
+      "retrieval_tot": 1588,
+      "retrieval_same128_rate": 0.12153652392947104,
+      "retrieval_within64_rate": 0.1265743073047859,
+      "_thr_for_clustering": 0.6800000000000008,
+      "purity128": 0.638368176907924,
+      "edge_validity": 0.8006134969325154,
+      "n_edge_trav_ge3": 326,
+      "median_clusters": 217.0
+    },
+    "hs1": {
+      "thr_train": 0.5400000000000007,
+      "balacc_train": 0.6404442551580541,
+      "balacc_held_at_train_thr": 0.6153766341910234,
+      "balacc_held_best": 0.6220885169456242,
+      "thr_held": 0.5800000000000007,
+      "auc_held": 0.6427341993504871,
+      "retrieval_tot": 1588,
+      "retrieval_same128_rate": 0.07682619647355164,
+      "retrieval_within64_rate": 0.07745591939546599,
+      "_thr_for_clustering": 0.5400000000000007,
+      "purity128": 0.34784266378598205,
+      "edge_validity": 0.36145733461169705,
+      "n_edge_trav_ge3": 1043,
+      "median_clusters": 64.0
+    }
+  },
+  "pass_bars": {
+    "balacc_held_at_train_thr_ge75": false,
+    "purity128_ge80": false,
+    "edge_validity_ge70": true
+  }
+}
