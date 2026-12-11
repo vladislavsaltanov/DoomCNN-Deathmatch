@@ -1,0 +1,47 @@
+{
+  "current": {
+    "turn_agree": 0.39308634400367737,
+    "turn_agree_hitwin": 0.4523291289806366,
+    "n_hitwin": 2297,
+    "turn_agree_stuckwin": 0.3788476586341858,
+    "fire_recall_on_teacher": 0.6733068227767944
+  },
+  "refit_turn": {
+    "turn_agree": 0.5515663623809814,
+    "turn_agree_hitwin": 0.5968654751777649,
+    "n_hitwin": 2297,
+    "turn_agree_stuckwin": 0.5840567946434021,
+    "fire_recall_on_teacher": 0.6733068227767944
+  },
+  "refit_hitweighted": {
+    "turn_agree": 0.5502954721450806,
+    "turn_agree_hitwin": 0.5973008275032043,
+    "n_hitwin": 2297,
+    "turn_agree_stuckwin": 0.580110490322113,
+    "fire_recall_on_teacher": 0.6733068227767944
+  },
+  "centering_relabel": {
+    "turn_agree": 0.11005908995866776,
+    "turn_agree_hitwin": 0.16543316841125488,
+    "n_hitwin": 2297,
+    "turn_agree_stuckwin": 0.026835042983293533,
+    "fire_recall_on_teacher": 0.6733068227767944
+  },
+  "concat_turn": {
+    "turn_agree": 0.5655461549758911,
+    "turn_agree_hitwin": 0.6186330318450928,
+    "n_hitwin": 2297,
+    "turn_agree_stuckwin": 0.6314127445220947,
+    "fire_recall_on_teacher": 0.6733068227767944
+  },
+  "residual_ppre": {
+    "turn_agree": 0.4596174359321594,
+    "turn_agree_hitwin": 0.5420113205909729,
+    "n_hitwin": 2297,
+    "turn_agree_stuckwin": 0.33622729778289795,
+    "fire_recall_on_teacher": 0.6733068227767944
+  },
+  "pass": true,
+  "best_variant": "concat_turn",
+  "elapsed_s": 3.9
+}
