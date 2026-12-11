@@ -1,0 +1,21 @@
+{
+  "results": {
+    "direct": {
+      "all": 0.6519,
+      "front": 0.7515,
+      "back": 0.5522
+    },
+    "map": {
+      "all": 0.614,
+      "front": 0.6582,
+      "back": 0.5699
+    },
+    "both": {
+      "all": 0.6578,
+      "front": 0.7349,
+      "back": 0.5806
+    }
+  },
+  "n_test_eps": 15,
+  "note": "egomap rows 0-3 treated as front half (assumed); map reads use estimated poses only"
+}
