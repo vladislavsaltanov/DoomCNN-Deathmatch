@@ -1,0 +1,42 @@
+{
+  "folds": "01",
+  "epochs": 2,
+  "lr": 5e-05,
+  "ckpt": "runs/dm/stage4_v1_ppo2/best.pt",
+  "history": [
+    {
+      "ce": 5.92891605188187,
+      "bce_stuck": 0.4658597592311754,
+      "bce_bot": 0.5346398418395983,
+      "mse_disp": 10.95953210056095,
+      "n": 1.0,
+      "epoch": 1
+    },
+    {
+      "ce": 5.893259944046465,
+      "bce_stuck": 0.14864050732690656,
+      "bce_bot": 0.35049749110786216,
+      "mse_disp": 1.8943782950353645,
+      "n": 1.0,
+      "epoch": 2
+    }
+  ],
+  "gates": {
+    "stuck_auc": 0.8297278641437064,
+    "bot_auc": 0.9402882801727502,
+    "disp_r2": 0.2925110459327698,
+    "agree_blocked_tracker": 0.12075769534333071,
+    "agree_nonblocked_tracker": 0.1188666205943331,
+    "n_blocked": 1267,
+    "n_nonblocked": 14470,
+    "res_mag_bot_visible": 0.27107301354408264,
+    "res_mag_blocked": 4.325585842132568,
+    "agree_blocked_parent": 0.11681136543014996,
+    "agree_nonblocked_parent": 0.11713890808569453,
+    "agree_blocked_delta": 0.003946329913180752,
+    "agree_nonblocked_delta": 0.001727712508638568
+  },
+  "equiv_max_diff": 0.0,
+  "elapsed_s": 224.8,
+  "gate_pass": false
+}

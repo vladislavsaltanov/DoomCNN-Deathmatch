@@ -1,0 +1,50 @@
+{
+  "folds": "all",
+  "epochs": 3,
+  "lr": 0.0003,
+  "ckpt": "runs/dm/stage4_v1_ppo2/best.pt",
+  "history": [
+    {
+      "ce": 6.013075316729753,
+      "bce_stuck": 0.18537460323404742,
+      "bce_bot": 0.32760857503263163,
+      "mse_disp": 2.6260046522183362,
+      "n": 1.0,
+      "epoch": 1
+    },
+    {
+      "ce": 5.928776490996556,
+      "bce_stuck": 0.07051716245404781,
+      "bce_bot": 0.2615754149649862,
+      "mse_disp": 0.7744852431536908,
+      "n": 1.0,
+      "epoch": 2
+    },
+    {
+      "ce": 5.916194985236614,
+      "bce_stuck": 0.06117262842811159,
+      "bce_bot": 0.24459463970413417,
+      "mse_disp": 0.7100503345497741,
+      "n": 1.0,
+      "epoch": 3
+    }
+  ],
+  "gates": {
+    "stuck_auc": 0.9886138606785908,
+    "bot_auc": 0.9671671273611175,
+    "disp_r2": 0.7724883556365967,
+    "agree_blocked_tracker": 0.13122509960159362,
+    "agree_nonblocked_tracker": 0.12747446443098617,
+    "n_blocked": 4016,
+    "n_nonblocked": 44252,
+    "res_mag_bot_visible": 0.07151485234498978,
+    "res_mag_blocked": 69.8447036743164,
+    "agree_blocked_parent": 0.08764940239043825,
+    "agree_nonblocked_parent": 0.12702250745729007,
+    "agree_blocked_delta": 0.04357569721115537,
+    "agree_nonblocked_delta": 0.00045195697369609933
+  },
+  "equiv_max_diff": 0.0,
+  "elapsed_s": 581.4,
+  "gate_pass": true
+}
