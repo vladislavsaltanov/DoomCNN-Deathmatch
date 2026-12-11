@@ -80,6 +80,7 @@ class PPOCfg:
     xray_every: int = 0          # write xray_latest.* every N updates for scripts/dm/xray_server.py --mode watch
     cuda_graph: bool = True      # CorticalLoop T=1 CUDA Graph rollout (disable with --no-cuda-graph)
     freeze_system1: bool = False  # CorticalLoop: freeze System 1 in PPO (Stage 4 start from BC)
+    freeze_parent: bool = False  # CorticalLoop tracker stage 2: train only trk_res + value_head
     plan_gate_lr_mult: float = 50.0  # the plan valve gets its own Adam group at lr * this
     max_grad: float = 0.5
     target_kl: float = 0.03      # an update stops its epochs past this KL
@@ -820,6 +821,16 @@ def _effective_reward(pc, reward):
     return {**REWARD, **shaping, **(reward or {})}
 
 
+def freeze_parent_params(model) -> list[str]:
+    """[Command] Tracker stage 2: train only the escape residual (trk_res) + value_head."""
+    trainable = []
+    for n, p in model.named_parameters():
+        p.requires_grad_(n.startswith('trk_res.') or n.startswith('value_head.'))
+        if p.requires_grad:
+            trainable.append(n)
+    return trainable
+
+
 def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, variants=None, arch='dmnet',
         plan_gate=False, decoupled_plan=False, d_fast=None, fastloop_v6=False):
     # PPO from init (a save_model .pt; None: a fresh M1 with every head, PPO from scratch) into folder out;
@@ -889,6 +900,12 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         n_train = sum(p.numel() for p in model.parameters() if p.requires_grad)
         n_all = sum(p.numel() for p in model.parameters())
         print(f'freeze_system1: froze {len(frozen_names)} groups; trainable {n_train}/{n_all}', flush=True)
+    if pc.freeze_parent:
+        assert not pc.freeze_system1, '--freeze-parent and --freeze-system1 are mutually exclusive'
+        _names = freeze_parent_params(model)
+        _n_train = sum(p.numel() for p in model.parameters() if p.requires_grad)
+        _n_all = sum(p.numel() for p in model.parameters())
+        print(f'freeze_parent: trainable {_n_train}/{_n_all} ({len(_names)} tensors: trk_res + value_head)', flush=True)
     opt_a = torch.optim.Adam(policy_param_groups(model, pc.plan_gate_lr_mult), lr=pc.lr)
     _critic_params = model.value_head.parameters() if getattr(model, 'arch', '') == 'corticalloop' else critic.parameters()
     opt_c = torch.optim.Adam(_critic_params, lr=pc.critic_lr)

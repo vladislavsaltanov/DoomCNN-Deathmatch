@@ -148,6 +148,20 @@ def test_tracker_off_save_strips_trk_keys(tmp_path):
     assert m2.tracker_on is False
 
 
+def test_freeze_parent_trainable_set():
+    from doomagent.dm.ppo import PPOCfg, freeze_parent_params
+    pc = PPOCfg(freeze_parent=True)
+    assert pc.freeze_parent is True
+    m = CorticalLoop(tracker_on=True)
+    freeze_parent_params(m)
+    trainable = {n for n, p in m.named_parameters() if p.requires_grad}
+    assert trainable
+    assert all(n.startswith('trk_res.') or n.startswith('value_head.') for n in trainable)
+    assert any(n.startswith('trk_res.') for n in trainable)
+    assert any(n.startswith('value_head.') for n in trainable)
+    assert not any(n.startswith('trk_head') for n in trainable)
+
+
 def test_init_from_tracker_and_old_states():
     from doomagent.dm.model import init_from
     torch.manual_seed(0)
