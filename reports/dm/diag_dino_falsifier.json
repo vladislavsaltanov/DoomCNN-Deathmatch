@@ -1,0 +1,43 @@
+{
+  "descriptor": "frozen DINOv2 ViT-B/14 via torch.hub; primary=GeM(p=3) patch tokens (AnyLoc-style), secondary=CLS",
+  "note": "Tier-1 arxiv scan falsifier; bars unchanged; offline only",
+  "results": {
+    "gem": {
+      "thr_train": 0.9700000000000011,
+      "balacc_train": 0.5666066195709053,
+      "balacc_held_at_train_thr": 0.5727172725721112,
+      "balacc_held_best": 0.5727172725721112,
+      "thr_held": 0.9700000000000011,
+      "auc_held": 0.6003119417420493,
+      "retrieval_tot": 1588,
+      "retrieval_same128_rate": 0.13727959697732997,
+      "retrieval_within64_rate": 0.1429471032745592,
+      "_thr_for_clustering": 0.9700000000000011,
+      "purity128": 0.40967147486814515,
+      "edge_validity": 0.6969072164948453,
+      "n_edge_trav_ge3": 485,
+      "median_clusters": 104.0
+    },
+    "cls": {
+      "thr_train": 0.880000000000001,
+      "balacc_train": 0.5819383561643836,
+      "balacc_held_at_train_thr": 0.5707064828994385,
+      "balacc_held_best": 0.5742237536157904,
+      "thr_held": 0.870000000000001,
+      "auc_held": 0.5929035222052068,
+      "retrieval_tot": 1588,
+      "retrieval_same128_rate": 0.10642317380352645,
+      "retrieval_within64_rate": 0.11020151133501259,
+      "_thr_for_clustering": 0.880000000000001,
+      "purity128": 0.5605896930800025,
+      "edge_validity": 0.805464480874317,
+      "n_edge_trav_ge3": 915,
+      "median_clusters": 205.0
+    }
+  },
+  "pass_bars": {
+    "balacc_held_at_train_thr_ge75": false,
+    "purity128_ge80": false,
+    "edge_validity_ge70": false
+  }
+}
