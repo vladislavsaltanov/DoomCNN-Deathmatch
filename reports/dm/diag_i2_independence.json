@@ -1,0 +1,18 @@
+{
+  "walkability": {
+    "auc_A_hs1": 0.8109213381710029,
+    "auc_B_z0cell": 0.6591553513168492,
+    "auc_fusion": 0.8125629865138801,
+    "resid_corr": 0.8083249443543886,
+    "n_cells_held": 755376
+  },
+  "depth_mae": {
+    "A_hs1": 0.035466790199279785,
+    "B_z0cell": 0.050780341029167175
+  },
+  "bars": {
+    "B_ge_A_plus05": false,
+    "fusion_ge_max_plus05": false,
+    "resid_corr_lt05": false
+  }
+}
