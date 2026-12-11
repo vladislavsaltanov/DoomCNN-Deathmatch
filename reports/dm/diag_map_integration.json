@@ -1,0 +1,20 @@
+{
+  "n_test_eps": 15,
+  "cell_units": 32.0,
+  "variants": {
+    "mlp": {
+      "drift100_med": 164.7,
+      "drift300_med": 413.0,
+      "drift_end_med": 348.4,
+      "visited_iou": 0.1484,
+      "visited_iou128": 0.3769
+    },
+    "act_only": {
+      "drift100_med": 583.6,
+      "drift300_med": 841.8,
+      "drift_end_med": 738.3,
+      "visited_iou": 0.0688,
+      "visited_iou128": 0.1787
+    }
+  }
+}
