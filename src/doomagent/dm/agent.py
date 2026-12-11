@@ -174,7 +174,7 @@ class DMChooser:
             dev = pick_device()
             m = net_from_state(self.state, self.cfg, self.memory)
             _missing = [k for k in m.state_dict() if k not in self.state]
-            if _missing and all(k.startswith('trk_') for k in _missing):
+            if _missing and all(k.startswith('trk_') or k.startswith('aim_res.') for k in _missing):
                 m.load_state_dict(self.state, strict=False)
             else:
                 m.load_state_dict(self.state)

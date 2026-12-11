@@ -944,6 +944,7 @@ class CorticalLoop(nn.Module):
         num_loops: int = 4,
         contractive_mode: str = 'none',
         tracker_on: bool = False,
+        aim_on: bool = False,
     ):
         super().__init__()
         self.cfg = cfg
@@ -979,6 +980,7 @@ class CorticalLoop(nn.Module):
         self.s1_logit_drop_p = 0.0
         self.tracker_on = bool(tracker_on)
         self.trk_scale = 1.0
+        self.aim_on = bool(aim_on)
 
         self.last_diag: dict = {}
         self.last_xray: dict = {}
@@ -1038,6 +1040,10 @@ class CorticalLoop(nn.Module):
         self.trk_res = nn.Linear(128, D_NAV)
         nn.init.zeros_(self.trk_res.weight)
         nn.init.zeros_(self.trk_res.bias)
+        # Aim-turn residual (always registered; active only when aim_on): Linear(p_pre -> turn logits).
+        self.aim_res = nn.Linear(D_LOOP, HEAD_SIZES[1])
+        nn.init.zeros_(self.aim_res.weight)
+        nn.init.zeros_(self.aim_res.bias)
 
         if self.aux_on:
             self.aux = nn.Linear(SWA_DIM, sum(AUX_SIZES.values()))
@@ -1609,6 +1615,8 @@ class CorticalLoop(nn.Module):
             lg_turn = lg_turn + delta_turn
         if trk_dturn is not None:
             lg_turn = lg_turn + trk_dturn.to(lg_turn.dtype)
+        if self.aim_on and not zp and p_pre is not None:
+            lg_turn = lg_turn + self.aim_res(p_pre.to(lg_turn.dtype))
 
         # Invariant 3: combat heads depend strictly on h_s1.
         lg_fire = self.head_fire(h_s1)
@@ -1651,6 +1659,8 @@ class CorticalLoop(nn.Module):
         if trk_dturn is not None:
             dt = trk_dturn[:, 0] if trk_dturn.ndim == 3 else trk_dturn
             lg_turn_all = lg_turn_all + dt.to(lg_turn_all.dtype).unsqueeze(1)
+        if self.aim_on and not zp and p_pre is not None:
+            lg_turn_all = lg_turn_all + self.aim_res(pp.to(h.dtype)).unsqueeze(1)
 
         lg_fire = self.head_fire(h)
         lg_weapon = self.head_weapon(h)

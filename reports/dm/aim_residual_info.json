@@ -1,0 +1,10 @@
+{
+  "changed": [
+    "aim_res.weight",
+    "aim_res.bias"
+  ],
+  "out": "runs/dm/aim_residual.pt",
+  "parent": "runs/dm/stage4_v1_ppo2/best.pt",
+  "train_agree_parent": 0.39216458797454834,
+  "train_agree_patched": 0.49347394704818726
+}
