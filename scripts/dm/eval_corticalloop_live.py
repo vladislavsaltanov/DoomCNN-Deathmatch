@@ -200,7 +200,7 @@ def main():
     ap.add_argument('--offline', action='store_true')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
-    assert shutil.disk_usage('C:/').free >= 8 * (1024 ** 3)
+    assert shutil.disk_usage('.').free >= 8 * (1024 ** 3)  # project drive (E:), not C:
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.benchmark = False
     torch.use_deterministic_algorithms(True)
