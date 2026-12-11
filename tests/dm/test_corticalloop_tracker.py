@@ -116,3 +116,44 @@ def test_decode_logits_trk_kwargs():
     assert torch.equal(base, zero)
     assert torch.allclose(shifted[..., :9], base[..., :9] + dm)
     assert torch.allclose(shifted[..., 9:24], base[..., 9:24] + dt)
+
+
+def test_tracker_ckpt_roundtrip(tmp_path):
+    from doomagent.dm.model import load_model, save_model
+    torch.manual_seed(0)
+    m = CorticalLoop(tracker_on=True).eval()
+    with torch.no_grad():
+        m.trk_res.weight.fill_(0.01)
+    p = str(tmp_path / 'trk.pt')
+    save_model(m, p)
+    m2 = load_model(p, map_location='cpu')
+    assert m2.tracker_on is True
+    assert torch.equal(m2.trk_res.weight, m.trk_res.weight)
+    g = torch.Generator().manual_seed(3)
+    h_s1 = torch.randn(2, 3, m.hidden, generator=g)
+    p_pre = torch.randn(2, 3, m.d_plan, generator=g)
+    with torch.no_grad():
+        assert torch.equal(m.decode_logits(h_s1, p_pre=p_pre), m2.decode_logits(h_s1, p_pre=p_pre))
+
+
+def test_tracker_off_save_strips_trk_keys(tmp_path):
+    from doomagent.dm.model import load_model, save_model
+    torch.manual_seed(0)
+    m = CorticalLoop(tracker_on=False).eval()
+    p = str(tmp_path / 'plain.pt')
+    save_model(m, p)
+    d = torch.load(p, map_location='cpu')
+    assert not any(k.startswith('trk_') for k in d['state'])
+    m2 = load_model(p, map_location='cpu')
+    assert m2.tracker_on is False
+
+
+def test_init_from_tracker_and_old_states():
+    from doomagent.dm.model import init_from
+    torch.manual_seed(0)
+    src = CorticalLoop(tracker_on=True)
+    dst = CorticalLoop(tracker_on=True)
+    init_from(dst, src.state_dict())
+    assert torch.equal(dst.trk_head[0].weight, src.trk_head[0].weight)
+    plain = CorticalLoop(tracker_on=False)
+    init_from(dst, plain.state_dict())  # missing trk_* tolerated (fresh trk weights kept)
