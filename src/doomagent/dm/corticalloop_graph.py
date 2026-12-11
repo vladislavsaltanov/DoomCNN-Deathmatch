@@ -121,7 +121,7 @@ class CorticalLoopRolloutGraph:
             self._capture()
 
     def _step_into_buffers(self) -> None:
-        h_s1, p_pre, next_st, _, _, _trk_dm, _trk_dt, _trk_aux = self.model.encode_trunk(
+        h_s1, p_pre, next_st, _, _, trk_dm, trk_dt, _trk_aux = self.model.encode_trunk(
             self.in_frame_u8.unsqueeze(1),
             self.in_vec.unsqueeze(1),
             state=self.state_curr,
@@ -132,7 +132,7 @@ class CorticalLoopRolloutGraph:
             collect_diag=False,
         )
         lg_m, lg_ta, lg_f, lg_w, val = self.model.decode_all_turn_logits_step(
-            h_s1, p_pre=p_pre, zero_plan=self.zero_plan,
+            h_s1, p_pre=p_pre, zero_plan=self.zero_plan, trk_dmove=trk_dm, trk_dturn=trk_dt,
         )
         self.out_packed.copy_(torch.cat([lg_m, lg_ta.reshape(self.batch_size, -1), lg_f, lg_w, val], dim=-1))
         self.state_curr.copy_from_(next_st)

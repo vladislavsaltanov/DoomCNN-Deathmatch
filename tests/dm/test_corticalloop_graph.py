@@ -249,6 +249,51 @@ def test_step2_cuda_graph_500_replays_memory_and_speedup():
         }, fh, indent=2)
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason='CUDA required for tracker graph test')
+def test_graph_tracker_matches_manual_reference_multi_step():
+    torch.manual_seed(0)
+    dev = torch.device('cuda')
+    B, T = 4, 8
+    m_ref = CorticalLoop(tracker_on=True).to(dev).eval()
+    with torch.no_grad():
+        m_ref.trk_res.weight.fill_(0.05)
+        m_ref.trk_stuck.bias.fill_(2.0)  # gate mostly open so the residual actually fires
+    m_g = CorticalLoop(tracker_on=True).to(dev).eval()
+    m_g.load_state_dict(m_ref.state_dict())
+
+    g = torch.Generator(device='cpu').manual_seed(7)
+    frames = torch.randint(0, 255, (T, B, 1, 240, 320), generator=g, dtype=torch.uint8)
+    vecs = torch.rand(T, B, VEC_DIM, generator=g, dtype=torch.float32)
+    prev_acts = torch.stack([torch.randint(0, k, (T, B), generator=g) for k in HEAD_SIZES], -1)
+    firsts = torch.zeros((T, B, 1), dtype=torch.bool)
+    mfirsts = torch.zeros((T, B, 1), dtype=torch.bool)
+    firsts[0, :, 0] = True
+    mfirsts[0, :, 0] = True
+    firsts[5, :, 0] = True  # respawn mid-run: tracker EMA must reset in both paths
+
+    max_diff = 0.0
+    with torch.no_grad():
+        st = m_ref.init_state(B, device=dev)
+        refs = []
+        for t in range(T):
+            h, p, st, _z, _m, dm, dt, _aux = m_ref.encode_trunk(
+                frames[t].unsqueeze(1).to(dev), vecs[t].unsqueeze(1).to(dev), state=st,
+                prev_actions=prev_acts[t].unsqueeze(1).to(dev),
+                first=firsts[t].to(dev), match_first=mfirsts[t].to(dev),
+                collect_diag=False)
+            refs.append(m_ref.decode_all_turn_logits_step(
+                h, p_pre=p, zero_plan=False, trk_dmove=dm, trk_dturn=dt))
+        with CorticalLoopRolloutGraph(m_g, batch_size=B, num_loops=4, zero_plan=False,
+                                      device=dev, use_cuda_graph=True) as run_g:
+            for t in range(T):
+                og = run_g.step(frames[t], vecs[t], prev_acts[t], firsts[t], mfirsts[t])
+                for a_t, b_t in zip(refs[t], og):
+                    max_diff = max(max_diff, float((a_t.cpu() - b_t).abs().max()))
+            state_diff = run_g.state_curr.max_abs_diff(st)
+    assert max_diff < 1e-4, f'tracker graph logit diff {max_diff}'
+    assert state_diff < 1e-4, f'tracker graph state diff {state_diff}'
+
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason='CUDA required for Collector CUDA Graph test')
 def test_step4_collector_corticalloop_uint8_fbuf_and_graph():
     from dataclasses import replace
