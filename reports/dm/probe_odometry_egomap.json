@@ -1,0 +1,8 @@
+{
+  "odometry_agentframe_r2": -0.0095,
+  "odometry_worldframe_r2": -0.0102,
+  "egomap_cell_auc": 0.6519,
+  "n_odom": 24121,
+  "n_egomap": 12095,
+  "note": "F1/F2 probes on dagger cache (PPO-best student rollouts)"
+}
