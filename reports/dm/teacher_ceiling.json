@@ -1,0 +1,605 @@
+{
+  "map01": {
+    "n": 24,
+    "frags": 13.25,
+    "stuck_share": 0.00242256419568145,
+    "bad30": [],
+    "deaths": 1.5833333333333333,
+    "episodes": [
+      {
+        "seed": 52000,
+        "frags": 14.0,
+        "deaths": 4.0,
+        "hits": 124.0,
+        "stuck_share": 0.008579599618684462,
+        "steps": 1049
+      },
+      {
+        "seed": 52001,
+        "frags": 15.0,
+        "deaths": 1.0,
+        "hits": 122.0,
+        "stuck_share": 0.0,
+        "steps": 1050
+      },
+      {
+        "seed": 52002,
+        "frags": 9.0,
+        "deaths": 2.0,
+        "hits": 99.0,
+        "stuck_share": 0.0009532888465204957,
+        "steps": 1049
+      },
+      {
+        "seed": 52003,
+        "frags": 17.0,
+        "deaths": 1.0,
+        "hits": 146.0,
+        "stuck_share": 0.0076263107721639654,
+        "steps": 1049
+      },
+      {
+        "seed": 52004,
+        "frags": 12.0,
+        "deaths": 1.0,
+        "hits": 106.0,
+        "stuck_share": 0.0009532888465204957,
+        "steps": 1049
+      },
+      {
+        "seed": 52005,
+        "frags": 5.0,
+        "deaths": 2.0,
+        "hits": 52.0,
+        "stuck_share": 0.008579599618684462,
+        "steps": 1049
+      },
+      {
+        "seed": 52006,
+        "frags": 9.0,
+        "deaths": 0.0,
+        "hits": 68.0,
+        "stuck_share": 0.002857142857142857,
+        "steps": 1050
+      },
+      {
+        "seed": 52007,
+        "frags": 15.0,
+        "deaths": 2.0,
+        "hits": 134.0,
+        "stuck_share": 0.008579599618684462,
+        "steps": 1049
+      },
+      {
+        "seed": 52008,
+        "frags": 16.0,
+        "deaths": 2.0,
+        "hits": 137.0,
+        "stuck_share": 0.0,
+        "steps": 1050
+      },
+      {
+        "seed": 52009,
+        "frags": 7.0,
+        "deaths": 1.0,
+        "hits": 35.0,
+        "stuck_share": 0.0009532888465204957,
+        "steps": 1049
+      },
+      {
+        "seed": 52010,
+        "frags": 6.0,
+        "deaths": 3.0,
+        "hits": 81.0,
+        "stuck_share": 0.0,
+        "steps": 1049
+      },
+      {
+        "seed": 52011,
+        "frags": 24.0,
+        "deaths": 3.0,
+        "hits": 178.0,
+        "stuck_share": 0.005719733079122974,
+        "steps": 1049
+      },
+      {
+        "seed": 52012,
+        "frags": 9.0,
+        "deaths": 1.0,
+        "hits": 80.0,
+        "stuck_share": 0.0009523809523809524,
+        "steps": 1050
+      },
+      {
+        "seed": 52013,
+        "frags": 15.0,
+        "deaths": 1.0,
+        "hits": 128.0,
+        "stuck_share": 0.0019065776930409914,
+        "steps": 1049
+      },
+      {
+        "seed": 52014,
+        "frags": 17.0,
+        "deaths": 3.0,
+        "hits": 159.0,
+        "stuck_share": 0.0009532888465204957,
+        "steps": 1049
+      },
+      {
+        "seed": 52015,
+        "frags": 17.0,
+        "deaths": 1.0,
+        "hits": 122.0,
+        "stuck_share": 0.0,
+        "steps": 1050
+      },
+      {
+        "seed": 52016,
+        "frags": 11.0,
+        "deaths": 0.0,
+        "hits": 70.0,
+        "stuck_share": 0.002859866539561487,
+        "steps": 1049
+      },
+      {
+        "seed": 52017,
+        "frags": 20.0,
+        "deaths": 2.0,
+        "hits": 197.0,
+        "stuck_share": 0.0009523809523809524,
+        "steps": 1050
+      },
+      {
+        "seed": 52018,
+        "frags": 15.0,
+        "deaths": 0.0,
+        "hits": 112.0,
+        "stuck_share": 0.002857142857142857,
+        "steps": 1050
+      },
+      {
+        "seed": 52019,
+        "frags": 12.0,
+        "deaths": 2.0,
+        "hits": 120.0,
+        "stuck_share": 0.0,
+        "steps": 1049
+      },
+      {
+        "seed": 52020,
+        "frags": 13.0,
+        "deaths": 2.0,
+        "hits": 92.0,
+        "stuck_share": 0.0,
+        "steps": 1049
+      },
+      {
+        "seed": 52021,
+        "frags": 11.0,
+        "deaths": 2.0,
+        "hits": 131.0,
+        "stuck_share": 0.0009532888465204957,
+        "steps": 1049
+      },
+      {
+        "seed": 52022,
+        "frags": 15.0,
+        "deaths": 1.0,
+        "hits": 140.0,
+        "stuck_share": 0.0009523809523809524,
+        "steps": 1050
+      },
+      {
+        "seed": 52023,
+        "frags": 14.0,
+        "deaths": 1.0,
+        "hits": 118.0,
+        "stuck_share": 0.0009523809523809524,
+        "steps": 1050
+      }
+    ]
+  },
+  "map17": {
+    "n": 24,
+    "frags": 4.916666666666667,
+    "stuck_share": 0.0013894184938036222,
+    "bad30": [],
+    "deaths": 0.7083333333333334,
+    "episodes": [
+      {
+        "seed": 53000,
+        "frags": 3.0,
+        "deaths": 1.0,
+        "hits": 24.0,
+        "stuck_share": 0.0009523809523809524,
+        "steps": 1050
+      },
+      {
+        "seed": 53001,
+        "frags": 8.0,
+        "deaths": 1.0,
+        "hits": 76.0,
+        "stuck_share": 0.002859866539561487,
+        "steps": 1049
+      },
+      {
+        "seed": 53002,
+        "frags": 4.0,
+        "deaths": 1.0,
+        "hits": 27.0,
+        "stuck_share": 0.002859866539561487,
+        "steps": 1049
+      },
+      {
+        "seed": 53003,
+        "frags": 6.0,
+        "deaths": 0.0,
+        "hits": 50.0,
+        "stuck_share": 0.002857142857142857,
+        "steps": 1050
+      },
+      {
+        "seed": 53004,
+        "frags": 8.0,
+        "deaths": 0.0,
+        "hits": 57.0,
+        "stuck_share": 0.0009523809523809524,
+        "steps": 1050
+      },
+      {
+        "seed": 53005,
+        "frags": 4.0,
+        "deaths": 2.0,
+        "hits": 40.0,
+        "stuck_share": 0.0009532888465204957,
+        "steps": 1049
+      },
+      {
+        "seed": 53006,
+        "frags": 4.0,
+        "deaths": 1.0,
+        "hits": 42.0,
+        "stuck_share": 0.0,
+        "steps": 1049
+      },
+      {
+        "seed": 53007,
+        "frags": 2.0,
+        "deaths": 0.0,
+        "hits": 4.0,
+        "stuck_share": 0.0038095238095238095,
+        "steps": 1050
+      },
+      {
+        "seed": 53008,
+        "frags": 4.0,
+        "deaths": 2.0,
+        "hits": 37.0,
+        "stuck_share": 0.0009532888465204957,
+        "steps": 1049
+      },
+      {
+        "seed": 53009,
+        "frags": 4.0,
+        "deaths": 0.0,
+        "hits": 47.0,
+        "stuck_share": 0.0009523809523809524,
+        "steps": 1050
+      },
+      {
+        "seed": 53010,
+        "frags": 6.0,
+        "deaths": 0.0,
+        "hits": 70.0,
+        "stuck_share": 0.0,
+        "steps": 1050
+      },
+      {
+        "seed": 53011,
+        "frags": 8.0,
+        "deaths": 0.0,
+        "hits": 67.0,
+        "stuck_share": 0.0,
+        "steps": 1050
+      },
+      {
+        "seed": 53012,
+        "frags": 4.0,
+        "deaths": 1.0,
+        "hits": 28.0,
+        "stuck_share": 0.0,
+        "steps": 1050
+      },
+      {
+        "seed": 53013,
+        "frags": 6.0,
+        "deaths": 0.0,
+        "hits": 70.0,
+        "stuck_share": 0.0,
+        "steps": 1050
+      },
+      {
+        "seed": 53014,
+        "frags": 8.0,
+        "deaths": 1.0,
+        "hits": 52.0,
+        "stuck_share": 0.0,
+        "steps": 1050
+      },
+      {
+        "seed": 53015,
+        "frags": 7.0,
+        "deaths": 0.0,
+        "hits": 52.0,
+        "stuck_share": 0.0,
+        "steps": 1050
+      },
+      {
+        "seed": 53016,
+        "frags": 4.0,
+        "deaths": 0.0,
+        "hits": 49.0,
+        "stuck_share": 0.0038095238095238095,
+        "steps": 1050
+      },
+      {
+        "seed": 53017,
+        "frags": 1.0,
+        "deaths": 1.0,
+        "hits": 7.0,
+        "stuck_share": 0.004766444232602479,
+        "steps": 1049
+      },
+      {
+        "seed": 53018,
+        "frags": 4.0,
+        "deaths": 0.0,
+        "hits": 52.0,
+        "stuck_share": 0.0009523809523809524,
+        "steps": 1050
+      },
+      {
+        "seed": 53019,
+        "frags": 2.0,
+        "deaths": 2.0,
+        "hits": 32.0,
+        "stuck_share": 0.0,
+        "steps": 1049
+      },
+      {
+        "seed": 53020,
+        "frags": 7.0,
+        "deaths": 1.0,
+        "hits": 70.0,
+        "stuck_share": 0.0,
+        "steps": 1050
+      },
+      {
+        "seed": 53021,
+        "frags": 3.0,
+        "deaths": 2.0,
+        "hits": 14.0,
+        "stuck_share": 0.0009532888465204957,
+        "steps": 1049
+      },
+      {
+        "seed": 53022,
+        "frags": 7.0,
+        "deaths": 0.0,
+        "hits": 57.0,
+        "stuck_share": 0.0009523809523809524,
+        "steps": 1050
+      },
+      {
+        "seed": 53023,
+        "frags": 4.0,
+        "deaths": 1.0,
+        "hits": 21.0,
+        "stuck_share": 0.004761904761904762,
+        "steps": 1050
+      }
+    ]
+  },
+  "map23": {
+    "n": 24,
+    "frags": 7.916666666666667,
+    "stuck_share": 0.002541460787809546,
+    "bad30": [],
+    "deaths": 2.75,
+    "episodes": [
+      {
+        "seed": 54000,
+        "frags": 3.0,
+        "deaths": 4.0,
+        "hits": 74.0,
+        "stuck_share": 0.0076263107721639654,
+        "steps": 1049
+      },
+      {
+        "seed": 54001,
+        "frags": 9.0,
+        "deaths": 3.0,
+        "hits": 97.0,
+        "stuck_share": 0.002857142857142857,
+        "steps": 1050
+      },
+      {
+        "seed": 54002,
+        "frags": 3.0,
+        "deaths": 5.0,
+        "hits": 51.0,
+        "stuck_share": 0.0038131553860819827,
+        "steps": 1049
+      },
+      {
+        "seed": 54003,
+        "frags": 9.0,
+        "deaths": 1.0,
+        "hits": 144.0,
+        "stuck_share": 0.004761904761904762,
+        "steps": 1050
+      },
+      {
+        "seed": 54004,
+        "frags": 13.0,
+        "deaths": 2.0,
+        "hits": 127.0,
+        "stuck_share": 0.0019065776930409914,
+        "steps": 1049
+      },
+      {
+        "seed": 54005,
+        "frags": 7.0,
+        "deaths": 2.0,
+        "hits": 84.0,
+        "stuck_share": 0.0009532888465204957,
+        "steps": 1049
+      },
+      {
+        "seed": 54006,
+        "frags": 15.0,
+        "deaths": 1.0,
+        "hits": 186.0,
+        "stuck_share": 0.005719733079122974,
+        "steps": 1049
+      },
+      {
+        "seed": 54007,
+        "frags": 7.0,
+        "deaths": 2.0,
+        "hits": 80.0,
+        "stuck_share": 0.0038095238095238095,
+        "steps": 1050
+      },
+      {
+        "seed": 54008,
+        "frags": 12.0,
+        "deaths": 2.0,
+        "hits": 143.0,
+        "stuck_share": 0.0009523809523809524,
+        "steps": 1050
+      },
+      {
+        "seed": 54009,
+        "frags": 9.0,
+        "deaths": 5.0,
+        "hits": 112.0,
+        "stuck_share": 0.0009532888465204957,
+        "steps": 1049
+      },
+      {
+        "seed": 54010,
+        "frags": 6.0,
+        "deaths": 2.0,
+        "hits": 49.0,
+        "stuck_share": 0.0009532888465204957,
+        "steps": 1049
+      },
+      {
+        "seed": 54011,
+        "frags": 7.0,
+        "deaths": 1.0,
+        "hits": 99.0,
+        "stuck_share": 0.0,
+        "steps": 1049
+      },
+      {
+        "seed": 54012,
+        "frags": 7.0,
+        "deaths": 4.0,
+        "hits": 78.0,
+        "stuck_share": 0.0,
+        "steps": 1050
+      },
+      {
+        "seed": 54013,
+        "frags": 4.0,
+        "deaths": 4.0,
+        "hits": 43.0,
+        "stuck_share": 0.0009532888465204957,
+        "steps": 1049
+      },
+      {
+        "seed": 54014,
+        "frags": 13.0,
+        "deaths": 0.0,
+        "hits": 118.0,
+        "stuck_share": 0.0019047619047619048,
+        "steps": 1050
+      },
+      {
+        "seed": 54015,
+        "frags": 10.0,
+        "deaths": 3.0,
+        "hits": 109.0,
+        "stuck_share": 0.0009523809523809524,
+        "steps": 1050
+      },
+      {
+        "seed": 54016,
+        "frags": 5.0,
+        "deaths": 4.0,
+        "hits": 79.0,
+        "stuck_share": 0.0076263107721639654,
+        "steps": 1049
+      },
+      {
+        "seed": 54017,
+        "frags": 9.0,
+        "deaths": 1.0,
+        "hits": 95.0,
+        "stuck_share": 0.002857142857142857,
+        "steps": 1050
+      },
+      {
+        "seed": 54018,
+        "frags": 8.0,
+        "deaths": 3.0,
+        "hits": 116.0,
+        "stuck_share": 0.0019065776930409914,
+        "steps": 1049
+      },
+      {
+        "seed": 54019,
+        "frags": 2.0,
+        "deaths": 5.0,
+        "hits": 37.0,
+        "stuck_share": 0.0,
+        "steps": 1049
+      },
+      {
+        "seed": 54020,
+        "frags": 9.0,
+        "deaths": 2.0,
+        "hits": 100.0,
+        "stuck_share": 0.0038131553860819827,
+        "steps": 1049
+      },
+      {
+        "seed": 54021,
+        "frags": 8.0,
+        "deaths": 2.0,
+        "hits": 36.0,
+        "stuck_share": 0.0019047619047619048,
+        "steps": 1050
+      },
+      {
+        "seed": 54022,
+        "frags": 9.0,
+        "deaths": 5.0,
+        "hits": 95.0,
+        "stuck_share": 0.003816793893129771,
+        "steps": 1048
+      },
+      {
+        "seed": 54023,
+        "frags": 6.0,
+        "deaths": 3.0,
+        "hits": 97.0,
+        "stuck_share": 0.0009532888465204957,
+        "steps": 1049
+      }
+    ]
+  }
+}
