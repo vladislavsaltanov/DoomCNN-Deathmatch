@@ -1,0 +1,25 @@
+{
+  "ckpt": "runs/dm/stage4_v1_ppo2/best.pt",
+  "n_eps": 46,
+  "p_pre": {
+    "inputs": "p_pre",
+    "stuck_auc": 0.9435,
+    "logdisp_r2": 0.4254,
+    "stuck_rate": 0.0832,
+    "n": 48268
+  },
+  "p_pre+slots": {
+    "inputs": "p_pre+slots_mean",
+    "stuck_auc": 0.9458,
+    "logdisp_r2": 0.4641,
+    "stuck_rate": 0.0832,
+    "n": 48268
+  },
+  "slots": {
+    "inputs": "slots_mean",
+    "stuck_auc": 0.9493,
+    "logdisp_r2": 0.4354,
+    "stuck_rate": 0.0832,
+    "n": 48268
+  }
+}
