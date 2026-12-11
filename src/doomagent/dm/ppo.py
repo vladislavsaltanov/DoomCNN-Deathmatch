@@ -633,7 +633,7 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
                         z, h_out = model.trunk(mb['frames'], mb['vec'], h0, mb['first'],
                                                match_first=mb.get('match_first'), prev_actions=pa)
                     elif is_cl:
-                        h_s1_cl, p_cl, _h_cl, _, _ = model.encode_trunk(
+                        h_s1_cl, p_cl, _h_cl, _, _, trk_dm, trk_dt, _trk_aux = model.encode_trunk(
                             mb['frames'], mb['vec'], cl_state, prev_actions=mb.get('prev_action'),
                             first=mb['first'], match_first=mb.get('match_first'), num_loops=pc.num_loops)
                         z = p_cl
@@ -665,7 +665,8 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
                 fut = fut_input(mb['sp_fut_move'], mb['sp_fut_turn']) if model.spatial_on else None
                 with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev.type == 'cuda'):
                     if is_cl:
-                        logits = model.decode_logits(h_s1_cl, p_cl, move_actions=mb['action'][..., 0]).float()
+                        logits = model.decode_logits(h_s1_cl, p_cl, move_actions=mb['action'][..., 0],
+                                                     trk_dmove=trk_dm, trk_dturn=trk_dt).float()
                     else:
                         logits, out = model.outputs(z, aux=True, fut=fut)
                         logits = logits.float()
@@ -695,11 +696,12 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
                     with torch.no_grad():
                         with torch.amp.autocast('cuda', dtype=torch.bfloat16, enabled=is_fl and dev.type == 'cuda'):
                             if is_cl:
-                                ph, pp_cl = prior.encode_trunk(
+                                ph, pp_cl, _pst, _pz, _pm, pdm, pdt, _paux = prior.encode_trunk(
                                     mb['frames'], mb['vec'], cl_state, prev_actions=mb.get('prev_action'),
                                     first=mb['first'], match_first=mb.get('match_first'),
-                                    num_loops=pc.num_loops)[:2]
-                                pl = prior.decode_logits(ph, pp_cl, move_actions=mb['action'][..., 0]).float()
+                                    num_loops=pc.num_loops)
+                                pl = prior.decode_logits(ph, pp_cl, move_actions=mb['action'][..., 0],
+                                                         trk_dmove=pdm, trk_dturn=pdt).float()
                             else:
                                 zp, _ = (prior.trunk(mb['frames'], mb['vec'], h0, mb['first'],
                                                      match_first=mb.get('match_first'), prev_actions=pa)

@@ -628,7 +628,7 @@ def evaluate_holdout_k_sweep(
             if b['reset_group']:
                 st = model.init_state(4, device=dev)
             v = b['valid'].reshape(-1)
-            p_pre, st, diag = model.encode_s2_from_cache(
+            p_pre, st, diag, _dm, _dt, _aux = model.encode_s2_from_cache(
                 b['z0'].to(dev), b['m0'].to(dev),
                 state=st, prev_actions=b['prev_action'].to(dev),
                 first=b['respawn'].to(dev), match_first=b['match_first'].to(dev),
@@ -706,7 +706,7 @@ def evaluate_linear_probes(
             pa_b = torch.from_numpy(np.stack([ch['prev_action'] for ch in chunks])).to(dev)
             rsp_b = torch.from_numpy(np.stack([ch['respawn'] for ch in chunks])).to(dev)
             mf_b = torch.from_numpy(np.stack([ch['match_first'] for ch in chunks])).to(dev)
-            p_pre, st, _ = model.encode_s2_from_cache(
+            p_pre, st, _, _dm, _dt, _aux = model.encode_s2_from_cache(
                 z0_b, m0_b, state=st, prev_actions=pa_b, first=rsp_b, match_first=mf_b,
                 num_loops=4, collect_diag=False,
             )

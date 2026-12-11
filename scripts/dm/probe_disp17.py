@@ -46,7 +46,7 @@ def collect(model, items, dev, max_eps):
             pa = torch.from_numpy(ch['prev_action'][None]).to(dev)
             rsp = torch.from_numpy(ch['respawn'][None]).to(dev)
             mf = torch.from_numpy(ch['match_first'][None]).to(dev)
-            p_pre, st, _ = model.encode_s2_from_cache(z0, m0, state=st, prev_actions=pa,
+            p_pre, st, _, _dm, _dt, _aux = model.encode_s2_from_cache(z0, m0, state=st, prev_actions=pa,
                                                       first=rsp, match_first=mf, num_loops=4, collect_diag=False)
             st = st.detach()
             slots_mean = model.last_slots[0].float().mean(dim=1).cpu().numpy()  # (32,128)

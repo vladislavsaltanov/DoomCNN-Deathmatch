@@ -84,11 +84,12 @@ class DMAgent:
         if is_cl:
             first_t = torch.tensor([[bool(first)]], device=self.dev)
             mfirst_t = torch.tensor([[bool(self._match_start or self.h is None)]], device=self.dev)
-            h_s1, p_pre, h_out, _, _ = m.encode_trunk(
+            h_s1, p_pre, h_out, _, _, trk_dm, trk_dt, _aux = m.encode_trunk(
                 f, v, self.h, prev_actions=self._prev_action,
                 first=first_t, match_first=mfirst_t,
             )
-            logits = m.decode_logits(h_s1, p_pre=p_pre, zero_plan=self.zero_plan)[0, 0].float()
+            logits = m.decode_logits(h_s1, p_pre=p_pre, zero_plan=self.zero_plan,
+                                     trk_dmove=trk_dm, trk_dturn=trk_dt)[0, 0].float()
             self._match_start = False
             self.h = h_out
             return logits, h_s1[0, 0], h_s1, None, None
@@ -172,7 +173,11 @@ class DMChooser:
         if self.agent is None:
             dev = pick_device()
             m = net_from_state(self.state, self.cfg, self.memory)
-            m.load_state_dict(self.state)
+            _missing = [k for k in m.state_dict() if k not in self.state]
+            if _missing and all(k.startswith('trk_') for k in _missing):
+                m.load_state_dict(self.state, strict=False)
+            else:
+                m.load_state_dict(self.state)
             self.agent = DMAgent(m.to(dev), self.reset_every_step, num_loops=self.num_loops, zero_plan=self.zero_plan,
                                  reset_on_death=self.reset_on_death, frozen_memory=self.frozen_memory,
                                  freeze_hot=self.freeze_hot, freeze_cold=self.freeze_cold, zero_l1=self.zero_l1,

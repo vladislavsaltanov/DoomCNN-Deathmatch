@@ -121,7 +121,7 @@ class CorticalLoopRolloutGraph:
             self._capture()
 
     def _step_into_buffers(self) -> None:
-        h_s1, p_pre, next_st, _, _ = self.model.encode_trunk(
+        h_s1, p_pre, next_st, _, _, _trk_dm, _trk_dt, _trk_aux = self.model.encode_trunk(
             self.in_frame_u8.unsqueeze(1),
             self.in_vec.unsqueeze(1),
             state=self.state_curr,

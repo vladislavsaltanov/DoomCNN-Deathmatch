@@ -39,6 +39,9 @@ LOOP_HEADS = 4
 LOOP_HEAD_DIM = D_LOOP // LOOP_HEADS
 LOOP_FFN_DIM = 384
 D_NAV = HEAD_SIZES[0] + HEAD_SIZES[1]
+TRK_X_DIM = D_LOOP + 48 + D_NAV  # p_pre + z0 channel-mean (6x8) + prev-action one-hot = 200
+TRK_DECAYS = (0.85, 0.95, 0.99)
+TRK_EMA_DIM = TRK_X_DIM * len(TRK_DECAYS)  # 600
 
 
 def _rms_no_gain(x: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
@@ -84,6 +87,8 @@ class CorticalLoopState:
     s_cold: torch.Tensor       # (B, 128, 128) fp32
     m_cold: torch.Tensor       # (B, 128, 128) fp32
     cnt: torch.Tensor          # (B,) int64
+    trk_ema: torch.Tensor      # (B, TRK_EMA_DIM) fp32 blocking-tracker EMA bank
+    trk_prev_zm: torch.Tensor  # (B, 48) fp32 previous z0 channel-mean summary
 
     def detach(self) -> 'CorticalLoopState':
         """[Query] Graph-detached copy for truncated BPTT across chunks."""
@@ -100,6 +105,8 @@ class CorticalLoopState:
             s_cold=self.s_cold.detach(),
             m_cold=self.m_cold.detach(),
             cnt=self.cnt.detach(),
+            trk_ema=self.trk_ema.detach(),
+            trk_prev_zm=self.trk_prev_zm.detach(),
         )
 
     def clone(self) -> 'CorticalLoopState':
@@ -120,6 +127,8 @@ class CorticalLoopState:
         self.s_cold.copy_(other.s_cold)
         self.m_cold.copy_(other.m_cold)
         self.cnt.copy_(other.cnt)
+        self.trk_ema.copy_(other.trk_ema)
+        self.trk_prev_zm.copy_(other.trk_prev_zm)
 
     def max_abs_diff(self, other: 'CorticalLoopState') -> float:
         """[Query] Maximum absolute difference across all tensors in the state."""
@@ -136,6 +145,8 @@ class CorticalLoopState:
             float((self.s_cold.float() - other.s_cold.float()).abs().max()),
             float((self.m_cold.float() - other.m_cold.float()).abs().max()),
             float((self.cnt - other.cnt).abs().max()),
+            float((self.trk_ema.float() - other.trk_ema.float()).abs().max()),
+            float((self.trk_prev_zm.float() - other.trk_prev_zm.float()).abs().max()),
         ]
         return max(diffs)
 
@@ -865,7 +876,9 @@ class BidirectionalCorticalLoop(nn.Module):
         # DSL/delib: per-slot readouts + learned score head + soft selection (candidates, not averages).
         if self.contractive_mode == 'delib':
             p_slots = self.readout_proj(self.out_norm(x))          # (BT, N_SLOTS, d)
-            slot_scores = self.score_head(x).squeeze(-1)          # (BT, N_SLOTS)
+            # Scorer v2: score the PLAN (p_slot), not the raw slot state -- the teacher's
+            # per-slot agreement target is a function of the plan, learnable from it directly.
+            slot_scores = self.score_head(p_slots).squeeze(-1)     # (BT, N_SLOTS)
             stuck_logits = self.stuck_head(x).squeeze(-1)         # (BT, N_SLOTS) Phase B grounding
             adj_scores = slot_scores - self.score_stuck_mix * stuck_logits
             pool_w = torch.softmax(adj_scores / 0.5, dim=-1).unsqueeze(1)  # (BT,1,N) for diag compat
@@ -930,6 +943,7 @@ class CorticalLoop(nn.Module):
         swa_key_dropout: float = 0.0,
         num_loops: int = 4,
         contractive_mode: str = 'none',
+        tracker_on: bool = False,
     ):
         super().__init__()
         self.cfg = cfg
@@ -963,6 +977,8 @@ class CorticalLoop(nn.Module):
         self.zero_aimstrip = False
         self.plan_noise_std = 0.0
         self.s1_logit_drop_p = 0.0
+        self.tracker_on = bool(tracker_on)
+        self.trk_scale = 1.0
 
         self.last_diag: dict = {}
         self.last_xray: dict = {}
@@ -1013,6 +1029,16 @@ class CorticalLoop(nn.Module):
         self.value_head = nn.Linear(SWA_DIM + D_LOOP, 1)
         nn.init.zeros_(self.value_head.weight[:, SWA_DIM:])
 
+        # Blocking tracker (always registered; active only when tracker_on): EMA over
+        # [p_pre, dz0-mean, prev-action one-hot] -> disp/stuck/bot heads + gated escape residual.
+        self.trk_head = nn.Sequential(nn.Linear(TRK_X_DIM + TRK_EMA_DIM, 128), nn.SiLU())
+        self.trk_disp = nn.Linear(128, 1)
+        self.trk_stuck = nn.Linear(128, 1)
+        self.trk_bot = nn.Linear(128, 1)
+        self.trk_res = nn.Linear(128, D_NAV)
+        nn.init.zeros_(self.trk_res.weight)
+        nn.init.zeros_(self.trk_res.bias)
+
         if self.aux_on:
             self.aux = nn.Linear(SWA_DIM, sum(AUX_SIZES.values()))
         if self.aux_chunk_on:
@@ -1047,6 +1073,8 @@ class CorticalLoop(nn.Module):
             s_cold=torch.zeros(batch_size, D_COLD, D_COLD, device=device, dtype=torch.float32),
             m_cold=torch.zeros(batch_size, D_COLD, D_COLD, device=device, dtype=torch.float32),
             cnt=torch.zeros(batch_size, device=device, dtype=torch.long),
+            trk_ema=torch.zeros(batch_size, TRK_EMA_DIM, device=device, dtype=torch.float32),
+            trk_prev_zm=torch.zeros(batch_size, 48, device=device, dtype=torch.float32),
         )
 
     @staticmethod
@@ -1169,6 +1197,8 @@ class CorticalLoop(nn.Module):
             s_cold=st.s_cold,
             m_cold=st.m_cold,
             cnt=st.cnt,
+            trk_ema=st.trk_ema,
+            trk_prev_zm=st.trk_prev_zm,
         )
         return z0, m0, h_s1, next_state
 
@@ -1276,7 +1306,7 @@ class CorticalLoop(nn.Module):
         match_first: torch.Tensor | None = None,
         num_loops: int | None = None,
         collect_diag: bool | None = None,
-    ) -> tuple[torch.Tensor, CorticalLoopState, dict | None]:
+    ) -> tuple[torch.Tensor, CorticalLoopState, dict | None, torch.Tensor | None, torch.Tensor | None, dict | None]:
         """[Query] Run System 2 only in strict fp32 from cached fp16/fp32 (z0, m0) for Stage 3."""
         B, T = z0.shape[:2]
         dev = z0.device
@@ -1289,6 +1319,9 @@ class CorticalLoop(nn.Module):
         m0_f = m0.float().detach()
         p_pre, mem_st, mem_diag, loop_trace = self._encode_s2(
             z0_f, m0_f, st, life_reset, is_new_match, prev_actions, num_loops, diag_on,
+        )
+        trk_dmove, trk_dturn, trk_ema_last, trk_zm_last, trk_aux = self.tracker_delta(
+            p_pre, z0_f, prev_actions, st, life_reset,
         )
         # Advance ep_counter without running SWA so later chunks stay initialized (ep_counter >= 0).
         ep_cnt_new = (st.ep_counter.clamp_min(-1) + is_new_match.long().sum(dim=1)).clamp_min(0)
@@ -1305,6 +1338,8 @@ class CorticalLoop(nn.Module):
             s_cold=mem_st[2],
             m_cold=mem_st[3],
             cnt=mem_st[4],
+            trk_ema=trk_ema_last,
+            trk_prev_zm=trk_zm_last,
         )
         s2_diag = None
         if diag_on and loop_trace is not None and mem_diag is not None:
@@ -1322,7 +1357,7 @@ class CorticalLoop(nn.Module):
             }
             if loop_trace.get('g_mean') is not None:
                 s2_diag['g_mean'] = loop_trace['g_mean']
-        return p_pre, next_state, s2_diag
+        return p_pre, next_state, s2_diag, trk_dmove, trk_dturn, trk_aux
 
     @staticmethod
     def _plan_stats(p_pre: torch.Tensor) -> tuple[float, float, float]:
@@ -1351,8 +1386,9 @@ class CorticalLoop(nn.Module):
         match_first: torch.Tensor | None = None,
         num_loops: int | None = None,
         collect_diag: bool | None = None,
-    ) -> tuple[torch.Tensor, torch.Tensor, CorticalLoopState, torch.Tensor, torch.Tensor]:
-        """[Query] Run System 1 + System 2 -> (h_s1, p_pre, next_state, z0, m0). Graph-safe if collect_diag=False."""
+    ) -> tuple[torch.Tensor, torch.Tensor, CorticalLoopState, torch.Tensor, torch.Tensor,
+               torch.Tensor | None, torch.Tensor | None, dict | None]:
+        """[Query] Run System 1 + System 2 -> (h_s1, p_pre, next_state, z0, m0, trk_dmove, trk_dturn, trk_aux). Graph-safe if collect_diag=False."""
         B, T = frames.shape[:2]
         dev = frames.device
         diag_on = self.collect_diag if collect_diag is None else bool(collect_diag)
@@ -1376,6 +1412,9 @@ class CorticalLoop(nn.Module):
         p_pre, mem_st, mem_diag, loop_trace = self._encode_s2(
             z0_det, m0_det, st, life_reset, is_new_match, prev_actions, num_loops, diag_on,
         )
+        trk_dmove, trk_dturn, trk_ema_last, trk_zm_last, trk_aux = self.tracker_delta(
+            p_pre, z0_det, prev_actions, st, life_reset,
+        )
 
         if diag_on:
             self._collect_step_diagnostics(
@@ -1395,8 +1434,10 @@ class CorticalLoop(nn.Module):
             s_cold=mem_st[2],
             m_cold=mem_st[3],
             cnt=mem_st[4],
+            trk_ema=trk_ema_last,
+            trk_prev_zm=trk_zm_last,
         )
-        return h_s1, p_pre, next_state, z0, m0
+        return h_s1, p_pre, next_state, z0, m0, trk_dmove, trk_dturn, trk_aux
 
     def _collect_step_diagnostics(
         self, e_s1, o_t, h_s1, m0_det, p_pre, swa_attn, swa_g, mem_diag, loop_trace,
@@ -1452,11 +1493,81 @@ class CorticalLoop(nn.Module):
         match_first: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, CorticalLoopState, torch.Tensor, torch.Tensor]:
         """[Query] Stage-1-compatible wrapper returning (h_s1, next_state, z0, m0)."""
-        h_s1, _, next_state, z0, m0 = self.encode_trunk(
+        h_s1, _, next_state, z0, m0, _dm, _dt, _aux = self.encode_trunk(
             frames, vec, state=state, prev_actions=prev_actions,
             first=first, respawn=respawn, match_first=match_first,
         )
         return h_s1, next_state, z0, m0
+
+    def tracker_features(
+        self,
+        p_pre: torch.Tensor,
+        z0: torch.Tensor,
+        prev_actions: torch.Tensor | None,
+    ) -> torch.Tensor:
+        """[Query] Raw tracker input [B,T,200]: [p_pre, z0 channel-mean(48), prev-action one-hot(24)]."""
+        B, T = p_pre.shape[:2]
+        zm = z0.float().mean(dim=2).reshape(B, T, 48)
+        if prev_actions is None:
+            oh = p_pre.new_zeros(B, T, D_NAV)
+        elif prev_actions.shape[-1] == D_NAV:
+            oh = prev_actions.float()
+        else:
+            pa = prev_actions.long()
+            oh = torch.cat([
+                F.one_hot(pa[..., 0].clamp(0, HEAD_SIZES[0] - 1), HEAD_SIZES[0]),
+                F.one_hot(pa[..., 1].clamp(0, HEAD_SIZES[1] - 1), HEAD_SIZES[1]),
+            ], dim=-1).float()
+        return torch.cat([p_pre.float(), zm, oh.to(zm.dtype)], dim=-1)
+
+    def tracker_delta(
+        self,
+        p_pre: torch.Tensor,
+        z0: torch.Tensor,
+        prev_actions: torch.Tensor | None,
+        state: CorticalLoopState,
+        life_reset: torch.Tensor | None,
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None, torch.Tensor, torch.Tensor, dict | None]:
+        """[Query] EMA scan + heads + gated escape residual.
+
+        Returns (d_move[B,T,9], d_turn[B,T,15], ema_last[B,TRK_EMA_DIM], zm_last[B,48], aux|None);
+        all deltas None when tracker_on is False (state fields passed through untouched).
+        At life_reset positions: dzm = 0 and every EMA bank resets to the current input.
+        """
+        if not self.tracker_on:
+            return None, None, state.trk_ema, state.trk_prev_zm, None
+        x = self.tracker_features(p_pre, z0, prev_actions)
+        B, T, _ = x.shape
+        dev = x.device
+        if life_reset is None:
+            life_reset = torch.zeros(B, T, dtype=torch.bool, device=dev)
+        ema = state.trk_ema.float().view(B, len(TRK_DECAYS), TRK_X_DIM)
+        prev_zm = state.trk_prev_zm.float()
+        vs, emas = [], []
+        for t in range(T):
+            rst = life_reset[:, t].unsqueeze(1)
+            zm_t = x[:, t, D_LOOP:D_LOOP + 48]
+            dzm = torch.where(rst, torch.zeros_like(zm_t), zm_t - prev_zm)
+            v = torch.cat([x[:, t, :D_LOOP], dzm, x[:, t, D_LOOP + 48:]], dim=-1)
+            banks = []
+            for j, dec in enumerate(TRK_DECAYS):
+                upd = dec * ema[:, j] + (1.0 - dec) * v
+                banks.append(torch.where(rst, v, upd))
+            ema = torch.stack(banks, dim=1)
+            prev_zm = zm_t
+            vs.append(v)
+            emas.append(ema.reshape(B, TRK_EMA_DIM))
+        v_seq = torch.stack(vs, dim=1)
+        ema_seq = torch.stack(emas, dim=1)
+        h = self.trk_head(torch.cat([v_seq, ema_seq], dim=-1))
+        disp = self.trk_disp(h)[..., 0]
+        stuck = self.trk_stuck(h)[..., 0]
+        bot = self.trk_bot(h)[..., 0]
+        gate = (torch.sigmoid(stuck) * (1.0 - torch.sigmoid(bot))).detach()
+        res = self.trk_res(h) * gate.unsqueeze(-1) * float(self.trk_scale)
+        return res[..., :HEAD_SIZES[0]], res[..., HEAD_SIZES[0]:], ema_seq[:, -1], prev_zm, {
+            'trk_disp': disp, 'trk_stuck': stuck, 'trk_bot': bot,
+        }
 
     def decode_logits(
         self,
@@ -1464,6 +1575,8 @@ class CorticalLoop(nn.Module):
         p_pre: torch.Tensor | None = None,
         move_actions: torch.Tensor | None = None,
         zero_plan: bool | None = None,
+        trk_dmove: torch.Tensor | None = None,
+        trk_dturn: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """[Query] Decode (B, T, N_LOGITS); W_nav shifts move/turn only, combat heads ignore p_pre/a_move."""
         zp = self.zero_plan if zero_plan is None else bool(zero_plan)
@@ -1485,6 +1598,8 @@ class CorticalLoop(nn.Module):
             lg_move_out = lg_move_base + delta_move
         else:
             lg_move_out = lg_move_base
+        if trk_dmove is not None:
+            lg_move_out = lg_move_out + trk_dmove.to(lg_move_out.dtype)
 
         a_move = lg_move_out.argmax(dim=-1) if move_actions is None else move_actions.long()
         lg_turn = self.head_turn(torch.cat([h_s1, self.move_embed(a_move)], dim=-1))
@@ -1492,6 +1607,8 @@ class CorticalLoop(nn.Module):
             lg_turn = lg_turn * keep
         if delta_turn is not None:
             lg_turn = lg_turn + delta_turn
+        if trk_dturn is not None:
+            lg_turn = lg_turn + trk_dturn.to(lg_turn.dtype)
 
         # Invariant 3: combat heads depend strictly on h_s1.
         lg_fire = self.head_fire(h_s1)
@@ -1503,6 +1620,8 @@ class CorticalLoop(nn.Module):
         h_s1: torch.Tensor,
         p_pre: torch.Tensor | None = None,
         zero_plan: bool | None = None,
+        trk_dmove: torch.Tensor | None = None,
+        trk_dturn: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """[Query] Graph-safe T=1 inference heads for CPU sampling: returns move, turn_all (B, 9, 15), fire, weapon, value."""
         zp = self.zero_plan if zero_plan is None else bool(zero_plan)
@@ -1525,6 +1644,13 @@ class CorticalLoop(nn.Module):
         lg_turn_all = self.head_turn(torch.cat([h_rep, m_emb], dim=-1))
         if delta_turn is not None:
             lg_turn_all = lg_turn_all + delta_turn
+
+        if trk_dmove is not None:
+            dm = trk_dmove[:, 0] if trk_dmove.ndim == 3 else trk_dmove
+            lg_move = lg_move + dm.to(lg_move.dtype)
+        if trk_dturn is not None:
+            dt = trk_dturn[:, 0] if trk_dturn.ndim == 3 else trk_dturn
+            lg_turn_all = lg_turn_all + dt.to(lg_turn_all.dtype).unsqueeze(1)
 
         lg_fire = self.head_fire(h)
         lg_weapon = self.head_weapon(h)
@@ -1552,12 +1678,13 @@ class CorticalLoop(nn.Module):
         collect_diag: bool | None = None,
     ) -> tuple[torch.Tensor, CorticalLoopState]:
         """[Query] Step/chunk forward returning (logits, next_state)."""
-        h_s1, p_pre, next_state, _, _ = self.encode_trunk(
+        h_s1, p_pre, next_state, _, _, trk_dmove, trk_dturn, _aux = self.encode_trunk(
             frames, vec, state=state, prev_actions=prev_actions,
             first=first, respawn=respawn, match_first=match_first,
             num_loops=num_loops, collect_diag=collect_diag,
         )
-        logits = self.decode_logits(h_s1, p_pre=p_pre, move_actions=move_actions, zero_plan=zero_plan)
+        logits = self.decode_logits(h_s1, p_pre=p_pre, move_actions=move_actions, zero_plan=zero_plan,
+                                     trk_dmove=trk_dmove, trk_dturn=trk_dturn)
         return logits, next_state
 
     def forward_logits(
@@ -1599,13 +1726,16 @@ class CorticalLoop(nn.Module):
     ) -> tuple[torch.Tensor, CorticalLoopState, dict | None]:
         """[Query] Training forward returning action logits, next_state, and auxiliary heads dict."""
         _ = fut
-        h_s1, p_pre, next_state, z0, m0 = self.encode_trunk(
+        h_s1, p_pre, next_state, z0, m0, trk_dmove, trk_dturn, trk_aux = self.encode_trunk(
             frames, vec, state=state, prev_actions=prev_actions,
             first=first, respawn=respawn, match_first=match_first,
             num_loops=num_loops, collect_diag=collect_diag,
         )
-        logits = self.decode_logits(h_s1, p_pre=p_pre, move_actions=move_actions, zero_plan=zero_plan)
+        logits = self.decode_logits(h_s1, p_pre=p_pre, move_actions=move_actions, zero_plan=zero_plan,
+                                     trk_dmove=trk_dmove, trk_dturn=trk_dturn)
         out = {}
+        if trk_aux is not None:
+            out.update(trk_aux)
         if aux and self.aux_on:
             out.update(zip(AUX_SIZES, torch.split(self.aux(h_s1), list(AUX_SIZES.values()), dim=-1)))
         if aux and self.aux_chunk_on:

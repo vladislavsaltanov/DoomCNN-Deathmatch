@@ -357,7 +357,10 @@ def gru_gates(gru, x, h):
 
 
 def save_model(model, path):
-    torch.save(dict(state=model.state_dict(), memory=model.memory, aux=model.aux_on, spatial=model.spatial_on,
+    sd = model.state_dict()
+    if not getattr(model, 'tracker_on', False):
+        sd = {k: v for k, v in sd.items() if not k.startswith('trk_')}
+    torch.save(dict(state=sd, memory=model.memory, aux=model.aux_on, spatial=model.spatial_on,
                     arch=getattr(model, 'arch', 'dmnet')), path)
 
 
@@ -369,7 +372,7 @@ def init_from(model, state):
         target = model.state_dict()
         fit = {k: v for k, v in state.items() if k in target and v.shape == target[k].shape}
         missing, unexpected = model.load_state_dict(fit, strict=False)
-        allowed = ('z_adapt.', 'mem.', 'loop.', 'w_nav.', 'value_head.', 'aux.', 'aux_chunk.')
+        allowed = ('z_adapt.', 'mem.', 'loop.', 'w_nav.', 'value_head.', 'aux.', 'aux_chunk.', 'trk_')
         bad = list(unexpected) + [k for k in missing if not k.startswith(allowed)]
         if bad:
             raise RuntimeError(f'init_from(corticalloop): keys do not match: {bad[:6]}')
@@ -421,7 +424,8 @@ def net_from_state(state, cfg=DM, memory=None, contractive_mode=None):
                                     'ms_ccl_lite' if 'loop.z_anchor_u' in state else 'none')
         return CorticalLoop(cfg, in_channels=state['backbone.conv1.weight'].shape[1],
                             aux='aux.weight' in state, aux_chunk='aux_chunk.weight' in state,
-                            aim_pool_kernel=pool_k, contractive_mode=mode)
+                            aim_pool_kernel=pool_k, contractive_mode=mode,
+                            tracker_on=any(k.startswith('trk_') for k in state))
     if 'mem.W0_hot' in state:
         from doomagent.dm.fastloop_v6 import FastLoopNetV6
         return FastLoopNetV6(cfg, aux='aux.weight' in state, spatial='spatial.weight' in state,
@@ -464,7 +468,8 @@ def load_model(path, cfg=DM, map_location='cpu', contractive_mode=None):
     _cmode = getattr(m, 'contractive_mode', 'none')
     _mode_key = {'edc': 'loop.slot_eps', 'delib': 'loop.score_head.weight'}.get(_cmode, 'loop.z_anchor_u')
     _delib_pre_stuck = _cmode == 'delib' and 'loop.stuck_head.weight' not in state
-    if getattr(m, 'arch', '') == 'corticalloop' and _cmode != 'none' and (_mode_key not in state or _delib_pre_stuck):
+    if getattr(m, 'arch', '') == 'corticalloop' and ((_cmode != 'none' and (_mode_key not in state or _delib_pre_stuck))
+                                                     or 'trk_head.0.weight' not in state):
         # Expanded MS-CCL/EDC architecture from a plain v1 checkpoint: common weights load, new loop.* stay fresh.
         init_from(m, state)
         return m

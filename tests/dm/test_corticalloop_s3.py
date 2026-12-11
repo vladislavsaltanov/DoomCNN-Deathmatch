@@ -30,21 +30,21 @@ def test_encode_s2_from_cache_matches_encode_trunk_across_respawn_and_fp16():
     match_first[:, 0] = True
 
     with torch.no_grad():
-        _, p_ref0, st_ref0, z0_0, m0_0 = m.encode_trunk(
+        _, p_ref0, st_ref0, z0_0, m0_0, _dm, _dt, _aux= m.encode_trunk(
             frames[:, :32], vec[:, :32], prev_actions=prev_act[:, :32],
             first=first[:, :32], match_first=match_first[:, :32], num_loops=4,
         )
-        _, p_ref1, st_ref1, z0_1, m0_1 = m.encode_trunk(
+        _, p_ref1, st_ref1, z0_1, m0_1, _dm, _dt, _aux= m.encode_trunk(
             frames[:, 32:], vec[:, 32:], state=st_ref0, prev_actions=prev_act[:, 32:],
             first=first[:, 32:], match_first=match_first[:, 32:], num_loops=4,
         )
 
         # Feed cached fp32 (from exact fp32 features) sequentially -> must match < 1e-5 including W_cold across respawn.
-        p_c0, st_c0, _ = m.encode_s2_from_cache(
+        p_c0, st_c0, _, _dm, _dt, _aux= m.encode_s2_from_cache(
             z0_0, m0_0, prev_actions=prev_act[:, :32],
             first=first[:, :32], match_first=match_first[:, :32], num_loops=4,
         )
-        p_c1, st_c1, diag1 = m.encode_s2_from_cache(
+        p_c1, st_c1, diag1, _dm, _dt, _aux= m.encode_s2_from_cache(
             z0_1, m0_1, state=st_c0, prev_actions=prev_act[:, 32:],
             first=first[:, 32:], match_first=match_first[:, 32:], num_loops=4, collect_diag=True,
         )
@@ -54,7 +54,7 @@ def test_encode_s2_from_cache_matches_encode_trunk_across_respawn_and_fp16():
     assert float((st_c1.w_cold - st_ref1.w_cold).abs().max()) < 1e-5
     assert float((st_c1.w_hot - st_ref1.w_hot).abs().max()) < 1e-5
     # Verify fp16 inputs are auto-cast to fp32 inside encode_s2_from_cache.
-    p_fp16, st_fp16, _ = m.encode_s2_from_cache(z0_0.half(), m0_0.half(), first=first[:, :32], match_first=match_first[:, :32])
+    p_fp16, st_fp16, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0_0.half(), m0_0.half(), first=first[:, :32], match_first=match_first[:, :32])
     assert p_fp16.dtype == torch.float32
     assert st_fp16.w_cold.dtype == torch.float32
     assert diag1 is not None and diag1['slot_mass_min'] > 0.0
@@ -71,7 +71,7 @@ def test_stage3_loss_freezes_system1_and_trains_w_nav_and_heads():
     z0 = torch.randn(B, T, 96, 6, 8)
     m0 = torch.randn(B, T, 32, 6, 8)
     h_s1 = torch.randn(B, T, 384)
-    p_pre, _, _ = m.encode_s2_from_cache(z0, m0, first=torch.zeros(B, T, dtype=torch.bool), num_loops=3)
+    p_pre, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, first=torch.zeros(B, T, dtype=torch.bool), num_loops=3)
 
     quad = torch.from_numpy(compute_quadrants_z0(z0.reshape(B * T, 96, 6, 8).numpy())).view(B, T, 768)
     batch = {
@@ -127,7 +127,7 @@ def test_loop_norms_plateau_k1_to_k8():
     first = torch.zeros(B, T, dtype=torch.bool)
     first[:, 0] = True
     with torch.no_grad():
-        _, _, d8 = m.encode_s2_from_cache(z0, m0, first=first, num_loops=8, collect_diag=True)
+        _, _, d8, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, first=first, num_loops=8, collect_diag=True)
     xn, zn = d8['x_norms'], d8['z_norms']
     assert len(xn) == 8 and len(zn) == 8
     assert max(xn) / min(xn) < 1.3 and max(zn) / min(zn) < 1.3
@@ -149,7 +149,7 @@ def test_slot_ortho_loss_trains_loop_and_spares_system1():
     z0 = torch.randn(B, T, 96, 6, 8)
     m0 = torch.randn(B, T, 32, 6, 8)
     h_s1 = torch.randn(B, T, 384)
-    p_pre, _, _ = m.encode_s2_from_cache(z0, m0, first=torch.zeros(B, T, dtype=torch.bool), num_loops=3)
+    p_pre, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, first=torch.zeros(B, T, dtype=torch.bool), num_loops=3)
     quad = torch.from_numpy(compute_quadrants_z0(z0.reshape(B * T, 96, 6, 8).numpy())).view(B, T, 768)
     batch = {
         'action': torch.zeros(B, T, 4, dtype=torch.long),
@@ -209,7 +209,7 @@ def test_mem_distill_loss_positive_and_grads_to_mem():
     z0 = torch.randn(B, T, 96, 6, 8)
     m0 = torch.randn(B, T, 32, 6, 8)
     h_s1 = torch.randn(B, T, 384)
-    p_pre, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    p_pre, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
     quad = torch.from_numpy(compute_quadrants_z0(z0.reshape(B * T, 96, 6, 8).numpy())).view(B, T, 768)
     batch = {
         'action': torch.zeros(B, T, 4, dtype=torch.long), 'valid': torch.ones(B, T, dtype=torch.bool),
@@ -262,7 +262,7 @@ def test_odo_egomap_loss_terms_and_grads():
     z0 = torch.randn(B, T, 96, 6, 8)
     m0 = torch.randn(B, T, 32, 6, 8)
     h_s1 = torch.randn(B, T, 384)
-    p_pre, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    p_pre, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
     quad = torch.from_numpy(compute_quadrants_z0(z0.reshape(B * T, 96, 6, 8).numpy())).view(B, T, 768)
     batch = {
         'action': torch.zeros(B, T, 4, dtype=torch.long), 'valid': torch.ones(B, T, dtype=torch.bool),

@@ -47,7 +47,7 @@ def test_ms_ccl_lite_has_anchor_and_pool_but_no_gate():
     B, T = 1, 4
     z0 = torch.randn(B, T, 96, 6, 8)
     m0 = torch.randn(B, T, 32, 6, 8)
-    p, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    p, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
     assert torch.isfinite(p).all()
 
 
@@ -70,7 +70,7 @@ def test_ms_ccl_k32_norms_bounded_no_explosion():
     first = torch.zeros(B, T, dtype=torch.bool)
     first[:, 0] = True
     with torch.no_grad():
-        _, _, d = m.encode_s2_from_cache(z0, m0, first=first, num_loops=32, collect_diag=True)
+        _, _, d, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, first=first, num_loops=32, collect_diag=True)
     xn, zn = d['x_norms'], d['z_norms']
     assert len(xn) == 32 and len(zn) == 32
     assert all(math.isfinite(v) for v in xn + zn)
@@ -85,7 +85,7 @@ def test_ms_ccl_grads_flow_to_anchor_gate_tau_and_pool():
     B, T = 2, 8
     z0 = torch.randn(B, T, 96, 6, 8)
     m0 = torch.randn(B, T, 32, 6, 8)
-    p, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    p, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
     loss = p.pow(2).mean() + 0.05 * contract_hinge_loss(m.last_step_norms, rho=0.85, mask=None)
     loss.backward()
     for name, par in (('z_anchor_u', m.loop.z_anchor_u), ('gate_log_lambda', m.loop.gate_log_lambda),
@@ -106,7 +106,7 @@ def test_ms_ccl_stage3_loss_contract_term_and_metrics():
     z0 = torch.randn(B, T, 96, 6, 8)
     m0 = torch.randn(B, T, 32, 6, 8)
     h_s1 = torch.randn(B, T, 384)
-    p_pre, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    p_pre, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
     quad = torch.from_numpy(compute_quadrants_z0(z0.reshape(B * T, 96, 6, 8).numpy())).view(B, T, 768)
     batch = {
         'action': torch.zeros(B, T, 4, dtype=torch.long), 'valid': torch.ones(B, T, dtype=torch.bool),
@@ -134,10 +134,10 @@ def test_ms_ccl_t1_vs_tchunk_equivalence_from_cache():
     first = torch.zeros(B, T, dtype=torch.bool)
     first[:, 0] = True
     with torch.no_grad():
-        p_chunk, _, _ = m.encode_s2_from_cache(z0, m0, first=first, num_loops=4)
+        p_chunk, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, first=first, num_loops=4)
         st, outs = None, []
         for t in range(T):
-            p_t, st, _ = m.encode_s2_from_cache(z0[:, t:t + 1], m0[:, t:t + 1], state=st,
+            p_t, st, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0[:, t:t + 1], m0[:, t:t + 1], state=st,
                                                 first=first[:, t:t + 1], num_loops=4)
             outs.append(p_t)
     assert float((torch.cat(outs, dim=1) - p_chunk).abs().max()) < 1e-5
@@ -150,17 +150,17 @@ def test_screen_flags_default_identity_and_effects():
     m0 = torch.randn(B, T, 32, 6, 8)
     m = CorticalLoop(contractive_mode='ms_ccl_lite').eval()
     with torch.no_grad():
-        p_def, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+        p_def, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
         m.z_anchor_pull = False
-        p_np, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+        p_np, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
         m.z_anchor_pull = True
         m.x0_reinject = 0.25
-        p_re, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+        p_re, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
         m.x0_reinject = 0.0
         m.retract_target_rms = 0.777
-        p_rt, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+        p_rt, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
         m.retract_target_rms = None
-        p_def2, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+        p_def2, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
     for p in (p_np, p_re, p_rt):
         assert torch.isfinite(p).all() and not torch.equal(p, p_def)
     assert torch.equal(p_def2, p_def)  # defaults are identity
@@ -185,8 +185,8 @@ def test_edc_damping_bounds_x_norms_vs_none_same_weights():
     z0 = torch.randn(B, T, 96, 6, 8)
     m0 = torch.randn(B, T, 32, 6, 8)
     with torch.no_grad():
-        _, _, d_none = m_none.encode_s2_from_cache(z0, m0, num_loops=8, collect_diag=True)
-        _, _, d_edc = m_edc.encode_s2_from_cache(z0, m0, num_loops=8, collect_diag=True)
+        _, _, d_none, _dm, _dt, _aux= m_none.encode_s2_from_cache(z0, m0, num_loops=8, collect_diag=True)
+        _, _, d_edc, _dm, _dt, _aux= m_edc.encode_s2_from_cache(z0, m0, num_loops=8, collect_diag=True)
     assert d_edc['x_norms'][-1] < d_none['x_norms'][-1], (d_edc['x_norms'], d_none['x_norms'])
     assert d_edc['z_norms'][-1] < d_none['z_norms'][-1]
 
@@ -204,7 +204,7 @@ def test_edc_every_depth_readouts_and_stage3_loss():
     z0 = torch.randn(B, T, 96, 6, 8)
     m0 = torch.randn(B, T, 32, 6, 8)
     h_s1 = torch.randn(B, T, 384)
-    p_pre, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=8)
+    p_pre, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=8)
     assert m.last_p_pre_all is not None and m.last_p_pre_all.shape == (B, T, 8, 128)
     assert torch.allclose(m.last_p_pre_all[:, :, -1], p_pre.detach(), atol=1e-6)
     quad = torch.from_numpy(compute_quadrants_z0(z0.reshape(B * T, 96, 6, 8).numpy())).view(B, T, 768)
@@ -240,20 +240,20 @@ def test_delib_init_forward_stash_and_roundtrip(tmp_path):
     B, T = 1, 4
     z0 = torch.randn(B, T, 96, 6, 8)
     m0 = torch.randn(B, T, 32, 6, 8)
-    p, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    p, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
     assert torch.isfinite(p).all()
     assert m.last_p_slots is not None and m.last_p_slots.shape == (B, T, 8, 128)
     assert m.last_slot_scores is not None and m.last_slot_scores.shape == (B, T, 8)
     m.eval()
     with torch.no_grad():
-        p_ev, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+        p_ev, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
     assert torch.isfinite(p_ev).all() and m.last_p_slots is None  # no stash in eval/graph mode
     path = str(tmp_path / 'delib.pt')
     save_model(m, path)
     m2 = load_model(path).eval()
     assert m2.loop.contractive_mode == 'delib'
     with torch.no_grad():
-        p2, _, _ = m2.encode_s2_from_cache(z0, m0, num_loops=4)
+        p2, _, _, _dm, _dt, _aux= m2.encode_s2_from_cache(z0, m0, num_loops=4)
     assert torch.equal(p.to('cpu'), p2.to('cpu'))
 
 
@@ -269,7 +269,7 @@ def test_delib_stage3_loss_slot_metrics_and_grads():
     z0 = torch.randn(B, T, 96, 6, 8)
     m0 = torch.randn(B, T, 32, 6, 8)
     h_s1 = torch.randn(B, T, 384)
-    p_pre, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    p_pre, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
     quad = torch.from_numpy(compute_quadrants_z0(z0.reshape(B * T, 96, 6, 8).numpy())).view(B, T, 768)
     batch = {
         'action': torch.zeros(B, T, 4, dtype=torch.long), 'valid': torch.ones(B, T, dtype=torch.bool),
@@ -300,7 +300,7 @@ def test_delib_phaseb_stuck_head_stash_and_tau_schedule():
     B, T = 1, 4
     z0 = torch.randn(B, T, 96, 6, 8)
     m0 = torch.randn(B, T, 32, 6, 8)
-    p, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    p, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
     assert torch.isfinite(p).all()
     assert m.last_slot_stuck is not None and m.last_slot_stuck.shape == (B, T, 8)
 
@@ -319,7 +319,7 @@ def test_delib_phaseb_selected_bc_grad_and_metrics():
     z0 = torch.randn(B, T, 96, 6, 8)
     m0 = torch.randn(B, T, 32, 6, 8)
     h_s1 = torch.randn(B, T, 384)
-    p_pre, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    p_pre, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
     quad = torch.from_numpy(compute_quadrants_z0(z0.reshape(B * T, 96, 6, 8).numpy())).view(B, T, 768)
     batch = {
         'action': torch.zeros(B, T, 4, dtype=torch.long), 'valid': torch.ones(B, T, dtype=torch.bool),
@@ -348,7 +348,7 @@ def test_delib_pre_stuck_checkpoint_loads_with_fresh_zero_stuck(tmp_path):
     z0 = torch.randn(B, T, 96, 6, 8)
     m0 = torch.randn(B, T, 32, 6, 8)
     with torch.no_grad():
-        p0, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+        p0, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
     path = str(tmp_path / 'delib_pre_stuck.pt')
     save_model(m, path)
     d = torch.load(path, map_location='cpu')
@@ -358,7 +358,7 @@ def test_delib_pre_stuck_checkpoint_loads_with_fresh_zero_stuck(tmp_path):
     m2 = load_model(path).eval()
     assert m2.loop.contractive_mode == 'delib'
     with torch.no_grad():
-        p2, _, _ = m2.encode_s2_from_cache(z0, m0, num_loops=4)
+        p2, _, _, _dm, _dt, _aux= m2.encode_s2_from_cache(z0, m0, num_loops=4)
     assert torch.equal(p0, p2)  # zero-init stuck head + mix=0 -> adj scores unchanged
 
 
@@ -370,13 +370,13 @@ def test_ms_ccl_checkpoint_roundtrip_and_bc_s1_init(tmp_path):
     z0 = torch.randn(B, T, 96, 6, 8)
     m0 = torch.randn(B, T, 32, 6, 8)
     with torch.no_grad():
-        p1, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+        p1, _, _, _dm, _dt, _aux= m.encode_s2_from_cache(z0, m0, num_loops=4)
     path = str(tmp_path / 'msccl.pt')
     save_model(m, path)
     m2 = load_model(path).eval()
     assert m2.loop.contractive_mode == 'ms_ccl'
     with torch.no_grad():
-        p2, _, _ = m2.encode_s2_from_cache(z0, m0, num_loops=4)
+        p2, _, _, _dm, _dt, _aux= m2.encode_s2_from_cache(z0, m0, num_loops=4)
     assert torch.equal(p1, p2)
     s1 = 'runs/dm/corticalloop_s1/bc_s1.pt'
     if os.path.exists(s1):
