@@ -39,7 +39,7 @@ def main():
     ap.add_argument('--seed', type=int, default=0)
     args = ap.parse_args()
 
-    assert shutil.disk_usage('C:/').free >= 8 * (1024 ** 3)
+    assert shutil.disk_usage('.').free >= 8 * (1024 ** 3)
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.benchmark = False
     torch.use_deterministic_algorithms(True)

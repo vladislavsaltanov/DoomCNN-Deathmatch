@@ -112,7 +112,7 @@ def test_step1_logits_turn_all_and_cpu_sampling_match_gpu_reference():
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason='CUDA required for CUDA Graph tests')
 def test_step2_cuda_graph_64steps_resets_and_optimizer_step_equivalence():
-    assert shutil.disk_usage('C:\\').free >= 8 * (1024 ** 3)
+    assert shutil.disk_usage('.').free >= 8 * (1024 ** 3)
     torch.manual_seed(0)
     dev = torch.device('cuda')
     B = 8
@@ -180,7 +180,7 @@ def test_step2_cuda_graph_64steps_resets_and_optimizer_step_equivalence():
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason='CUDA required for CUDA Graph benchmark')
 def test_step2_cuda_graph_500_replays_memory_and_speedup():
-    assert shutil.disk_usage('C:\\').free >= 8 * (1024 ** 3)
+    assert shutil.disk_usage('.').free >= 8 * (1024 ** 3)
     torch.manual_seed(0)
     dev = torch.device('cuda')
     B = 8

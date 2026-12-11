@@ -267,7 +267,7 @@ def main() -> None:
     ap.add_argument('--skip-sanity', action='store_true')
     args = ap.parse_args()
 
-    assert shutil.disk_usage('C:/').free >= 8 * (1024 ** 3)
+    assert shutil.disk_usage('.').free >= 8 * (1024 ** 3)
     os.environ.setdefault('CUBLAS_WORKSPACE_CONFIG', ':4096:8')
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
