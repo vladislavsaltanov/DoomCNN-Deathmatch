@@ -5,8 +5,8 @@ import torch
 
 from doomagent.dm.nav import NavGrid, walls_from_sectors
 from doomagent.dm.proximity import (MAX_D, ProximityEncoder, bearing_offsets,
-                                    labels_for_episode, raycast_depths,
-                                    repeatability_errors)
+                                    labels_for_episode, raycast_depths, raycast_depths_seg,
+                                    repeatability_detail, repeatability_errors)
 
 # square room 0..100, floor 0 ceil 128, no openings: every side is a wall
 ROOM = [(0.0, 128.0, (
@@ -51,6 +51,35 @@ def test_encoder_output_shape_and_positive_depth():
     out = enc(torch.zeros(2, 1, 240, 320))
     assert out['depth'].shape == (2, 16) and out['conf_logit'].shape == (2, 16)
     assert torch.all(out['depth'] > 0) and torch.all(out['depth'] <= MAX_D)
+
+
+def test_seg_ids_match_wall_geometry():
+    walls = walls_from_sectors(ROOM)
+    d, seg = raycast_depths_seg(walls, 50.0, 50.0, 0.0)
+    east = int(np.where((walls == [100.0, 0.0, 100.0, 100.0]).all(axis=1))[0][0])
+    assert seg[7] == east and seg[8] == east  # centre bearings hit the east wall
+    assert np.allclose(d, raycast_depths(walls, 50.0, 50.0, 0.0))
+    d2, seg2 = raycast_depths_seg(np.zeros((0, 4)), 50.0, 50.0, 0.0)
+    assert np.allclose(d2, MAX_D) and np.all(seg2 == -1)
+
+
+def _room_walk():
+    poses = np.array([[20.0 + 2 * t, 50.0, 90.0] for t in range(15)] +
+                     [[48.0, 50.0 + 2 * t, 0.0] for t in range(15)], np.float64)
+    first = np.zeros(len(poses), bool); first[0] = True
+    return poses, first
+
+
+def test_repeatability_detail_modes_and_segments():
+    walls = walls_from_sectors(ROOM)
+    poses, first = _room_walk()
+    preds = labels_for_episode(poses, walls).astype(np.float64)
+    segs = np.array([raycast_depths_seg(walls, x, y, a)[1] for x, y, a in poses])
+    det = repeatability_detail(poses, first, preds, segs)
+    assert len(det['err_interp']) == len(det['err_nearest']) == len(det['same_seg']) > 20
+    assert np.median(det['err_interp']) < 0.5
+    assert np.median(det['err_nearest']) < 32.0  # D1 floor estimator: below the bar
+    assert det['same_seg'].mean() > 0.5  # most pairs in a square room see the same wall
 
 
 def test_repeatability_zero_for_perfect_predictions():
