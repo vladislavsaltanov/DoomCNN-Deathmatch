@@ -1,0 +1,27 @@
+{
+  "depth_existing": {
+    "bin8_acc_held": 0.3745973859375993,
+    "bin8_acc_train": 0.3791614152654391,
+    "mae_held": 0.03844218701124191,
+    "mae_train": 0.03786584362387657,
+    "corr_held": 0.7614697534736575
+  },
+  "depth_refit_probe": {
+    "bin8_acc_held": 0.38880554187583405,
+    "mae_held": 0.03714483976364136,
+    "corr_held": 0.7778900271528735
+  },
+  "walkability_percell_z0": {
+    "auc_held": 0.6591553513168492,
+    "n_cells_held": 755376,
+    "baseline_channel_mean": 0.652
+  },
+  "walkability_hs1_ridge": {
+    "auc_held_mean": 0.772909638721731
+  },
+  "bars": {
+    "depth_existing_ge065": false,
+    "depth_existing_lt050_kill": true,
+    "walkability_ge070": false
+  }
+}
