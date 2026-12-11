@@ -75,6 +75,8 @@ class Stage3Config:
     delib_sel_w: float = 1.0
     delib_bal_w: float = 0.01
     stuck_w: float = 0.1
+    odo_w: float = 0.0
+    egomap_w: float = 0.0
 
 
 def tau_at_epoch(epoch: int, epochs: int, tau0: float = 0.5, tau_end: float = 0.25) -> float:
@@ -96,6 +98,9 @@ class Stage3Heads(nn.Module):
         self.stuck = nn.Linear(d_loop, 1)
         self.lc = nn.Linear(d_loop, 1)
         self.aux_chunk = nn.Linear(d_loop, 4 * D_NAV)
+        # MapLoop M1 aux heads (training-only): odometry from h_s1 pairs, egomap walkability from h_s1.
+        self.odo = nn.Linear(2 * SWA_DIM, 3)
+        self.egomap = nn.Linear(SWA_DIM, 64)
 
 
 def build_s3_splits(
@@ -192,6 +197,29 @@ def load_episode_labels(item: dict) -> dict[str, np.ndarray]:
     fut_act, fut_ok = future_action_targets(actions, first, k=4)
     sample_weight = compute_bc_sample_weights(first, executed, pose, stats, counters, vis, weapon)
 
+    # MapLoop M1 targets: agent-frame ego-motion per transition (pose angle is DEGREES in [0,360))
+    # and pooled egomap walkability. Respawn teleports are masked out of odometry supervision.
+    ang = np.deg2rad(pose[:, 2] % 360.0)
+    dxy = pose[1:, :2] - pose[:-1, :2]
+    dang = np.angle(np.exp(1j * (ang[1:] - ang[:-1])))
+    cs_, sn_ = np.cos(ang[:-1]), np.sin(ang[:-1])
+    disp_ego = np.zeros((T, 3), dtype=np.float32)
+    if T > 1:
+        disp_ego[1:, 0] = cs_ * dxy[:, 0] + sn_ * dxy[:, 1]
+        disp_ego[1:, 1] = -sn_ * dxy[:, 0] + cs_ * dxy[:, 1]
+        disp_ego[1:, 2] = dang
+    disp_ok = np.zeros(T, dtype=bool)
+    if T > 1:
+        disp_ok[1:] = ~first[1:]
+    with np.load(item['npz']) as zf:
+        if 'egomap' in zf.files:
+            ego = np.asarray(zf['egomap'], dtype=np.float32)
+            egomap8 = ego.reshape(T, 8, 2, 8, 2).mean(axis=(2, 4)).reshape(T, 64).astype(np.float32)
+            egomap_ok = np.ones(T, dtype=bool)
+        else:
+            egomap8 = np.zeros((T, 64), dtype=np.float32)
+            egomap_ok = np.zeros(T, dtype=bool)
+
     return {
         'first': first,
         'action': actions,
@@ -207,6 +235,10 @@ def load_episode_labels(item: dict) -> dict[str, np.ndarray]:
         'pos_stuck': pos_stuck,
         'lc_label': lc_label,
         'lc_ok': lc_ok,
+        'disp_ego': disp_ego,
+        'disp_ok': disp_ok,
+        'egomap8': egomap8,
+        'egomap_ok': egomap_ok,
     }
 
 
@@ -255,6 +287,10 @@ def load_cached_episode(item: dict, label_cache: dict[str, dict[str, np.ndarray]
         'pos_stuck': lbl['pos_stuck'],
         'lc_label': lbl['lc_label'],
         'lc_ok': lbl['lc_ok'],
+        'disp_ego': lbl['disp_ego'],
+        'disp_ok': lbl['disp_ok'],
+        'egomap8': lbl['egomap8'],
+        'egomap_ok': lbl['egomap_ok'],
     }
 
 
@@ -284,6 +320,10 @@ def _pad_chunk(ep: dict[str, np.ndarray], start: int, seg_len: int, is_chunk0: b
         'h_s1': np.zeros((seg_len, SWA_DIM), dtype=np.float32),
         'e_hot_tgt': np.zeros((seg_len, D_HOT), dtype=np.float32),
         'e_cold_tgt': np.zeros((seg_len, D_COLD), dtype=np.float32),
+        'disp_ego': np.zeros((seg_len, 3), dtype=np.float32),
+        'disp_ok': np.zeros((seg_len,), dtype=bool),
+        'egomap8': np.zeros((seg_len, 64), dtype=np.float32),
+        'egomap_ok': np.zeros((seg_len,), dtype=bool),
         'action': np.zeros((seg_len, 4), dtype=np.int64),
         'prev_action': np.zeros((seg_len, 4), dtype=np.int64),
         'match_first': np.zeros((seg_len,), dtype=bool),
@@ -488,6 +528,20 @@ def compute_stage3_loss(
     )
     g_mean_val = float(model.last_g_mean.detach()) if getattr(model, 'last_g_mean', None) is not None else 0.0
 
+    # MapLoop M1: odometry (agent-frame ego-motion from h_s1 pairs) + egomap walkability from h_s1.
+    odo_mse = p_pre.new_zeros(())
+    egomap_bce = p_pre.new_zeros(())
+    if cfg.odo_w > 0.0 and 'disp_ego' in batch:
+        h_prev = torch.cat([h_s1[:, :1].float(), h_s1[:, :-1].float()], dim=1)
+        odo_pred = heads.odo(torch.cat([h_prev, h_s1.float()], dim=-1))
+        scale = torch.tensor([30.0, 30.0, 0.7], device=h_s1.device, dtype=torch.float32)
+        omask = (batch['disp_ok'] & valid).float()
+        odo_mse = (F.mse_loss(odo_pred, batch['disp_ego'].float() / scale, reduction='none').mean(dim=-1) * omask).sum() / omask.sum().clamp_min(1.0)
+    if cfg.egomap_w > 0.0 and 'egomap8' in batch:
+        emask = (batch['egomap_ok'] & valid).float()
+        egomap_bce = (F.binary_cross_entropy_with_logits(heads.egomap(h_s1.float()), batch['egomap8'].float(),
+                                                         reduction='none').mean(dim=-1) * emask).sum() / emask.sum().clamp_min(1.0)
+
     mem_distill = p_pre.new_zeros(())
     if cfg.mem_distill_w > 0.0 and getattr(model, 'last_e_hot', None) is not None and 'e_hot_tgt' in batch:
         eh = (model.last_e_hot.float() - batch['e_hot_tgt'].float()).pow(2).mean(dim=-1)
@@ -508,6 +562,8 @@ def compute_stage3_loss(
         + (float(cfg.delib_sel_w) * bc_sel0 if cfg.deliberative else 0.0)
         + float(cfg.delib_bal_w) * slot_balance
         + float(cfg.stuck_w) * slot_stuck_bce
+        + float(cfg.odo_w) * odo_mse
+        + float(cfg.egomap_w) * egomap_bce
     )
 
     metrics = {
@@ -530,6 +586,8 @@ def compute_stage3_loss(
         'slot_balance': float(slot_balance.detach()),
         'slot_stuck_bce': float(slot_stuck_bce.detach()),
         'slot_sel_entropy': float(slot_sel_entropy),
+        'odo_mse': float(odo_mse.detach()),
+        'egomap_bce': float(egomap_bce.detach()),
     }
 
     if cfg.memory_forcing:

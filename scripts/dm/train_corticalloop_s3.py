@@ -261,6 +261,8 @@ def main() -> None:
     ap.add_argument('--contract-w', type=float, default=None, help='default 0.05 when contractive-mode != none, else 0')
     ap.add_argument('--contract-rho', type=float, default=0.85)
     ap.add_argument('--random-k-max', type=int, default=None, help='default 8 for contractive modes, else 6')
+    ap.add_argument('--odo-w', type=float, default=0.0, help='MapLoop M1 odometry aux loss weight')
+    ap.add_argument('--egomap-w', type=float, default=0.0, help='MapLoop M1 egomap walkability aux loss weight')
     ap.add_argument('--arm-name', default='')
     ap.add_argument('--skip-sanity', action='store_true')
     args = ap.parse_args()
@@ -291,6 +293,7 @@ def main() -> None:
         if args.contract_w is None else float(args.contract_w)
     contract_kw = dict(contractive_mode=args.contractive_mode, contract_w=contract_w,
                        contract_rho=float(args.contract_rho),
+                       odo_w=float(args.odo_w), egomap_w=float(args.egomap_w),
                        every_depth=bool(args.every_depth or args.contractive_mode == 'edc'),
                        deliberative=bool(args.contractive_mode == 'delib'),
                        z_anchor_pull=not args.no_z_anchor_pull,

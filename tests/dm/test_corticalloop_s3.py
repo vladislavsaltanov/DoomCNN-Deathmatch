@@ -228,6 +228,60 @@ def test_mem_distill_loss_positive_and_grads_to_mem():
     assert m.mem.W0_hot.grad is not None and float(m.mem.W0_hot.grad.norm()) > 0.0
 
 
+def test_disp_ego_labels_rotation_respawn_and_egomap_pool(tmp_path):
+    import numpy as np
+    from doomagent.dm.corticalloop_s3 import load_episode_labels
+    T = 6
+    pose = np.zeros((T, 3))
+    pose[:, 2] = 90.0  # heading north (+y): forward motion is +y world
+    pose[:, 1] = np.arange(T) * 30.0
+    first = np.zeros(T, dtype=bool); first[0] = True; first[3] = True  # respawn at t=3
+    ego = np.zeros((T, 16, 16), dtype=bool); ego[:, :8, :8] = True  # one quadrant walkable
+    p = tmp_path / 'ep_t.npz'
+    np.savez(p, actions=np.zeros((T, 4), dtype=np.int64), executed=np.zeros((T, 4), dtype=np.int64),
+             first=first, pose=pose, stats=np.zeros((T, 4)), counters=np.zeros((T, 3)),
+             bot_visible=np.zeros(T, dtype=bool), weapon=np.zeros(T, dtype=np.int8), egomap=ego)
+    lbl = load_episode_labels({'npz': str(p)})
+    assert lbl['disp_ego'].shape == (T, 3)
+    assert abs(float(lbl['disp_ego'][1, 0]) - 30.0) < 1e-3 and abs(float(lbl['disp_ego'][1, 1])) < 1e-3  # forward=north
+    assert not lbl['disp_ok'][3] and lbl['disp_ok'][1] and not lbl['disp_ok'][0]  # respawn transition masked
+    assert lbl['egomap8'].shape == (T, 64) and float(lbl['egomap8'][0, 0]) == 1.0 and float(lbl['egomap8'][0, 63]) == 0.0
+    assert bool(lbl['egomap_ok'][0])
+
+
+def test_odo_egomap_loss_terms_and_grads():
+    import torch
+    from doomagent.dm.corticalloop import CorticalLoop
+    from doomagent.dm.corticalloop_s3 import Stage3Config, Stage3Heads, compute_quadrants_z0, compute_stage3_loss
+    torch.manual_seed(1)
+    m = CorticalLoop().train()
+    m.freeze_system1()
+    heads = Stage3Heads()
+    cfg = Stage3Config(memory_forcing=True, odo_w=0.25, egomap_w=0.25)
+    B, T = 2, 8
+    z0 = torch.randn(B, T, 96, 6, 8)
+    m0 = torch.randn(B, T, 32, 6, 8)
+    h_s1 = torch.randn(B, T, 384)
+    p_pre, _, _ = m.encode_s2_from_cache(z0, m0, num_loops=4)
+    quad = torch.from_numpy(compute_quadrants_z0(z0.reshape(B * T, 96, 6, 8).numpy())).view(B, T, 768)
+    batch = {
+        'action': torch.zeros(B, T, 4, dtype=torch.long), 'valid': torch.ones(B, T, dtype=torch.bool),
+        'sample_weight': torch.ones(B, T),
+        'fut_act': torch.zeros(B, T, 4, 2, dtype=torch.long), 'fut_ok': torch.ones(B, T, 4, dtype=torch.bool),
+        'fut4_tgt': quad, 'fut4_ok': torch.ones(B, T, dtype=torch.bool),
+        'fut16_tgt': quad, 'fut16_ok': torch.ones(B, T, dtype=torch.bool),
+        'retro32_tgt': quad, 'retro32_ok': torch.ones(B, T, dtype=torch.bool),
+        'pos_stuck': torch.zeros(B, T, dtype=torch.bool),
+        'lc_label': torch.zeros(B, T, dtype=torch.bool), 'lc_ok': torch.ones(B, T, dtype=torch.bool),
+        'disp_ego': torch.randn(B, T, 3), 'disp_ok': torch.ones(B, T, dtype=torch.bool),
+        'egomap8': torch.rand(B, T, 64), 'egomap_ok': torch.ones(B, T, dtype=torch.bool),
+    }
+    loss, metrics = compute_stage3_loss(m, heads, h_s1, p_pre, batch, cfg)
+    assert metrics['odo_mse'] > 0.0 and metrics['egomap_bce'] > 0.0
+    loss.backward()
+    assert float(heads.odo.weight.grad.norm()) > 0.0 and float(heads.egomap.weight.grad.norm()) > 0.0
+
+
 def test_slot_ortho_skipped_without_encode():
     m = CorticalLoop()
     assert m.last_slots is None
