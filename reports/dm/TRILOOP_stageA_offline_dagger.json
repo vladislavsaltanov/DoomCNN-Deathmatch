@@ -1,0 +1,31 @@
+{
+ "config": {
+  "epochs": 2,
+  "bs": 4,
+  "lr": 0.0001,
+  "div_w": 0.1,
+  "branch_drop_p": 0.25,
+  "init_from_full": "runs/dm/triloop_bc/smoke2.pt",
+  "stuck_weight": 12.0,
+  "stk_eps": 0.45,
+  "max_steps": 0,
+  "out": "runs/dm/triloop_bc",
+  "report": "reports/dm/TRILOOP_stageA_offline.json"
+ },
+ "held_bc_nav_firstchunk": 2.398912983397915,
+ "bc_nav_ref_v1": 1.95,
+ "walk_aucs": {
+  "p1": 0.8229583686920756,
+  "p2": 0.8289946532939411,
+  "p3": 0.8394331534875654,
+  "fusion12": 0.8453931180526655,
+  "prox_off_p3": 0.8131012415741277,
+  "vision_off_p3": 0.8223562063022072
+ },
+ "fusion_gain_audit_def": 0.017076947185358238,
+ "fusion_gain_plantext_def": 0.016398464758724418,
+ "bars": {
+  "bc_nav_within_005": false,
+  "fusion_audit_ge_005": false
+ }
+}
