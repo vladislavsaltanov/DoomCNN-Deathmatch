@@ -19,7 +19,7 @@ H1_CKPT = 'runs/dm/h1_proximity/last.pt'
 
 
 def discover():
-    dirs = [os.path.join(DATA_ROOT, d) for d in ('r0', 'r1', 'h2_round0')]
+    dirs = [os.path.join(DATA_ROOT, d) for d in ('r0', 'r1', 'h2_round0', 'dagger_v1')]
     dirs += sorted(glob.glob(os.path.join(DATA_ROOT, 'obs_v4_demo_*')))
     files = []
     for d in dirs:

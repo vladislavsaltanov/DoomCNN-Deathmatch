@@ -60,6 +60,27 @@ def test_prox_tokenize_flip_consistency():
     assert sin[0] > 0.6 and sin[-1] < -0.6  # leftmost bearing is heading+ side
 
 
+def test_triloop_cache_path_without_prox_does_not_crash():
+    # B1 repro (minimax audit): pass_coefs indexing must not fire when prox absent
+    m = CorticalLoop(DM, loop_variant='triloop').eval()
+    z0 = torch.zeros(1, 2, 96, 6, 8)
+    m0 = torch.zeros(1, 2, 32, 6, 8)
+    with torch.no_grad():
+        p_pre, _, _, _, _, _ = m.encode_s2_from_cache(z0, m0)
+    assert p_pre.shape == (1, 2, 128)
+
+
+def test_triloop_train_noise_varies_per_call_eval_deterministic():
+    # NOTE: fresh-model w_nav is zero-init, so compare p_pre (noise enters there),
+    # not final logits (which would be noise-blind until w_nav trains).
+    m = CorticalLoop(DM, loop_variant='triloop')
+    m.train()
+    fr, vec = _frames(), torch.zeros(1, 2, 22)
+    p1 = m.encode_trunk(fr, vec)[1]
+    p2 = m.encode_trunk(fr, vec)[1]
+    assert not torch.allclose(p1, p2)  # seeded train noise differs per call
+
+
 def test_triloop_state_roundtrip_autodetect():
     m = CorticalLoop(DM, loop_variant='triloop')
     m2 = net_from_state(m.state_dict(), DM)

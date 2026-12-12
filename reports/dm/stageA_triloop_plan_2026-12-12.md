@@ -65,8 +65,13 @@
 - [ ] Step 1: smoke MAP01-24 + MAP17-24 (workers=2): bars frags ≥3.3 / ≥1.6, catastrophes ≤2/24 each. Freeze12 sanity (memory causality direction).
 - [ ] Step 2: TASK_STATE verdict; commit report json.
 
-### Task 5: Thaw fine-tune on frames (plan: tracts thawed small LR after first epoch)
-- [ ] Live window training (MatchSegments, full forward) 1ep lr 1e-5 tracts / 3e-5 loop; re-smoke. Only if Task 4 smoke marginal/fails — else defer to PPO stage decision with owner.
+### Task 5: Thaw fine-tune (redesigned per minimax audit B3/B4)
+- Vision S1 CANNOT thaw via encode_trunk (z0.detach() structural): thaw = H2-style frames continuation of rd1 tract (train_h2_vision --init-from) then CACHE REBUILD (Task 2 rerun) then loop retrain-short. Proximity thaw via live forward (grad path exists) with proximity BN frozen in eval mode (cache was encoded eval-mode; BN train stats would shift token distribution).
+- Only if Task 4 smoke marginal/fails — else defer to PPO stage decision with owner.
+
+## Audit errata (minimax-m4-low, 2026-12-12; PROCEED-WITH-FIXES applied)
+- Fusion bar definition FIXED: fusion = pass3 readout walkability; singles = separate proximity-off (prox=None) and vision-off (prox_all_passes) runs. Divergence penalty = small-weight (0.1) regularizer, not the complementarity mechanism.
+- Recorded deviations (not fixed, explicit): D1 noise seeding approximated (ep/step/train-step + layer offset; .item() sync — train path only, graph-incompatible); D2 no per-pass KV caches (SWA window + shared hot/cold memory only; proximity stateless per step); tracts frozen for WHOLE cache phase (plan said first epoch then thaw — thaw is Task 5 separate stage); 648 cache eps before DAgger addition (dagger_v1 appended incrementally after audit).
 
 ### Task 6: §4 ablations + ARDwRNI falsifier (queued, gated)
 - [ ] Pass3-off / noise-off / proximity-off / static-gates-off on BC ckpt (MAP01+MAP17×24 paired within TRILOOP).
