@@ -74,7 +74,7 @@ def main():
         plan.append((Variant('obs_' + m, pwads=(wad,), split='train', kind='map', doom_map=m), seeds))
     print(f'dagger recording: {len(plan)} variants x {args.matches_per_variant} matches, '
           f'student mode={cmode} K={args.num_loops} -> {args.out}', flush=True)
-    record_dataset(args.out, plan, executor, cfg, workers=1)
+    record_dataset(args.out, plan, executor, cfg, workers=2)
     print(open(os.path.join(args.out, 'meta.json')).read(), flush=True)
 
 
