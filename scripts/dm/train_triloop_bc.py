@@ -86,6 +86,9 @@ def main():
     ap.add_argument('--lr', type=float, default=3e-4)
     ap.add_argument('--div-w', type=float, default=0.1)
     ap.add_argument('--branch-drop-p', type=float, default=0.25)
+    ap.add_argument('--init-from-full', default='', help='full triloop ckpt to continue from (DAgger fine-tune)')
+    ap.add_argument('--stuck-weight', type=float, default=1.0, help='extra loss weight multiplier on pos_stuck steps')
+    ap.add_argument('--stk-eps', type=float, default=None, help='calibrated stuck-counter delta threshold')
     ap.add_argument('--max-steps', type=int, default=0)
     ap.add_argument('--out', default='runs/dm/triloop_bc')
     ap.add_argument('--report', default='reports/dm/TRILOOP_stageA_offline.json')
@@ -105,11 +108,19 @@ def main():
     print(f'train eps {len(train_items)} held eps {len(held_items)}', flush=True)
     label_cache = preload_labels(train_items + held_items)
 
-    model = CorticalLoop(DM, aux=True, loop_variant='triloop')
-    h2 = torch.load(H2_CKPT, map_location='cpu')
-    miss, unexp = model.load_state_dict(h2['state'], strict=False)
-    assert not unexp
-    model.proximity.load_state_dict(torch.load(H1_CKPT, map_location='cpu')['state'], strict=True)
+    if args.init_from_full:
+        from doomagent.dm.model import load_model
+        model = load_model(args.init_from_full, DM)
+        print(f'init-from-full {args.init_from_full} (fuse proj padded by load shim)', flush=True)
+    else:
+        model = CorticalLoop(DM, aux=True, loop_variant='triloop')
+        h2 = torch.load(H2_CKPT, map_location='cpu')
+        miss, unexp = model.load_state_dict(h2['state'], strict=False)
+        assert not unexp
+        model.proximity.load_state_dict(torch.load(H1_CKPT, map_location='cpu')['state'], strict=True)
+    if args.stk_eps is not None:
+        model.loop.stk_eps.fill_(float(args.stk_eps))
+        print(f'stk_eps set to {args.stk_eps}', flush=True)
     model = model.to(dev)
     model.branch_drop_p = float(args.branch_drop_p)
     frozen = model.freeze_system1()
@@ -176,6 +187,9 @@ def main():
                 z0, m0, state=st, prev_actions=b_dev['prev_action'], first=b_dev['respawn'],
                 match_first=b_dev['match_first'], collect_diag=False, prox=prox)
             st = st.detach()
+            if args.stuck_weight != 1.0 and 'pos_stuck' in b_dev:
+                b_dev['sample_weight'] = b_dev['sample_weight'] * (
+                    1.0 + (args.stuck_weight - 1.0) * b_dev['pos_stuck'].float())
             loss, met = compute_stage3_loss(model, heads, h_s1, p_pre, b_dev, cfg, rng=s1_rng)
             _kv, _kp = model.loop._last_branch_mask
             wl, divv = walk_loss(model.last_p_pre_all, b_dev, _kv, _kp)
