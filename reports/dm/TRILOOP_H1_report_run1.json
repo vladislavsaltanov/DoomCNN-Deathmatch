@@ -1,0 +1,45 @@
+{
+ "config": {
+  "epochs": 8,
+  "bs": 128,
+  "lr": 0.001,
+  "out": "runs/dm/h1_proximity",
+  "report": "reports/dm/TRILOOP_H1_report.json",
+  "eval_only": false,
+  "max_steps": 0
+ },
+ "device": "cuda",
+ "results": {
+  "held_ep": {
+   "median_err": 27.343505859375,
+   "median_err_near512": 19.105796813964844,
+   "false_wall_rate": 0.0055869515495749625,
+   "missed_wall_rate": 0.0016105668432889872,
+   "n_rays": 419728,
+   "repeatability_median": 99.20194650245361,
+   "repeatability_n": 740952
+  },
+  "held_map": {
+   "median_err": 62.743896484375,
+   "median_err_near512": 42.78437042236328,
+   "false_wall_rate": 0.008421839336627652,
+   "missed_wall_rate": 0.0013280703641938782,
+   "n_rays": 2081968,
+   "repeatability_median": 145.42778652984003,
+   "repeatability_n": 3374221
+  },
+  "map01": {
+   "median_err": 55.16514587402344,
+   "median_err_near512": 32.589630126953125,
+   "false_wall_rate": 0.005397558070279929,
+   "missed_wall_rate": 0.0024444113559658528,
+   "n_rays": 402960
+  }
+ },
+ "bars": {
+  "held_ep_median_le40": true,
+  "repeatability_le32": false,
+  "held_map_median_le64": true
+ },
+ "verdict": "FAIL"
+}
