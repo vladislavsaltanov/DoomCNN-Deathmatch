@@ -81,6 +81,25 @@ def test_triloop_train_noise_varies_per_call_eval_deterministic():
     assert not torch.allclose(p1, p2)  # seeded train noise differs per call
 
 
+def test_triloop_fusion_modes_and_fuse_grads():
+    # Owner notation: State-heads + H1 + H2 -> H3 -> Loop (fusion every pass);
+    # ablations: prox_off (prox=None) and vision_off (prox_all_passes) must both run.
+    m = CorticalLoop(DM, loop_variant='triloop')
+    m.train()
+    z0 = torch.zeros(1, 2, 96, 6, 8)
+    m0 = torch.zeros(1, 2, 32, 6, 8)
+    prox = (torch.full((1, 2, 16), 300.0), torch.zeros(1, 2, 16))
+    p_full, *_ = m.encode_s2_from_cache(z0, m0, prox=prox)
+    p_full.sum().backward()
+    assert m.loop.fuse_alpha.grad is not None
+    assert m.loop.fuse_state_proj.weight.grad is not None
+    m.eval()
+    with torch.no_grad():
+        p_off = m.encode_s2_from_cache(z0, m0)[0]
+        p_voff = m.encode_s2_from_cache(z0, m0, prox=prox, prox_all_passes=True)[0]
+    assert p_off.shape == p_full.shape == p_voff.shape
+
+
 def test_triloop_state_roundtrip_autodetect():
     m = CorticalLoop(DM, loop_variant='triloop')
     m2 = net_from_state(m.state_dict(), DM)

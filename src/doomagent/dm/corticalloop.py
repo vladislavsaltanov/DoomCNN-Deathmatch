@@ -579,7 +579,7 @@ class BidirectionalCorticalLoop(nn.Module):
 
     def __init__(self, n_slots: int = N_SLOTS, d: int = D_LOOP, d_hot: int = D_HOT, d_cold: int = D_COLD,
                  n_heads: int = LOOP_HEADS, ffn_dim: int = LOOP_FFN_DIM, num_loops: int = 4,
-                 contractive_mode: str = 'none'):
+                 contractive_mode: str = 'none', fuse: bool = False):
         super().__init__()
         if contractive_mode not in ('none', 'ms_ccl', 'ms_ccl_lite', 'edc', 'delib'):
             raise ValueError(f'unknown contractive_mode: {contractive_mode!r}')
@@ -644,6 +644,20 @@ class BidirectionalCorticalLoop(nn.Module):
         self.ffn_w_up = nn.Linear(d, ffn_dim, bias=False)
         self.ffn_w_down = nn.Linear(ffn_dim, d, bias=False)
 
+        # TRILOOP H3 fusion (owner notation: State-heads + H1 + H2 -> H3 -> Loop):
+        # per iteration, vision tokens + proximity tokens + one state token (from
+        # e_hot/e_cold memory readouts) are fused by a small self-attention block
+        # (soft-started at alpha=0) before slot cross-attention.
+        self.fuse = bool(fuse)
+        if self.fuse:
+            self.fuse_state_proj = nn.Linear(d_hot + d_cold, d)
+            self.fuse_norm = RMSNorm(d)
+            self.fuse_q = nn.Linear(d, d, bias=False)
+            self.fuse_k = nn.Linear(d, d, bias=False)
+            self.fuse_v = nn.Linear(d, d, bias=False)
+            self.fuse_o = nn.Linear(d, d, bias=False)
+            self.fuse_alpha = nn.Parameter(torch.tensor(0.0))
+
         # Readout: 1-query AttnPool over 8 slots -> RMSNorm -> readout_proj (bias=False).
         self.pool_q = nn.Parameter(0.02 * torch.randn(1, 1, d))
         self.out_norm = RMSNorm(d)
@@ -693,6 +707,17 @@ class BidirectionalCorticalLoop(nn.Module):
         mask = torch.ones(BT, self.n_heads, N, N, dtype=torch.bool, device=x.device)
         out = deterministic_sdpa(q, k, v, mask).transpose(1, 2).reshape(BT, N, D)
         return self.sa_o(out)
+
+    def _fuse_attn(self, tokens: torch.Tensor) -> torch.Tensor:
+        # H3 fusion self-attention over the concatenated source tokens (soft-started).
+        BT, N, D = tokens.shape
+        xn = self.fuse_norm(tokens)
+        q = self.fuse_q(xn).view(BT, N, self.n_heads, self.head_dim).transpose(1, 2)
+        k = self.fuse_k(xn).view(BT, N, self.n_heads, self.head_dim).transpose(1, 2)
+        v = self.fuse_v(xn).view(BT, N, self.n_heads, self.head_dim).transpose(1, 2)
+        mask = torch.ones(BT, self.n_heads, N, N, dtype=torch.bool, device=tokens.device)
+        out = deterministic_sdpa(q, k, v, mask).transpose(1, 2).reshape(BT, N, D)
+        return tokens + self.fuse_alpha.to(tokens.dtype) * self.fuse_o(out)
 
     def _swiglu(self, x: torch.Tensor) -> torch.Tensor:
         xn = self.ffn_norm(x)
@@ -789,9 +814,16 @@ class BidirectionalCorticalLoop(nn.Module):
             tokens = self.tok_conv(torch.cat([self.tok_norm_z(z_next), m0_in, coords], dim=1)).flatten(2).transpose(1, 2)
             if prox_tokens is not None:
                 pt = prox_tokens.to(tokens.dtype)
-                if k_it == 1 or (prox_all_passes and k_it == 0):
+                if prox_all_passes:
                     tokens = pt
-                elif k_it == 2 and not prox_all_passes:
+                elif self.fuse:
+                    # H3 fusion (owner notation): State-heads + H1 + H2 -> H3 -> Loop.
+                    state_tok = self.fuse_state_proj(
+                        torch.cat([e_hot.to(tokens.dtype), e_cold.to(tokens.dtype)], dim=-1)).unsqueeze(1)
+                    tokens = self._fuse_attn(torch.cat([tokens, pt, state_tok], dim=1))
+                elif k_it == 1:
+                    tokens = pt
+                elif k_it == 2:
                     tokens = torch.cat([tokens, pt], dim=1)
             q_vis = self.vis_q_norm(self.vis_q(self.vis_q_norm_in(x)).view(BT, self.n_slots, self.n_heads, self.head_dim))
             k_vis = self.vis_k_norm(self.vis_k(tokens).view(BT, tokens.shape[1], self.n_heads, self.head_dim))
@@ -1038,7 +1070,7 @@ class CorticalLoop(nn.Module):
         self.loop = BidirectionalCorticalLoop(
             n_slots=N_SLOTS, d=D_LOOP, d_hot=D_HOT, d_cold=D_COLD,
             n_heads=LOOP_HEADS, ffn_dim=LOOP_FFN_DIM, num_loops=num_loops,
-            contractive_mode=contractive_mode,
+            contractive_mode=contractive_mode, fuse=(loop_variant == 'triloop'),
         )
         self.w_nav = nn.Linear(D_LOOP, D_NAV, bias=False)
         nn.init.zeros_(self.w_nav.weight)
