@@ -85,6 +85,7 @@ def main():
     ap.add_argument('--bs', type=int, default=4)
     ap.add_argument('--lr', type=float, default=3e-4)
     ap.add_argument('--div-w', type=float, default=0.1)
+    ap.add_argument('--branch-drop-p', type=float, default=0.25)
     ap.add_argument('--max-steps', type=int, default=0)
     ap.add_argument('--out', default='runs/dm/triloop_bc')
     ap.add_argument('--report', default='reports/dm/TRILOOP_stageA_offline.json')
@@ -110,6 +111,7 @@ def main():
     assert not unexp
     model.proximity.load_state_dict(torch.load(H1_CKPT, map_location='cpu')['state'], strict=True)
     model = model.to(dev)
+    model.branch_drop_p = float(args.branch_drop_p)
     frozen = model.freeze_system1()
     for p in model.proximity.parameters():
         p.requires_grad = False

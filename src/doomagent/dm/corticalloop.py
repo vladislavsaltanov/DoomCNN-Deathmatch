@@ -825,6 +825,14 @@ class BidirectionalCorticalLoop(nn.Module):
             rv = torch.zeros_like(rv)
         elif branch_off == 'prox':
             rp = torch.zeros_like(rp)
+        elif self.training and getattr(self, '_branch_drop_p', 0.0) > 0:
+            # Branch dropout (Stage A fix): H3 must not over-trust either readout —
+            # vision readout is harmful OOD (ablations), proximity must carry alone.
+            _r = float(torch.rand((), device=rv.device))
+            if _r < self._branch_drop_p / 2:
+                rv = torch.zeros_like(rv)
+            elif _r < self._branch_drop_p:
+                rp = torch.zeros_like(rp)
         rs = self.fuse_state_proj(torch.cat([eh_v.to(z0_adapt.dtype), ec_v.to(z0_adapt.dtype),
                                              eh_p.to(z0_adapt.dtype), ec_p.to(z0_adapt.dtype)], dim=-1))
         fused0 = (rv + rp + rs) / 3.0 + self.h3_out(F.silu(self.h3_in(torch.cat([rv, rp, rs], dim=-1))))
@@ -1128,7 +1136,8 @@ class CorticalLoop(nn.Module):
         self.loop_variant = loop_variant
         self.branch_off = None    # ablation: 'prox' | 'vision' | None (eval-time only)
         self.third_off = False    # ablation: skip third pass, p_pre = fused branch readout
-        self.gates_off = False    # ablation: static-gates-off (pass_coefs := 1)
+        self.gates_off = True     # §4 ablation verdict: static gates harmful -> off permanently
+        self.branch_drop_p = 0.0  # train-time: prob of zeroing one branch readout pre-H3
         self.memory = True
         self.hidden = SWA_DIM
         self.d_hot, self.d_cold, self.d_plan = D_HOT, D_COLD, D_LOOP
@@ -1501,6 +1510,7 @@ class CorticalLoop(nn.Module):
                 collect_diag=False,
             )
             self.last_ttt_loss = ttt_loss + ttt_p
+            self.loop._branch_drop_p = float(getattr(self, 'branch_drop_p', 0.0))
             p_pre_flat, loop_trace = self.loop._forward_branches(
                 z0_adapt,
                 z0_det.reshape(BT, 96, 6, 8),

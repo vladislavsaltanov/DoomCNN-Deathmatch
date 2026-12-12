@@ -26,6 +26,8 @@ def test_triloop_forward_shapes_and_eval_determinism():
 
 def test_triloop_k_fixed_3_and_coefs_receive_grads():
     m = CorticalLoop(DM, loop_variant='triloop')
+    assert m.gates_off is True  # §4 ablation verdict: static gates off by default
+    m.gates_off = False          # re-enable to verify coef wiring still gradients
     m.train()
     lg, _ = m(_frames(), torch.zeros(1, 2, 22), num_loops=8)
     lg.sum().backward()
