@@ -1,0 +1,265 @@
+"""Stage A TRILOOP BC on rebuilt cache: frozen H2+H1 tracts, train loop/memory/
+tokenizer/heads (Stage3 loss v1 recipe) + walkability heads per pass with small
+divergence regularizer. Offline bars: held bc_nav + fusion AUC definitions (audit).
+-> runs/dm/triloop_bc/last.pt, reports/dm/TRILOOP_stageA_offline.json"""
+import argparse
+import glob
+import json
+import math
+import os
+import time
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from sklearn.metrics import roc_auc_score
+
+from doomagent.dm.config import DM
+from doomagent.dm.corticalloop import CorticalLoop, D_LOOP
+from doomagent.dm.corticalloop_s3 import (Stage3Config, Stage3Heads, compute_stage3_loss,
+                                          load_cached_episode, load_episode_labels, preload_labels)
+from doomagent.dm.corticalloop_s3 import _pad_chunk as s3_pad_chunk
+
+CACHE_ROOT = 'data/dm_cache_triloop_fp16'
+SRC_ROOT = 'data/dm'
+H2_CKPT = 'runs/dm/h2_vision/last.pt'
+H1_CKPT = 'runs/dm/h1_proximity/last.pt'
+
+
+def discover_items():
+    items = []
+    for cache_p in sorted(glob.glob(os.path.join(CACHE_ROOT, '*', 'ep_*.npz'))):
+        ds = os.path.basename(os.path.dirname(cache_p))
+        src = os.path.join(SRC_ROOT, ds, os.path.basename(cache_p))
+        if os.path.exists(src):
+            items.append(dict(npz=src, cache=cache_p, weight=1.0, ds=ds))
+    return items
+
+
+def load_full(item, label_cache=None):
+    ep = load_cached_episode(item, label_cache=label_cache)
+    with np.load(item['cache']) as c:
+        ep['prox_depth'] = np.asarray(c['prox_depth'], dtype=np.float32)
+        ep['prox_conf'] = np.asarray(c['prox_conf'], dtype=np.float32)
+    return ep
+
+
+def pad_chunk(ep, start, seg_len, is_chunk0):
+    out = s3_pad_chunk(ep, start, seg_len, is_chunk0)
+    T = len(ep['action'])
+    out['prox_depth'] = np.zeros((seg_len, 16), np.float32)
+    out['prox_conf'] = np.zeros((seg_len, 16), np.float32)
+    n = max(0, min(start + seg_len, T) - start)
+    if n > 0:
+        out['prox_depth'][:n] = ep['prox_depth'][start:start + n]
+        out['prox_conf'][:n] = ep['prox_conf'][start:start + n]
+    return out
+
+
+def iter_groups(items, batch_size, seg_len, seed, label_cache):
+    rng = np.random.default_rng(seed)
+    order = list(range(len(items)))
+    rng.shuffle(order)
+    for g0 in range(0, len(order), batch_size):
+        grp = order[g0:g0 + batch_size]
+        while len(grp) < batch_size:
+            grp.append(grp[-1])
+        eps = [load_full(items[i], label_cache) for i in grp]
+        n_chunks = max(1, max(-(-len(ep['action']) // seg_len) for ep in eps))
+        for c in range(n_chunks):
+            chunks = [pad_chunk(ep, c * seg_len, seg_len, c == 0) for ep in eps]
+            batch = {k: torch.from_numpy(np.stack([ch[k] for ch in chunks], 0)) for k in chunks[0]}
+            batch['reset_group'] = (c == 0)
+            yield batch
+
+
+class WalkHeads(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.h = torch.nn.ModuleList([torch.nn.Linear(D_LOOP, 64) for _ in range(3)])
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--epochs', type=int, default=4)
+    ap.add_argument('--bs', type=int, default=4)
+    ap.add_argument('--lr', type=float, default=3e-4)
+    ap.add_argument('--div-w', type=float, default=0.1)
+    ap.add_argument('--max-steps', type=int, default=0)
+    ap.add_argument('--out', default='runs/dm/triloop_bc')
+    ap.add_argument('--report', default='reports/dm/TRILOOP_stageA_offline.json')
+    args = ap.parse_args()
+    os.makedirs(args.out, exist_ok=True)
+    torch.manual_seed(0)
+    np.random.seed(0)
+    dev = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    items = discover_items()
+    held_items, train_items = [], []
+    by_ds = {}
+    for it in items:
+        by_ds.setdefault(it['ds'], []).append(it)
+    for ds, lst in by_ds.items():
+        for i, it in enumerate(lst):
+            (held_items if i % 10 == 9 else train_items).append(it)
+    print(f'train eps {len(train_items)} held eps {len(held_items)}', flush=True)
+    label_cache = preload_labels(train_items + held_items)
+
+    model = CorticalLoop(DM, aux=True, loop_variant='triloop')
+    h2 = torch.load(H2_CKPT, map_location='cpu')
+    miss, unexp = model.load_state_dict(h2['state'], strict=False)
+    assert not unexp
+    model.proximity.load_state_dict(torch.load(H1_CKPT, map_location='cpu')['state'], strict=True)
+    model = model.to(dev)
+    frozen = model.freeze_system1()
+    for p in model.proximity.parameters():
+        p.requires_grad = False
+    heads = Stage3Heads(d_loop=D_LOOP).to(dev)
+    walk = WalkHeads().to(dev)
+    params = [p for p in list(model.parameters()) + list(heads.parameters()) + list(walk.parameters())
+              if p.requires_grad]
+    print(f'trainable {sum(p.numel() for p in params)/1e6:.2f}M frozenS1={len(frozen)}', flush=True)
+    cfg = Stage3Config(memory_forcing=True, epochs=args.epochs, batch_size=args.bs, lr=args.lr,
+                       plan_var_w=0.1, plan_dc_w=0.1, plan_cov_w=0.02, slot_ortho_w=0.0,
+                       egomap_w=0.25, seed=0)
+    opt = torch.optim.AdamW(params, lr=args.lr, weight_decay=cfg.weight_decay)
+    est_steps = max(100, args.epochs * (len(train_items) // args.bs) * (-(-1050 // cfg.seg_len)) // cfg.grad_accum)
+    warmup = max(10, est_steps // 20)
+
+    def _lr_lambda(step):
+        if step < warmup:
+            return float(step + 1) / float(warmup)
+        prog = float(step - warmup) / float(max(est_steps - warmup, 1))
+        return 0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * min(prog, 1.0)))
+
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, _lr_lambda)
+    s1_rng = torch.Generator(device=dev).manual_seed(202)
+    t0 = time.time()
+
+    def walk_loss(readouts, batch):
+        # readouts (B,T,3,D); egomap8 (B,T,64) targets; masked BCE per pass + divergence reg
+        tgt = batch['egomap8'].float()
+        m = (batch['egomap_ok'] & batch['valid']).float()
+        denom = m.sum().clamp_min(1.0)
+        losses, probs = [], []
+        for k in range(3):
+            lg = walk.h[k](readouts[:, :, k])
+            losses.append((F.binary_cross_entropy_with_logits(lg, tgt, reduction='none') * m.unsqueeze(-1)).sum() / (denom * 64))
+            probs.append(torch.sigmoid(lg))
+        div = ((probs[0] - probs[1]) ** 2 * m.unsqueeze(-1)).sum() / (denom * 64)
+        return sum(losses) / 3.0 + args.div_w * div, float(div.detach())
+
+    for ep in range(args.epochs):
+        model.train(); heads.train(); walk.train()
+        sums, steps = {}, 0
+        st = None
+        opt.zero_grad(set_to_none=True)
+        for b in iter_groups(train_items, args.bs, cfg.seg_len, cfg.seed + ep, label_cache):
+            if b['reset_group'] or st is None:
+                st = model.init_state(args.bs, device=dev)
+            else:
+                st = st.detach()
+            z0 = b['z0'].to(dev); m0 = b['m0'].to(dev); h_s1 = b['h_s1'].to(dev)
+            b_dev = {k: (v.to(dev) if torch.is_tensor(v) else v) for k, v in b.items()
+                     if k not in ('z0', 'm0', 'h_s1', 'reset_group', 'prox_depth', 'prox_conf')}
+            prox = (b['prox_depth'].to(dev), b['prox_conf'].to(dev))
+            p_pre, st, *_ = model.encode_s2_from_cache(
+                z0, m0, state=st, prev_actions=b_dev['prev_action'], first=b_dev['respawn'],
+                match_first=b_dev['match_first'], collect_diag=False, prox=prox)
+            st = st.detach()
+            loss, met = compute_stage3_loss(model, heads, h_s1, p_pre, b_dev, cfg, rng=s1_rng)
+            wl, divv = walk_loss(model.last_p_pre_all, b_dev)
+            loss = loss + wl
+            (loss / float(cfg.grad_accum)).backward()
+            steps += 1
+            for k, v in met.items():
+                sums[k] = sums.get(k, 0.0) + float(v)
+            sums['walk'] = sums.get('walk', 0.0) + float(wl.detach())
+            sums['div'] = sums.get('div', 0.0) + divv
+            if steps % cfg.grad_accum == 0:
+                torch.nn.utils.clip_grad_norm_(params, cfg.clip_grad)
+                opt.step(); sched.step(); opt.zero_grad(set_to_none=True)
+            if args.max_steps and steps >= args.max_steps:
+                break
+            if steps % 200 == 0:
+                print(f"ep{ep} step{steps} bc_nav={met.get('bc_nav', float('nan')):.3f} "
+                      f"walk={float(wl.detach()):.3f} div={divv:.4f} t={time.time()-t0:.0f}s", flush=True)
+        if steps % cfg.grad_accum:
+            torch.nn.utils.clip_grad_norm_(params, cfg.clip_grad)
+            opt.step(); sched.step(); opt.zero_grad(set_to_none=True)
+        print(f"epoch {ep} " + ' '.join(f'{k}={v/max(steps,1):.3f}' for k, v in
+              sorted(sums.items()) if k in ('bc_nav', 'walk', 'div', 'bc', 'ttt')) +
+              f" steps={steps} t={time.time()-t0:.0f}s", flush=True)
+        torch.save(dict(state=model.state_dict(), memory=True, walk_heads=walk.state_dict(),
+                        config=vars(args), epoch=ep), os.path.join(args.out, 'last.pt'))
+        if args.max_steps:
+            break
+
+    # ---- offline bars on held items ----
+    model.eval(); walk.eval(); heads.eval()
+    bc_vals, walk_data = [], {k: ([], []) for k in ('p1', 'p2', 'p3', 'fusion12', 'prox_off_p3', 'vision_off_p3')}
+    with torch.no_grad():
+        for it in held_items:
+            epd = load_full(it, label_cache)
+            T = len(epd['action'])
+            for mode in ('full', 'prox_off', 'vision_off'):
+                st = model.init_state(1, device=dev)
+                for s in range(0, T, 128):
+                    e = min(s + 128, T)
+                    ch = pad_chunk(epd, s, 128, s == 0)
+                    bt = {k: torch.from_numpy(v[None]).to(dev) for k, v in ch.items()}
+                    prox = (bt['prox_depth'], bt['prox_conf']) if mode != 'prox_off' else None
+                    p_pre, st, *_ = model.encode_s2_from_cache(
+                        bt['z0'], bt['m0'], state=st, prev_actions=bt['prev_action'],
+                        first=bt['respawn'], match_first=bt['match_first'], collect_diag=False,
+                        prox=prox, prox_all_passes=(mode == 'vision_off'))
+                    st = st.detach()
+                    if mode == 'full':
+                        ro = model.last_p_pre_all  # (1,Tc,3,D)
+                        tgt = bt['egomap8'][0]; ok = (bt['egomap_ok'][0] & bt['valid'][0]).cpu().numpy()
+                        pr = [torch.sigmoid(walk.h[k](ro[0, :, k])).cpu().numpy() for k in range(3)]
+                        for name, arr in (('p1', pr[0]), ('p2', pr[1]), ('p3', pr[2]),
+                                          ('fusion12', 0.5 * (pr[0] + pr[1]))):
+                            walk_data[name][0].append(arr[ok]); walk_data[name][1].append(tgt.cpu().numpy()[ok])
+                        if s == 0:
+                            b_dev = {k: v for k, v in bt.items() if k not in ('prox_depth', 'prox_conf')}
+                            _, met = compute_stage3_loss(model, heads, bt['h_s1'], p_pre, b_dev, cfg, rng=s1_rng)
+                            if 'bc_nav' in met:
+                                bc_vals.append(float(met['bc_nav']))
+                    elif mode == 'prox_off':
+                        ro = model.last_p_pre_all
+                        tgt = bt['egomap8'][0]; ok = (bt['egomap_ok'][0] & bt['valid'][0]).cpu().numpy()
+                        walk_data['prox_off_p3'][0].append(
+                            torch.sigmoid(walk.h[2](ro[0, :, 2])).cpu().numpy()[ok])
+                        walk_data['prox_off_p3'][1].append(tgt.cpu().numpy()[ok])
+                    else:
+                        ro = model.last_p_pre_all
+                        tgt = bt['egomap8'][0]; ok = (bt['egomap_ok'][0] & bt['valid'][0]).cpu().numpy()
+                        walk_data['vision_off_p3'][0].append(
+                            torch.sigmoid(walk.h[2](ro[0, :, 2])).cpu().numpy()[ok])
+                        walk_data['vision_off_p3'][1].append(tgt.cpu().numpy()[ok])
+
+    def auc_of(name):
+        p = np.concatenate(walk_data[name][0]).ravel()
+        y = (np.concatenate(walk_data[name][1]).ravel() >= 0.5).astype(int)  # pooled fractions -> cells
+        return float(roc_auc_score(y, p)) if 0 < y.sum() < len(y) else None
+
+    aucs = {k: auc_of(k) for k in walk_data}
+    fusion_gain_audit = None
+    if aucs['p3'] is not None and aucs['prox_off_p3'] is not None and aucs['vision_off_p3'] is not None:
+        fusion_gain_audit = aucs['p3'] - max(aucs['prox_off_p3'], aucs['vision_off_p3'])
+    fusion_gain_plantext = None
+    if aucs['fusion12'] is not None:
+        fusion_gain_plantext = aucs['fusion12'] - max(aucs['p1'], aucs['p2'])
+    report = dict(config=vars(args), held_bc_nav_firstchunk=float(np.mean(bc_vals)) if bc_vals else None,
+                  bc_nav_ref_v1=1.95, walk_aucs=aucs,
+                  fusion_gain_audit_def=fusion_gain_audit, fusion_gain_plantext_def=fusion_gain_plantext,
+                  bars=dict(bc_nav_within_005=(abs((float(np.mean(bc_vals)) if bc_vals else 99) - 1.95) <= 0.05
+                                                if bc_vals else None),
+                            fusion_audit_ge_005=(fusion_gain_audit is not None and fusion_gain_audit >= 0.05)))
+    with open(args.report, 'w') as fh:
+        json.dump(report, fh, indent=1)
+    print(json.dumps(report, indent=1), flush=True)
+
+
+if __name__ == '__main__':
+    main()
