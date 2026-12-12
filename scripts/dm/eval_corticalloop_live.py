@@ -25,7 +25,9 @@ MODES = {'baseline': {}, 'zero_plan': dict(zero_plan=True), 'freeze_memory': dic
          'freeze_hot': dict(freeze_hot=True), 'freeze_cold': dict(freeze_cold=True),
          'zero_l1': dict(zero_l1=True), 'freeze_topdown': dict(freeze_topdown=True),
          'shuffle_slots': dict(shuffle_slots=True), 'recall_once': dict(recall_once=True),
-         'zero_aimstrip': dict(zero_aimstrip=True)}
+         'zero_aimstrip': dict(zero_aimstrip=True),
+         'prox_off': dict(branch_off='prox'), 'vision_off': dict(branch_off='vision'),
+         'pass3_off': dict(third_off=True), 'gates_off': dict(gates_off=True)}
 _WAD = 'data/dm/obsidian_dm_v1.wad'
 WADS = {m: _WAD for m in ('map01', 'map02', 'map17', 'map23', 'map27', 'map31')}
 

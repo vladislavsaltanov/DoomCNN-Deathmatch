@@ -31,7 +31,8 @@ class DMAgent:
                  reset_on_death=False, frozen_memory=False, freeze_hot=False, freeze_cold=False, zero_l1=False,
                  freeze_topdown=False, shuffle_slots=False, recall_once=False, zero_aimstrip=False,
                  plan_noise_std=0.0, collect_diag=False, z_anchor_pull=True, x0_reinject=0.0,
-                 retract_target_rms=None, sample_temp=0.0, sample_all_heads=False):
+                 retract_target_rms=None, sample_temp=0.0, sample_all_heads=False,
+                 branch_off=None, third_off=False, gates_off=False):
         self.model, self.reset_every_step = model.eval(), reset_every_step
         self.num_loops, self.zero_plan = num_loops, zero_plan
         self.reset_on_death = reset_on_death
@@ -43,6 +44,7 @@ class DMAgent:
             ('plan_noise_std', float(plan_noise_std)), ('collect_diag', bool(collect_diag)),
             ('z_anchor_pull', bool(z_anchor_pull)), ('x0_reinject', float(x0_reinject)),
             ('retract_target_rms', retract_target_rms),
+            ('branch_off', branch_off), ('third_off', bool(third_off)), ('gates_off', bool(gates_off)),
         ):
             if hasattr(model, attr):
                 setattr(model, attr, val)
@@ -147,9 +149,11 @@ class DMChooser:
                  num_loops=None, zero_plan=False, reset_on_death=False, frozen_memory=False, keep_diag=False,
                  freeze_hot=False, freeze_cold=False, zero_l1=False, freeze_topdown=False, shuffle_slots=False,
                  recall_once=False, zero_aimstrip=False, plan_noise_std=0.0, z_anchor_pull=True,
-                 x0_reinject=0.0, retract_target_rms=None, sample_temp=0.0, sample_all_heads=False):
+                 x0_reinject=0.0, retract_target_rms=None, sample_temp=0.0, sample_all_heads=False,
+                 branch_off=None, third_off=False, gates_off=False):
         self.state = {k: v.detach().cpu() for k, v in state.items()}
         self.memory, self.cfg, self.reset_every_step, self.keep_trace = memory, cfg, reset_every_step, keep_trace
+        self.branch_off, self.third_off, self.gates_off = branch_off, bool(third_off), bool(gates_off)
         self.z_anchor_pull, self.x0_reinject = bool(z_anchor_pull), float(x0_reinject)
         self.retract_target_rms = retract_target_rms
         self.sample_temp, self.sample_all_heads = float(sample_temp), bool(sample_all_heads)
@@ -186,7 +190,8 @@ class DMChooser:
                                  plan_noise_std=self.plan_noise_std, collect_diag=self.keep_diag,
                                  z_anchor_pull=self.z_anchor_pull, x0_reinject=self.x0_reinject,
                                  retract_target_rms=self.retract_target_rms,
-                                 sample_temp=self.sample_temp, sample_all_heads=self.sample_all_heads)
+                                 sample_temp=self.sample_temp, sample_all_heads=self.sample_all_heads,
+                                 branch_off=self.branch_off, third_off=self.third_off, gates_off=self.gates_off)
         self.steps += 1
         if not self.keep_trace:
             act = self.agent.act(obs.frames, obs.vec, obs.first)

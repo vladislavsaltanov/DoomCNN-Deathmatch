@@ -782,7 +782,7 @@ class BidirectionalCorticalLoop(nn.Module):
         return torch.bmm(torch.softmax(ps, dim=-1), x).squeeze(1)
 
     def _forward_branches(self, z0_adapt, z0_det, m0_det, coord_xy, mem_v, mem_p, prox_tokens,
-                          pass_coefs=None, branch_off=None):
+                          pass_coefs=None, branch_off=None, third_off=False):
         """TRILOOP branch path (owner independence ruling): vision branch (1 iter, FiLM +
         vision tokens, memory V) and proximity branch (1 iter, prox tokens only, NO FiLM,
         memory P, no vision-derived init) compute INDEPENDENT readouts; H3 fuses branch
@@ -828,6 +828,9 @@ class BidirectionalCorticalLoop(nn.Module):
         rs = self.fuse_state_proj(torch.cat([eh_v.to(z0_adapt.dtype), ec_v.to(z0_adapt.dtype),
                                              eh_p.to(z0_adapt.dtype), ec_p.to(z0_adapt.dtype)], dim=-1))
         fused0 = (rv + rp + rs) / 3.0 + self.h3_out(F.silu(self.h3_in(torch.cat([rv, rp, rs], dim=-1))))
+        if third_off:
+            self._last_triloop_readouts = torch.stack([rv, rp, fused0], dim=1)
+            return fused0, None
         # third pass (System-2 smoothing over fused init; both token sets, both memories)
         x_t = fused0.unsqueeze(1) + slot_emb
         s_map = torch.full((BT, self.n_slots, 6, 8), 1.0 / self.n_slots, device=dev, dtype=z0_adapt.dtype)
@@ -1123,6 +1126,9 @@ class CorticalLoop(nn.Module):
         if loop_variant not in ('none', 'triloop'):
             raise ValueError(f'unknown loop_variant: {loop_variant!r}')
         self.loop_variant = loop_variant
+        self.branch_off = None    # ablation: 'prox' | 'vision' | None (eval-time only)
+        self.third_off = False    # ablation: skip third pass, p_pre = fused branch readout
+        self.gates_off = False    # ablation: static-gates-off (pass_coefs := 1)
         self.memory = True
         self.hidden = SWA_DIM
         self.d_hot, self.d_cold, self.d_plan = D_HOT, D_COLD, D_LOOP
@@ -1480,7 +1486,7 @@ class CorticalLoop(nn.Module):
                 _gp = torch.Generator(device=dev).manual_seed(_seed + 55555)
                 prox_tokens = prox_tokens + torch.randn(prox_tokens.shape, generator=_gp, device=dev) * (
                     1e-3 * prox_tokens.float().pow(2).mean().sqrt())
-        _branch_off = branch_off or ('vision' if prox_all_passes else None)
+        _branch_off = branch_off or ('vision' if prox_all_passes else getattr(self, 'branch_off', None))
         _use_branches = self.loop_variant == 'triloop' and prox_tokens is not None
         if _use_branches:
             # Proximity memory stream: OWN descriptor + hot/cold (independence ruling;
@@ -1505,7 +1511,8 @@ class CorticalLoop(nn.Module):
                 (eh_p.reshape(BT, D_HOT), ec_p.reshape(BT, D_COLD),
                  wh_p.reshape(BT, D_HOT, D_HOT), wc_p.reshape(BT, D_COLD, D_COLD)),
                 prox_tokens.reshape(BT, 16, -1),
-                pass_coefs=self.pass_coefs, branch_off=_branch_off,
+                pass_coefs=(None if getattr(self, 'gates_off', False) else self.pass_coefs),
+                branch_off=_branch_off, third_off=bool(getattr(self, 'third_off', False)),
             )
             mem_st = tuple(mem_st) + tuple(mem_st_p)
         k_use = self.num_loops_eval if num_loops is None else num_loops
