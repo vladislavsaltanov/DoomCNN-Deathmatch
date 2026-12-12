@@ -1,8 +1,10 @@
 {
  "config": {
-  "epochs": 8,
+  "epochs": 12,
   "bs": 128,
   "lr": 0.001,
+  "rep_weight": 0.0,
+  "kill_checks": true,
   "out": "runs/dm/h1_proximity",
   "report": "reports/dm/TRILOOP_H1_report.json",
   "eval_only": false,
@@ -11,30 +13,30 @@
  "device": "cuda",
  "results": {
   "held_ep": {
-   "median_err": 34.221405029296875,
-   "median_err_near512": 23.914703369140625,
-   "false_wall_rate": 0.00705695116837571,
-   "missed_wall_rate": 0.0010340029733541722,
+   "median_err": 14.397098541259766,
+   "median_err_near512": 10.62387466430664,
+   "false_wall_rate": 0.0011745701978424122,
+   "missed_wall_rate": 0.0005884763465863607,
    "n_rays": 419728,
-   "repeatability_median": 58.50884410435991,
-   "repeatability_n": 2411886,
-   "repeatability_same_seg_median": 45.647928150376146
+   "repeatability_median": 42.98104200645099,
+   "repeatability_n": 2422187,
+   "repeatability_same_seg_median": 30.723832606058053
   },
   "held_map": {
-   "median_err": 62.50017547607422,
-   "median_err_near512": 42.451873779296875,
-   "false_wall_rate": 0.014387829207749591,
-   "missed_wall_rate": 0.0008539996772284684,
+   "median_err": 49.165252685546875,
+   "median_err_near512": 33.86749267578125,
+   "false_wall_rate": 0.00821098114860555,
+   "missed_wall_rate": 0.0021484480068857926,
    "n_rays": 2081968,
-   "repeatability_median": 65.97975422744611,
-   "repeatability_n": 9729611,
-   "repeatability_same_seg_median": 48.334351177596204
+   "repeatability_median": 68.75996886609192,
+   "repeatability_n": 9967370,
+   "repeatability_same_seg_median": 47.891169600566286
   },
   "map01": {
-   "median_err": 57.452964782714844,
-   "median_err_near512": 36.309722900390625,
-   "false_wall_rate": 0.006854278340281914,
-   "missed_wall_rate": 0.0018091125670041692,
+   "median_err": 41.873382568359375,
+   "median_err_near512": 25.159774780273438,
+   "false_wall_rate": 0.0016800675004963273,
+   "missed_wall_rate": 0.003099563232082589,
    "n_rays": 402960
   }
  },
