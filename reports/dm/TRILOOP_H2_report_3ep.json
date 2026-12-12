@@ -1,0 +1,37 @@
+{
+ "config": {
+  "epochs": 3,
+  "bs": 4,
+  "lr": 0.0003,
+  "max_steps": 0,
+  "out": "runs/dm/h2_vision",
+  "report": "reports/dm/TRILOOP_H2_report.json"
+ },
+ "device": "cuda",
+ "n_train_eps": 586,
+ "held_files": [
+  "ep_obs_map31_63010.npz",
+  "ep_obs_map31_63011.npz",
+  "ep_obs_map31_63012.npz",
+  "ep_obs_map31_63013.npz",
+  "ep_obs_map31_63014.npz",
+  "ep_obs_map31_63015.npz",
+  "ep_base_30290.npz",
+  "ep_base_30291.npz",
+  "ep_base_30292.npz",
+  "ep_base_30293.npz",
+  "ep_base_30294.npz",
+  "ep_base_30295.npz",
+  "ep_base_30296.npz",
+  "ep_base_30297.npz",
+  "ep_base_30298.npz",
+  "ep_base_30299.npz"
+ ],
+ "held_agreement": {
+  "move": 0.8807552564178927,
+  "turn": 0.5780570611710049,
+  "fire": 0.9583060337125499,
+  "weapon": 0.9878491869676574
+ },
+ "note": "live gate at Stage A smoke per R2 ruling; probe parity computed in eval script if run"
+}

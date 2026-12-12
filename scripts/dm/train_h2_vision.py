@@ -77,6 +77,7 @@ def main():
     ap.add_argument('--bs', type=int, default=4)
     ap.add_argument('--lr', type=float, default=3e-4)
     ap.add_argument('--max-steps', type=int, default=0)
+    ap.add_argument('--init-from', default='', help='S1-subset ckpt (runs/dm/h2_vision/last.pt) to continue from')
     ap.add_argument('--out', default='runs/dm/h2_vision')
     ap.add_argument('--report', default='reports/dm/TRILOOP_H2_report.json')
     args = ap.parse_args()
@@ -88,6 +89,10 @@ def main():
     ds = MatchSegments(train_files, seg_len=DM.seg_len, burn_in=DM.burn_in, stack=DM.stack)
     dl = DataLoader(ds, batch_size=args.bs, shuffle=True, num_workers=2)
     model = build_tract().to(device)
+    if args.init_from:
+        ck = torch.load(args.init_from, map_location='cpu')
+        missing, unexpected = model.load_state_dict(ck['state'], strict=False)
+        print(f'init-from {args.init_from}: {len(missing)} missing, {len(unexpected)} unexpected', flush=True)
     model.train()
     params = [p for p in model.parameters() if p.requires_grad]
     print(f'trainable params {sum(p.numel() for p in params)/1e6:.2f}M / {sum(p.numel() for p in model.parameters())/1e6:.2f}M', flush=True)
