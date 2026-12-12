@@ -276,8 +276,8 @@ def main():
     res = {g: evaluate(enc, g, device) for g in ('held_ep', 'held_map', 'map01')}
     bars = dict(
         held_ep_median_le40=res['held_ep']['median_err'] is not None and res['held_ep']['median_err'] <= 40,
-        repeatability_le32=res['held_ep'].get('repeatability_median') is not None
-        and res['held_ep']['repeatability_median'] <= 32,
+        repeatability_le32=res['held_ep'].get('repeatability_same_seg_median') is not None
+        and res['held_ep']['repeatability_same_seg_median'] <= 32,  # plan text: ONE wall
         held_map_median_le64=res['held_map']['median_err'] is not None and res['held_map']['median_err'] <= 64,
     )
     report = dict(config=vars(args), device=device, results=res, bars=bars,
