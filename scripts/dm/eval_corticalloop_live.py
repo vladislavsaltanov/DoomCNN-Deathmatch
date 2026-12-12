@@ -39,7 +39,8 @@ class DiagChooser(DMChooser):
         if not self._pp:
             return
         pp = np.stack(self._pp)
-        flips = [d.get('decision_flip_rate') for d in self._diag]
+        flips = [d.get('decision_flip_rate') for d in self._diag
+                 if d.get('decision_flip_rate') is not None]  # triloop branch diag degraded -> None
         gs = [d.get('g_mean') for d in self._diag if d.get('g_mean') is not None]
         sm = np.mean(self._sm, axis=0) if self._sm and len(self._sm[0]) == 8 else None
         self.archive.append(dict(

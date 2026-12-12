@@ -1738,6 +1738,9 @@ class CorticalLoop(nn.Module):
         self, e_s1, o_t, h_s1, m0_det, p_pre, swa_attn, swa_g, mem_diag, loop_trace,
     ) -> None:
         """[Command] Populate CPU X-Ray and scalar diagnostics strictly when collect_diag=True."""
+        if loop_trace is None:
+            self.last_diag = {}  # TRILOOP branch path: loop trace unavailable (diag degraded)
+            return
         with torch.no_grad():
             e_norm = float(e_s1.float().norm(dim=-1).mean().clamp_min(1e-8))
             o_norm = float(o_t.float().norm(dim=-1).mean())
