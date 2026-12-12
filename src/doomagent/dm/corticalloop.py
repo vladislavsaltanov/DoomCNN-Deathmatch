@@ -90,6 +90,12 @@ class CorticalLoopState:
     cnt: torch.Tensor          # (B,) int64
     trk_ema: torch.Tensor      # (B, TRK_EMA_DIM) fp32 blocking-tracker EMA bank
     trk_prev_zm: torch.Tensor  # (B, 48) fp32 previous z0 channel-mean summary
+    # TRILOOP proximity-branch memory (independent hot/cold; None for non-triloop states)
+    w_hot_p: torch.Tensor | None = None    # (B, 64, 64)
+    w_cold_p: torch.Tensor | None = None   # (B, 128, 128)
+    s_cold_p: torch.Tensor | None = None   # (B, 128, 128)
+    m_cold_p: torch.Tensor | None = None   # (B, 128, 128)
+    cnt_p: torch.Tensor | None = None      # (B,)
 
     def detach(self) -> 'CorticalLoopState':
         """[Query] Graph-detached copy for truncated BPTT across chunks."""
@@ -108,6 +114,11 @@ class CorticalLoopState:
             cnt=self.cnt.detach(),
             trk_ema=self.trk_ema.detach(),
             trk_prev_zm=self.trk_prev_zm.detach(),
+            w_hot_p=self.w_hot_p.detach() if self.w_hot_p is not None else None,
+            w_cold_p=self.w_cold_p.detach() if self.w_cold_p is not None else None,
+            s_cold_p=self.s_cold_p.detach() if self.s_cold_p is not None else None,
+            m_cold_p=self.m_cold_p.detach() if self.m_cold_p is not None else None,
+            cnt_p=self.cnt_p.detach() if self.cnt_p is not None else None,
         )
 
     def clone(self) -> 'CorticalLoopState':
@@ -130,6 +141,12 @@ class CorticalLoopState:
         self.cnt.copy_(other.cnt)
         self.trk_ema.copy_(other.trk_ema)
         self.trk_prev_zm.copy_(other.trk_prev_zm)
+        if self.w_hot_p is not None and other.w_hot_p is not None:
+            self.w_hot_p.copy_(other.w_hot_p)
+            self.w_cold_p.copy_(other.w_cold_p)
+            self.s_cold_p.copy_(other.s_cold_p)
+            self.m_cold_p.copy_(other.m_cold_p)
+            self.cnt_p.copy_(other.cnt_p)
 
     def max_abs_diff(self, other: 'CorticalLoopState') -> float:
         """[Query] Maximum absolute difference across all tensors in the state."""
@@ -149,6 +166,14 @@ class CorticalLoopState:
             float((self.trk_ema.float() - other.trk_ema.float()).abs().max()),
             float((self.trk_prev_zm.float() - other.trk_prev_zm.float()).abs().max()),
         ]
+        if self.w_hot_p is not None and other.w_hot_p is not None:
+            diffs += [
+                float((self.w_hot_p.float() - other.w_hot_p.float()).abs().max()),
+                float((self.w_cold_p.float() - other.w_cold_p.float()).abs().max()),
+                float((self.s_cold_p.float() - other.s_cold_p.float()).abs().max()),
+                float((self.m_cold_p.float() - other.m_cold_p.float()).abs().max()),
+                float((self.cnt_p - other.cnt_p).abs().max()),
+            ]
         return max(diffs)
 
 
@@ -644,19 +669,20 @@ class BidirectionalCorticalLoop(nn.Module):
         self.ffn_w_up = nn.Linear(d, ffn_dim, bias=False)
         self.ffn_w_down = nn.Linear(ffn_dim, d, bias=False)
 
-        # TRILOOP H3 fusion (owner notation: State-heads + H1 + H2 -> H3 -> Loop):
-        # per iteration, vision tokens + proximity tokens + one state token (from
-        # e_hot/e_cold memory readouts) are fused by a small self-attention block
-        # (soft-started at alpha=0) before slot cross-attention.
+        # TRILOOP branches + H3 late fusion (owner notation: State-heads + H1 + H2 -> H3 -> Loop;
+        # owner independence ruling 2026-12-12: layers must not poison each other — each branch
+        # computes its readout from its OWN tokens (+ shared memory READ queries only), H3 fuses
+        # the branch CONCLUSIONS, never mixed tokens/carry.)
         self.fuse = bool(fuse)
         if self.fuse:
-            self.fuse_state_proj = nn.Linear(d_hot + d_cold, d)
-            self.fuse_norm = RMSNorm(d)
-            self.fuse_q = nn.Linear(d, d, bias=False)
-            self.fuse_k = nn.Linear(d, d, bias=False)
-            self.fuse_v = nn.Linear(d, d, bias=False)
-            self.fuse_o = nn.Linear(d, d, bias=False)
-            self.fuse_alpha = nn.Parameter(torch.tensor(0.0))
+            self.prox_init_proj = nn.Linear(d, 96)
+            self.vision_readout = nn.Linear(d, d, bias=False)
+            self.prox_readout = nn.Linear(d, d, bias=False)
+            self.fuse_state_proj = nn.Linear(2 * (d_hot + d_cold), d)
+            self.h3_in = nn.Linear(3 * d, d)
+            self.h3_out = nn.Linear(d, d)
+            nn.init.zeros_(self.h3_out.weight)
+            nn.init.zeros_(self.h3_out.bias)
 
         # Readout: 1-query AttnPool over 8 slots -> RMSNorm -> readout_proj (bias=False).
         self.pool_q = nn.Parameter(0.02 * torch.randn(1, 1, d))
@@ -709,15 +735,113 @@ class BidirectionalCorticalLoop(nn.Module):
         return self.sa_o(out)
 
     def _fuse_attn(self, tokens: torch.Tensor) -> torch.Tensor:
-        # H3 fusion self-attention over the concatenated source tokens (soft-started).
-        BT, N, D = tokens.shape
-        xn = self.fuse_norm(tokens)
-        q = self.fuse_q(xn).view(BT, N, self.n_heads, self.head_dim).transpose(1, 2)
-        k = self.fuse_k(xn).view(BT, N, self.n_heads, self.head_dim).transpose(1, 2)
-        v = self.fuse_v(xn).view(BT, N, self.n_heads, self.head_dim).transpose(1, 2)
-        mask = torch.ones(BT, self.n_heads, N, N, dtype=torch.bool, device=tokens.device)
-        out = deterministic_sdpa(q, k, v, mask).transpose(1, 2).reshape(BT, N, D)
-        return tokens + self.fuse_alpha.to(tokens.dtype) * self.fuse_o(out)
+        raise RuntimeError('token-level fusion removed (owner independence ruling); use _forward_branches')
+
+    def _iter_once(self, x, z, z0_adapt, logits_prev, tokens, mem_seqs, coef, do_film, m0_in, coords):
+        """One loop iteration (none contractive mode): FiLM (optional) -> slot cross-attention
+        -> memory recall (summed over mem_seqs) -> residuals -> optional write coefficient."""
+        BT, dev = x.shape[0], x.device
+        if do_film:
+            if logits_prev is None or logits_prev.numel() != BT * self.n_slots * 48:
+                s_map = torch.full((BT, self.n_slots, 6, 8), 1.0 / self.n_slots, device=dev, dtype=x.dtype)
+            else:
+                s_map = 0.98 * torch.softmax(logits_prev.view(BT, self.n_slots, 6, 8), dim=1) + 0.02 / self.n_slots
+            gb = self.film_proj(self.film_norm(x))
+            gamma, beta = gb.chunk(2, dim=-1)
+            gamma_hw = torch.einsum('bnhw,bnc->bchw', s_map, gamma)
+            beta_hw = torch.einsum('bnhw,bnc->bchw', s_map, beta)
+            z_tilde = (1.0 + torch.tanh(gamma_hw)) * self.canvas_norm(z) + beta_hw
+            z_next = z + self.alpha_z.view(1, 96, 1, 1) * self.canvas_res(z_tilde + 0.5 * z0_adapt)
+        else:
+            z_next = z
+        q_vis = self.vis_q_norm(self.vis_q(self.vis_q_norm_in(x)).view(BT, self.n_slots, self.n_heads, self.head_dim))
+        k_vis = self.vis_k_norm(self.vis_k(tokens).view(BT, tokens.shape[1], self.n_heads, self.head_dim))
+        v_vis = self.vis_v(tokens).view(BT, tokens.shape[1], self.n_heads, self.head_dim)
+        logits_k = torch.einsum('bnhd,bmhd->bnm', q_vis, k_vis) / math.sqrt(float(self.d))
+        attn_slots = torch.softmax(logits_k, dim=1)
+        attn_mix = 0.98 * attn_slots + 0.02 / float(self.n_slots)
+        weights = attn_mix / attn_mix.sum(dim=-1, keepdim=True).clamp_min(1e-6)
+        x_vis = self.vis_o(torch.einsum('bnm,bmhd->bnhd', weights, v_vis).reshape(BT, self.n_slots, self.d))
+        xm = self.mem_norm(x)
+        q_h = F.normalize(self.mem_q_hot(xm), dim=-1, eps=1e-6)
+        q_c = F.normalize(self.mem_q_cold(xm), dim=-1, eps=1e-6)
+        r_h = r_c = 0.0
+        for w_hot_all, w_cold_all in mem_seqs:
+            r_h = r_h + torch.bmm(q_h, w_hot_all.to(x.dtype).transpose(1, 2))
+            r_c = r_c + torch.bmm(q_c, w_cold_all.to(x.dtype).transpose(1, 2))
+        x_mem = self.mem_proj(torch.cat([r_h, r_c], dim=-1))
+        x_1 = x + self.alpha_vis.view(1, 1, -1) * x_vis + self.alpha_mem.view(1, 1, -1) * x_mem
+        x_2 = x_1 + self.alpha_2.view(1, 1, -1) * self._slot_self_attn(x_1)
+        x_next = x_2 + self.alpha_3.view(1, 1, -1) * self._swiglu(x_2)
+        if coef is not None:
+            x_next = x + coef.to(x_next.dtype) * (x_next - x)
+        return x_next, z_next, logits_k
+
+    def _pool(self, x):
+        ps = torch.einsum('qd,bnd->bqn', self.pool_q[0], x) / math.sqrt(float(self.d))
+        return torch.bmm(torch.softmax(ps, dim=-1), x).squeeze(1)
+
+    def _forward_branches(self, z0_adapt, z0_det, m0_det, coord_xy, mem_v, mem_p, prox_tokens,
+                          pass_coefs=None, branch_off=None):
+        """TRILOOP branch path (owner independence ruling): vision branch (1 iter, FiLM +
+        vision tokens, memory V) and proximity branch (1 iter, prox tokens only, NO FiLM,
+        memory P, no vision-derived init) compute INDEPENDENT readouts; H3 fuses branch
+        conclusions + state heads; a third shared pass (System-2 smoothing) runs over the
+        fused init attending both token sets. mem_* = (e_hot, e_cold, w_hot_all, w_cold_all)."""
+        self._last_pooled_all = None
+        BT, dev = z0_adapt.shape[0], z0_adapt.device
+        coords = coord_xy.to(device=dev, dtype=z0_adapt.dtype).expand(BT, -1, -1, -1)
+        m0_in = m0_det.to(z0_adapt.dtype)
+        slot_emb = self.e_slot.to(z0_adapt.dtype)
+        coefs = [None, None, None] if pass_coefs is None else [pass_coefs[i] for i in range(3)]
+
+        def vision_tokens(z_next):
+            return self.tok_conv(torch.cat([self.tok_norm_z(z_next), m0_in, coords], dim=1)).flatten(2).transpose(1, 2)
+
+        eh_v, ec_v, wh_v, wc_v = mem_v
+        eh_p, ec_p, wh_p, wc_p = mem_p
+        # vision branch (1 iteration)
+        init_v = torch.cat([z0_det.mean(dim=(-2, -1)).to(z0_adapt.dtype),
+                            eh_v.to(z0_adapt.dtype), ec_v.to(z0_adapt.dtype)], dim=-1)
+        x_v = self.w_init(init_v).unsqueeze(1) + slot_emb
+        # FiLM step for vision branch (none-mode, uniform map on first iter)
+        s_map = torch.full((BT, self.n_slots, 6, 8), 1.0 / self.n_slots, device=dev, dtype=z0_adapt.dtype)
+        gb = self.film_proj(self.film_norm(x_v))
+        gamma, beta = gb.chunk(2, dim=-1)
+        z_tilde = (1.0 + torch.tanh(torch.einsum('bnhw,bnc->bchw', s_map, gamma))) * \
+            self.canvas_norm(z0_adapt) + torch.einsum('bnhw,bnc->bchw', s_map, beta)
+        z_v = z0_adapt + self.alpha_z.view(1, 96, 1, 1) * self.canvas_res(z_tilde + 0.5 * z0_adapt)
+        x_v, _, lg_v = self._iter_once(x_v, z_v, z0_adapt, None, vision_tokens(z_v),
+                                       [(wh_v, wc_v)], coefs[0], False, m0_in, coords)
+        rv = self.vision_readout(self.out_norm(self._pool(x_v)))
+        # proximity branch (1 iteration, no FiLM, prox tokens only, own memory/init)
+        init_p = torch.cat([self.prox_init_proj(prox_tokens.mean(1).to(z0_adapt.dtype)),
+                            eh_p.to(z0_adapt.dtype), ec_p.to(z0_adapt.dtype)], dim=-1)
+        x_p = self.w_init(init_p).unsqueeze(1) + slot_emb
+        x_p, _, _ = self._iter_once(x_p, z0_adapt, z0_adapt, None, prox_tokens.to(z0_adapt.dtype),
+                                    [(wh_p, wc_p)], coefs[1], False, m0_in, coords)
+        rp = self.prox_readout(self.out_norm(self._pool(x_p)))
+        if branch_off == 'vision':
+            rv = torch.zeros_like(rv)
+        elif branch_off == 'prox':
+            rp = torch.zeros_like(rp)
+        rs = self.fuse_state_proj(torch.cat([eh_v.to(z0_adapt.dtype), ec_v.to(z0_adapt.dtype),
+                                             eh_p.to(z0_adapt.dtype), ec_p.to(z0_adapt.dtype)], dim=-1))
+        fused0 = (rv + rp + rs) / 3.0 + self.h3_out(F.silu(self.h3_in(torch.cat([rv, rp, rs], dim=-1))))
+        # third pass (System-2 smoothing over fused init; both token sets, both memories)
+        x_t = fused0.unsqueeze(1) + slot_emb
+        s_map = torch.full((BT, self.n_slots, 6, 8), 1.0 / self.n_slots, device=dev, dtype=z0_adapt.dtype)
+        gb = self.film_proj(self.film_norm(x_t))
+        gamma, beta = gb.chunk(2, dim=-1)
+        z_tilde = (1.0 + torch.tanh(torch.einsum('bnhw,bnc->bchw', s_map, gamma))) * \
+            self.canvas_norm(z0_adapt) + torch.einsum('bnhw,bnc->bchw', s_map, beta)
+        z_t = z0_adapt + self.alpha_z.view(1, 96, 1, 1) * self.canvas_res(z_tilde + 0.5 * z0_adapt)
+        toks_t = torch.cat([vision_tokens(z_t), prox_tokens.to(z0_adapt.dtype)], dim=1)
+        x_t, _, _ = self._iter_once(x_t, z_t, z0_adapt, None, toks_t,
+                                    [(wh_v, wc_v), (wh_p, wc_p)], coefs[2], False, m0_in, coords)
+        p_pre = self.readout_proj(self.out_norm(self._pool(x_t)))
+        self._last_triloop_readouts = torch.stack([rv, rp, p_pre], dim=1)
+        return p_pre, None
 
     def _swiglu(self, x: torch.Tensor) -> torch.Tensor:
         xn = self.ffn_norm(x)
@@ -812,16 +936,11 @@ class BidirectionalCorticalLoop(nn.Module):
 
             # Step B: Competitive Slot Cross-Attention (8 -> 48).
             tokens = self.tok_conv(torch.cat([self.tok_norm_z(z_next), m0_in, coords], dim=1)).flatten(2).transpose(1, 2)
-            if prox_tokens is not None:
+            if prox_tokens is not None and not self.fuse:
+                # Legacy sequential routing (fuse=False only; triloop branches live in
+                # _forward_branches, routed from CorticalLoop._encode_s2).
                 pt = prox_tokens.to(tokens.dtype)
-                if prox_all_passes:
-                    tokens = pt
-                elif self.fuse:
-                    # H3 fusion (owner notation): State-heads + H1 + H2 -> H3 -> Loop.
-                    state_tok = self.fuse_state_proj(
-                        torch.cat([e_hot.to(tokens.dtype), e_cold.to(tokens.dtype)], dim=-1)).unsqueeze(1)
-                    tokens = self._fuse_attn(torch.cat([tokens, pt, state_tok], dim=1))
-                elif k_it == 1:
+                if prox_all_passes or k_it == 1:
                     tokens = pt
                 elif k_it == 2:
                     tokens = torch.cat([tokens, pt], dim=1)
@@ -1077,6 +1196,8 @@ class CorticalLoop(nn.Module):
 
         # TRILOOP (Stage A): proximity tract + tokenization + static per-pass write coefs.
         if self.loop_variant == 'triloop':
+            self.mem_p = DualSpatialMemory(d_hot=D_HOT, d_cold=D_COLD, chunk=COLD_CHUNK, eta_cold_max=0.15)
+            self.prox_desc = nn.Linear(2 * D_LOOP, 128)  # prox descriptor quad-part (mean+std tokens)
             self.proximity = ProximityEncoder()
             self.prox_in = nn.Linear(4, 64)
             self.prox_out = nn.Linear(64, D_LOOP)
@@ -1163,6 +1284,16 @@ class CorticalLoop(nn.Module):
             cnt=torch.zeros(batch_size, device=device, dtype=torch.long),
             trk_ema=torch.zeros(batch_size, TRK_EMA_DIM, device=device, dtype=torch.float32),
             trk_prev_zm=torch.zeros(batch_size, 48, device=device, dtype=torch.float32),
+            w_hot_p=(self.mem_p.W0_hot.detach().float().to(device).expand(batch_size, -1, -1).contiguous()
+                     if getattr(self, 'mem_p', None) is not None else None),
+            w_cold_p=(self.mem_p.W0_cold.detach().float().to(device).expand(batch_size, -1, -1).contiguous()
+                      if getattr(self, 'mem_p', None) is not None else None),
+            s_cold_p=(torch.zeros(batch_size, D_COLD, D_COLD, device=device, dtype=torch.float32)
+                      if getattr(self, 'mem_p', None) is not None else None),
+            m_cold_p=(torch.zeros(batch_size, D_COLD, D_COLD, device=device, dtype=torch.float32)
+                      if getattr(self, 'mem_p', None) is not None else None),
+            cnt_p=(torch.zeros(batch_size, device=device, dtype=torch.long)
+                   if getattr(self, 'mem_p', None) is not None else None),
         )
 
     @staticmethod
@@ -1302,6 +1433,7 @@ class CorticalLoop(nn.Module):
         diag_on: bool,
         prox_tokens: torch.Tensor | None = None,
         prox_all_passes: bool = False,
+        branch_off: str | None = None,
     ) -> tuple[torch.Tensor, tuple, dict | None, dict | None]:
         """[Query] Core System 2 pass (strictly detached Z0/M0 in fp32) -> (p_pre, mem_st, mem_diag, loop_trace)."""
         B, T = z0_det.shape[:2]
@@ -1348,10 +1480,39 @@ class CorticalLoop(nn.Module):
                 _gp = torch.Generator(device=dev).manual_seed(_seed + 55555)
                 prox_tokens = prox_tokens + torch.randn(prox_tokens.shape, generator=_gp, device=dev) * (
                     1e-3 * prox_tokens.float().pow(2).mean().sqrt())
+        _branch_off = branch_off or ('vision' if prox_all_passes else None)
+        _use_branches = self.loop_variant == 'triloop' and prox_tokens is not None
+        if _use_branches:
+            # Proximity memory stream: OWN descriptor + hot/cold (independence ruling;
+            # shared cold read is plan §2.6, but writes/descriptor are per-branch here).
+            _pt = prox_tokens.reshape(B, T, 16, -1).float()
+            _u_p = torch.cat([self.prox_desc(torch.cat([_pt.mean(2), _pt.std(2)], dim=-1)),
+                              self.mem_p.act_emb(a_prev_mem)], dim=-1)
+            wh_p, wc_p, eh_p, ec_p, ttt_p, mem_st_p, _ = self.mem_p.forward_seq(
+                _u_p, life_reset, is_new_match, st.w_hot_p, st.w_cold_p, st.s_cold_p, st.m_cold_p, st.cnt_p,
+                freeze_hot=bool(self.frozen_memory or self.freeze_hot),
+                freeze_cold=bool(self.frozen_memory or self.freeze_cold),
+                collect_diag=False,
+            )
+            self.last_ttt_loss = ttt_loss + ttt_p
+            p_pre_flat, loop_trace = self.loop._forward_branches(
+                z0_adapt,
+                z0_det.reshape(BT, 96, 6, 8),
+                m0_det.reshape(BT, 32, 6, 8),
+                self.backbone.coord_xy,
+                (e_hot.reshape(BT, D_HOT), e_cold.reshape(BT, D_COLD),
+                 w_hot_all.reshape(BT, D_HOT, D_HOT), w_cold_all.reshape(BT, D_COLD, D_COLD)),
+                (eh_p.reshape(BT, D_HOT), ec_p.reshape(BT, D_COLD),
+                 wh_p.reshape(BT, D_HOT, D_HOT), wc_p.reshape(BT, D_COLD, D_COLD)),
+                prox_tokens.reshape(BT, 16, -1),
+                pass_coefs=self.pass_coefs, branch_off=_branch_off,
+            )
+            mem_st = tuple(mem_st) + tuple(mem_st_p)
         k_use = self.num_loops_eval if num_loops is None else num_loops
         if k_use is None and self.random_loops and self.training:
             k_use = int(torch.randint(1, 7, (1,), device=dev).item())
-        p_pre_flat, loop_trace = self.loop(
+        if not _use_branches:
+            p_pre_flat, loop_trace = self.loop(
             z0_adapt,
             z0_det.reshape(BT, 96, 6, 8),
             m0_det.reshape(BT, 32, 6, 8),
@@ -1392,7 +1553,9 @@ class CorticalLoop(nn.Module):
             self.last_slot_scores = None
             self.last_slot_stuck = None
         pooled_all = getattr(self.loop, '_last_pooled_all', None)
-        if pooled_all is not None and (self.every_depth or self.loop_variant == 'triloop'):
+        if _use_branches:
+            self.last_p_pre_all = self.loop._last_triloop_readouts.view(B, T, 3, D_LOOP)
+        elif pooled_all is not None and (self.every_depth or self.loop_variant == 'triloop'):
             kk = pooled_all.shape[1]
             self.last_p_pre_all = self.loop.readout_proj(
                 self.loop.out_norm(pooled_all.reshape(BT, kk, -1).reshape(BT * kk, -1))).view(B, T, kk, -1)
@@ -1417,6 +1580,7 @@ class CorticalLoop(nn.Module):
         collect_diag: bool | None = None,
         prox: tuple[torch.Tensor, torch.Tensor] | None = None,
         prox_all_passes: bool = False,
+        branch_off: str | None = None,
     ) -> tuple[torch.Tensor, CorticalLoopState, dict | None, torch.Tensor | None, torch.Tensor | None, dict | None]:
         """[Query] Run System 2 only in strict fp32 from cached fp16/fp32 (z0, m0) for Stage 3."""
         B, T = z0.shape[:2]
@@ -1431,7 +1595,7 @@ class CorticalLoop(nn.Module):
         prox_tokens = self.prox_tokenize(prox[0], prox[1]) if prox is not None else None
         p_pre, mem_st, mem_diag, loop_trace = self._encode_s2(
             z0_f, m0_f, st, life_reset, is_new_match, prev_actions, num_loops, diag_on,
-            prox_tokens=prox_tokens, prox_all_passes=prox_all_passes,
+            prox_tokens=prox_tokens, prox_all_passes=prox_all_passes, branch_off=branch_off,
         )
         trk_dmove, trk_dturn, trk_ema_last, trk_zm_last, trk_aux = self.tracker_delta(
             p_pre, z0_f, prev_actions, st, life_reset,
@@ -1453,6 +1617,11 @@ class CorticalLoop(nn.Module):
             cnt=mem_st[4],
             trk_ema=trk_ema_last,
             trk_prev_zm=trk_zm_last,
+            w_hot_p=mem_st[5] if len(mem_st) > 5 else st.w_hot_p,
+            w_cold_p=mem_st[6] if len(mem_st) > 6 else st.w_cold_p,
+            s_cold_p=mem_st[7] if len(mem_st) > 7 else st.s_cold_p,
+            m_cold_p=mem_st[8] if len(mem_st) > 8 else st.m_cold_p,
+            cnt_p=mem_st[9] if len(mem_st) > 9 else st.cnt_p,
         )
         s2_diag = None
         if diag_on and loop_trace is not None and mem_diag is not None:
@@ -1557,6 +1726,11 @@ class CorticalLoop(nn.Module):
             cnt=mem_st[4],
             trk_ema=trk_ema_last,
             trk_prev_zm=trk_zm_last,
+            w_hot_p=mem_st[5] if len(mem_st) > 5 else st.w_hot_p,
+            w_cold_p=mem_st[6] if len(mem_st) > 6 else st.w_cold_p,
+            s_cold_p=mem_st[7] if len(mem_st) > 7 else st.s_cold_p,
+            m_cold_p=mem_st[8] if len(mem_st) > 8 else st.m_cold_p,
+            cnt_p=mem_st[9] if len(mem_st) > 9 else st.cnt_p,
         )
         return h_s1, p_pre, next_state, z0, m0, trk_dmove, trk_dturn, trk_aux
 

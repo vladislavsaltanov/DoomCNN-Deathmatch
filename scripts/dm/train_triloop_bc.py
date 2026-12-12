@@ -136,17 +136,18 @@ def main():
     t0 = time.time()
 
     def walk_loss(readouts, batch):
-        # readouts (B,T,3,D); egomap8 (B,T,64) targets; masked BCE per pass + divergence reg
+        # readouts (B,T,3,D) = [vision, prox, fused]; egomap8 targets; masked BCE per branch.
+        # Hinge (minimax F7): penalize only if fused is WORSE than best single branch —
+        # plain divergence MSE would punish the independence the owner requires.
         tgt = batch['egomap8'].float()
         m = (batch['egomap_ok'] & batch['valid']).float()
         denom = m.sum().clamp_min(1.0)
-        losses, probs = [], []
+        losses = []
         for k in range(3):
             lg = walk.h[k](readouts[:, :, k])
             losses.append((F.binary_cross_entropy_with_logits(lg, tgt, reduction='none') * m.unsqueeze(-1)).sum() / (denom * 64))
-            probs.append(torch.sigmoid(lg))
-        div = ((probs[0] - probs[1]) ** 2 * m.unsqueeze(-1)).sum() / (denom * 64)
-        return sum(losses) / 3.0 + args.div_w * div, float(div.detach())
+        hinge = torch.relu(losses[2] - torch.minimum(losses[0], losses[1]))
+        return sum(losses) / 3.0 + args.div_w * hinge, float(hinge.detach())
 
     for ep in range(args.epochs):
         model.train(); heads.train(); walk.train()
@@ -174,7 +175,7 @@ def main():
             for k, v in met.items():
                 sums[k] = sums.get(k, 0.0) + float(v)
             sums['walk'] = sums.get('walk', 0.0) + float(wl.detach())
-            sums['div'] = sums.get('div', 0.0) + divv
+            sums['hinge'] = sums.get('hinge', 0.0) + divv
             if steps % cfg.grad_accum == 0:
                 torch.nn.utils.clip_grad_norm_(params, cfg.clip_grad)
                 opt.step(); sched.step(); opt.zero_grad(set_to_none=True)
@@ -187,7 +188,7 @@ def main():
             torch.nn.utils.clip_grad_norm_(params, cfg.clip_grad)
             opt.step(); sched.step(); opt.zero_grad(set_to_none=True)
         print(f"epoch {ep} " + ' '.join(f'{k}={v/max(steps,1):.3f}' for k, v in
-              sorted(sums.items()) if k in ('bc_nav', 'walk', 'div', 'bc', 'ttt')) +
+              sorted(sums.items()) if k in ('bc_nav', 'walk', 'hinge', 'bc', 'ttt')) +
               f" steps={steps} t={time.time()-t0:.0f}s", flush=True)
         torch.save(dict(state=model.state_dict(), memory=True, walk_heads=walk.state_dict(),
                         config=vars(args), epoch=ep), os.path.join(args.out, 'last.pt'))
@@ -207,11 +208,13 @@ def main():
                     e = min(s + 128, T)
                     ch = pad_chunk(epd, s, 128, s == 0)
                     bt = {k: torch.from_numpy(v[None]).to(dev) for k, v in ch.items()}
-                    prox = (bt['prox_depth'], bt['prox_conf']) if mode != 'prox_off' else None
+                    prox = (bt['prox_depth'], bt['prox_conf'])
                     p_pre, st, *_ = model.encode_s2_from_cache(
                         bt['z0'], bt['m0'], state=st, prev_actions=bt['prev_action'],
                         first=bt['respawn'], match_first=bt['match_first'], collect_diag=False,
-                        prox=prox, prox_all_passes=(mode == 'vision_off'))
+                        prox=prox,
+                        branch_off=('prox' if mode == 'prox_off' else
+                                    'vision' if mode == 'vision_off' else None))
                     st = st.detach()
                     if mode == 'full':
                         ro = model.last_p_pre_all  # (1,Tc,3,D)

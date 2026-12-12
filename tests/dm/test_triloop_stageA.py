@@ -81,23 +81,46 @@ def test_triloop_train_noise_varies_per_call_eval_deterministic():
     assert not torch.allclose(p1, p2)  # seeded train noise differs per call
 
 
-def test_triloop_fusion_modes_and_fuse_grads():
-    # Owner notation: State-heads + H1 + H2 -> H3 -> Loop (fusion every pass);
-    # ablations: prox_off (prox=None) and vision_off (prox_all_passes) must both run.
+def test_triloop_branch_independence_and_modes():
+    # Owner independence ruling: prox readout must not depend on vision inputs and
+    # vice versa (shared memory READ weights only; separate hot/cold per branch).
+    m = CorticalLoop(DM, loop_variant='triloop').eval()
+    z0 = torch.zeros(1, 2, 96, 6, 8)
+    m0 = torch.zeros(1, 2, 32, 6, 8)
+    prox = (torch.full((1, 2, 16), 300.0), torch.zeros(1, 2, 16))
+    prox2 = (torch.full((1, 2, 16), 900.0), torch.ones(1, 2, 16))
+    with torch.no_grad():
+        m.encode_s2_from_cache(z0, m0, prox=prox)
+        rp1 = m.last_p_pre_all[0, 0, 1].clone()   # prox branch readout
+        rv1 = m.last_p_pre_all[0, 0, 0].clone()   # vision branch readout
+        # change vision inputs only -> prox readout identical, vision readout changes
+        m.encode_s2_from_cache(z0 + 3.0, m0 + 1.0, prox=prox)
+        assert torch.allclose(m.last_p_pre_all[0, 0, 1], rp1, atol=1e-5)
+        assert not torch.allclose(m.last_p_pre_all[0, 0, 0], rv1, atol=1e-5)
+        # change prox inputs only -> vision readout identical, prox changes
+        m.encode_s2_from_cache(z0, m0, prox=prox2)
+        assert torch.allclose(m.last_p_pre_all[0, 0, 0], rv1, atol=1e-5)
+        assert not torch.allclose(m.last_p_pre_all[0, 0, 1], rp1, atol=1e-5)
+        # ablation modes run
+        p_off = m.encode_s2_from_cache(z0, m0, prox=prox, branch_off='prox')[0]
+        p_voff = m.encode_s2_from_cache(z0, m0, prox=prox, branch_off='vision')[0]
+        p_none = m.encode_s2_from_cache(z0, m0)[0]
+    assert p_off.shape == p_voff.shape == p_none.shape
+
+
+def test_triloop_branch_grads_and_h3_zero_init():
     m = CorticalLoop(DM, loop_variant='triloop')
+    assert float(m.loop.h3_out.weight.abs().sum()) == 0.0  # residual-form soft start
     m.train()
     z0 = torch.zeros(1, 2, 96, 6, 8)
     m0 = torch.zeros(1, 2, 32, 6, 8)
     prox = (torch.full((1, 2, 16), 300.0), torch.zeros(1, 2, 16))
     p_full, *_ = m.encode_s2_from_cache(z0, m0, prox=prox)
     p_full.sum().backward()
-    assert m.loop.fuse_alpha.grad is not None
-    assert m.loop.fuse_state_proj.weight.grad is not None
-    m.eval()
-    with torch.no_grad():
-        p_off = m.encode_s2_from_cache(z0, m0)[0]
-        p_voff = m.encode_s2_from_cache(z0, m0, prox=prox, prox_all_passes=True)[0]
-    assert p_off.shape == p_full.shape == p_voff.shape
+    assert m.loop.h3_in.weight.grad is not None
+    assert m.loop.vision_readout.weight.grad is not None
+    assert m.loop.prox_readout.weight.grad is not None
+    assert m.mem_p.proj_k_hot.weight.grad is not None  # prox memory learns its own stream
 
 
 def test_triloop_state_roundtrip_autodetect():
