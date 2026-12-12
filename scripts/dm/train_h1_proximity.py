@@ -127,9 +127,9 @@ def rep_loss_torch(enc, batch, device):
     return (err * mask).sum() / mask.sum().clamp(min=1) / 100.0
 
 
-def evaluate(enc, group, device, stride=2):
+def evaluate(enc, group, device, stride=2, with_rep=True, files=None):
     enc.eval()
-    files = ep_files(group)
+    files = ep_files(group) if files is None else files
     errs, near_errs, rep_all = [], [], []
     _walls = {}
     false_wall = missed_wall = tot = 0
@@ -149,7 +149,7 @@ def evaluate(enc, group, device, stride=2):
             false_wall += int(((preds <= 256) & (lab >= 512)).sum())
             missed_wall += int(((lab <= 256) & (preds >= 512)).sum())
             tot += lab.size
-            if group in ('held_ep', 'held_map'):
+            if with_rep and group in ('held_ep', 'held_map'):
                 with np.load(f) as z:
                     pose = z['pose'].astype(np.float64)
                     first = z['first']
@@ -179,6 +179,9 @@ def main():
     ap.add_argument('--epochs', type=int, default=8)
     ap.add_argument('--bs', type=int, default=128)
     ap.add_argument('--lr', type=float, default=1e-3)
+    ap.add_argument('--rep-weight', type=float, default=0.5)
+    ap.add_argument('--kill-checks', action='store_true',
+                    help='run-3 falsifier gates at epochs 1/4/8 (minimax thresholds)')
     ap.add_argument('--out', default='runs/dm/h1_proximity')
     ap.add_argument('--report', default='reports/dm/TRILOOP_H1_report.json')
     ap.add_argument('--eval-only', action='store_true')
@@ -195,8 +198,12 @@ def main():
         ds = StepDataset(ep_files('train'), 'train', stride=2)
         dl = DataLoader(ds, batch_size=args.bs, shuffle=True, num_workers=0)
         print('train samples', len(ds), flush=True)
-        pairs, seg_by_file = pair_index(ep_files('train'), 'train')
-        print('rep pairs', len(pairs), flush=True)
+        if args.rep_weight > 0:
+            pairs, seg_by_file = pair_index(ep_files('train'), 'train')
+            print('rep pairs', len(pairs), flush=True)
+        else:
+            pairs, seg_by_file = None, None
+            print('rep loss OFF (run-3 bundle)', flush=True)
         rng = np.random.default_rng(0)
         pair_mm = {}
 
@@ -230,10 +237,13 @@ def main():
                 hit = lab < MAX_D
                 dloss = (o['depth'] - lab).abs()[hit].mean() / 100.0
                 closs = F.binary_cross_entropy_with_logits(o['conf_logit'], hit.float())
-                frames, poss, segs_t = pair_batch()
-                rloss = rep_loss_torch(enc, (frames[0::2], poss[0::2], segs_t[0::2],
-                                             frames[1::2], poss[1::2], segs_t[1::2]), device)
-                loss = dloss + 0.25 * closs + 2.0 * rloss
+                if args.rep_weight > 0:
+                    frames, poss, segs_t = pair_batch()
+                    rloss = rep_loss_torch(enc, (frames[0::2], poss[0::2], segs_t[0::2],
+                                                 frames[1::2], poss[1::2], segs_t[1::2]), device)
+                else:
+                    rloss = torch.zeros((), device=device)
+                loss = dloss + 0.25 * closs + args.rep_weight * rloss
                 opt.zero_grad(); loss.backward()
                 torch.nn.utils.clip_grad_norm_(enc.parameters(), 5.0)
                 opt.step(); sched.step()
@@ -244,6 +254,25 @@ def main():
             print(f"epoch {ep} mean d={run['d']/max(run['n'],1):.3f} c={run['c']/max(run['n'],1):.3f} "
                   f"r={run['r']/max(run['n'],1):.3f} ({time.time()-t0:.0f}s)", flush=True)
             torch.save(dict(state=enc.state_dict()), ckpt)
+            if args.kill_checks and ep in (0, 3, 7):
+                dep = evaluate(enc, 'held_ep', device, with_rep=False)
+                dmap = evaluate(enc, 'held_map', device, with_rep=False) if ep >= 3 else None
+                d8 = evaluate(enc, 'held_ep', device, with_rep=True,
+                              files=ep_files('held_ep')[:8]) if ep == 7 else None
+                print(f"KILLCHECK ep{ep}: held_ep depth={dep['median_err']:.1f} "
+                      f"held_map={None if dmap is None else round(dmap['median_err'], 1)} "
+                      f"same_seg8={None if d8 is None else round(d8.get('repeatability_same_seg_median') or -1, 1)}",
+                      flush=True)
+                breach = ((ep == 0 and dep['median_err'] > 80) or
+                          (ep == 3 and (dep['median_err'] > 50 or dmap['median_err'] > 95)) or
+                          (ep == 7 and (dep['median_err'] > 26 or
+                                        (d8.get('repeatability_same_seg_median') or 999) > 48)))
+                if breach:
+                    with open(args.report, 'w') as fh:
+                        json.dump(dict(config=vars(args), killed_at_epoch=ep,
+                                       verdict='KILLED by falsifier gate'), fh, indent=1)
+                    print('KILLED by falsifier gate, stopping', flush=True)
+                    return
     res = {g: evaluate(enc, g, device) for g in ('held_ep', 'held_map', 'map01')}
     bars = dict(
         held_ep_median_le40=res['held_ep']['median_err'] is not None and res['held_ep']['median_err'] <= 40,

@@ -4,9 +4,9 @@ import numpy as np
 import torch
 
 from doomagent.dm.nav import NavGrid, walls_from_sectors
-from doomagent.dm.proximity import (MAX_D, ProximityEncoder, bearing_offsets, flip_sample,
-                                    labels_for_episode, raycast_depths, raycast_depths_seg,
-                                    repeatability_detail, repeatability_errors)
+from doomagent.dm.proximity import (MAX_D, ProximityEncoder, bearing_offsets, bearing_pool_matrix,
+                                    flip_sample, labels_for_episode, raycast_depths,
+                                    raycast_depths_seg, repeatability_detail, repeatability_errors)
 
 # square room 0..100, floor 0 ceil 128, no openings: every side is a wall
 ROOM = [(0.0, 128.0, (
@@ -27,6 +27,20 @@ def test_flip_sample_mirrors_labels_exactly():
     mwalls = walls * np.array([-1.0, 1.0, -1.0, 1.0])
     mlab = labels_for_episode(np.array([[-50.0, 50.0, 170.0]]), mwalls)[0]
     assert np.allclose(flab, mlab, atol=1e-4)
+
+
+def test_bearing_pool_geometry_aligned_and_flip_symmetric():
+    W = bearing_pool_matrix()  # (16, 40) over conv columns (stride 8, width 320)
+    assert W.shape == (16, 40)
+    assert np.allclose(W.sum(axis=1), 1.0)
+    cols = np.arange(40)
+    for i, off in enumerate(bearing_offsets()):
+        cx = float((W[i] * (cols * 8 + 4)).sum())  # centroid in image px
+        ang = np.degrees(np.arctan2(160.0 - cx, 160.0))
+        assert abs(ang - off) < 0.2, (i, ang, off)
+    # no two bearings share a pooling row; flip augmentation stays exact
+    assert len({tuple(np.round(r, 6)) for r in W}) == 16
+    assert np.allclose(W[::-1], W[:, ::-1])
 
 
 def test_bearing_offsets_span_fov_left_to_right():

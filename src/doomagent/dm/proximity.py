@@ -21,6 +21,21 @@ def bearing_offsets():
     return FOV_DEG / 2 - step / 2 - step * np.arange(N_BEARINGS)
 
 
+def bearing_pool_matrix(ncol=40, width=320, stride=8):
+    """(16, ncol) pooling weights aligning conv columns to angular bearing wedges.
+    adaptive_avg_pool2d((.,16)) is uniform in PIXELS; bearings are uniform in ANGLE,
+    so pixel-uniform pooling misaligns rays by up to ~5deg (run-3 fix, minimax-audited).
+    Row centroids sit on the bearing rays; flip-symmetric so mirror aug stays exact."""
+    step = FOV_DEG / N_BEARINGS / 2
+    hi = np.radians(bearing_offsets() + step)
+    lo = np.radians(bearing_offsets() - step)
+    a = (width / 2 - (width / 2) * np.tan(hi)) / stride   # left edge, conv-col units
+    b = (width / 2 - (width / 2) * np.tan(lo)) / stride
+    c = np.arange(ncol)[None, :]
+    w = np.clip(np.minimum(c + 1, b[:, None]) - np.maximum(c, a[:, None]), 0, None)
+    return (w / w.sum(axis=1, keepdims=True)).astype(np.float32)
+
+
 def raycast_depths(walls, x, y, angle_deg, max_d=MAX_D):
     """(16,) distances along the FOV bearings from (x, y, angle_deg); max_d when no wall."""
     if len(walls) == 0:
@@ -159,7 +174,9 @@ def repeatability_detail(pose, first, preds, segs=None, horizon=30, min_turn_deg
 
 
 class ProximityEncoder(nn.Module):
-    """3 conv blocks from the grayscale frame (stack=1) -> per-bearing (depth, conf)."""
+    """3 conv blocks from the grayscale frame (stack=1) -> per-bearing (depth, conf).
+    Run-3 geometry (minimax-audited): vertical pool 8 rows; horizontal pooling by the
+    bearing_pool_matrix (angular wedges), not pixel-uniform adaptive pooling."""
 
     def __init__(self):
         super().__init__()
@@ -168,11 +185,14 @@ class ProximityEncoder(nn.Module):
             nn.Conv2d(32, 64, 5, stride=2, padding=2), nn.BatchNorm2d(64), nn.ReLU(),
             nn.Conv2d(64, 128, 3, stride=2, padding=1), nn.BatchNorm2d(128), nn.ReLU(),
         )
-        self.feat = nn.Linear(128 * 4, 128)
+        self.register_buffer('bearing_pool',
+                             torch.tensor(bearing_pool_matrix()))  # (16,40)
+        self.feat = nn.Linear(128 * 8, 128)
         self.head = nn.Linear(128, 2)
 
     def forward(self, x):
-        h = F.adaptive_avg_pool2d(self.conv(x), (4, N_BEARINGS))   # (B,128,4,16)
+        h = F.adaptive_avg_pool2d(self.conv(x), (8, 40))           # (B,128,8,40)
+        h = torch.einsum('bcvh,ih->bcvi', h, self.bearing_pool)    # (B,128,8,16)
         h = h.permute(0, 3, 1, 2).reshape(x.shape[0], N_BEARINGS, -1)
         o = self.head(F.relu(self.feat(h)))                        # (B,16,2)
         depth = (F.softplus(o[..., 0]) * 64.0).clamp(1.0, MAX_D)
