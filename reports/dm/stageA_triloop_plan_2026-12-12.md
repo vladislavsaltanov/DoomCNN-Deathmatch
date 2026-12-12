@@ -1,0 +1,73 @@
+# Stage A TRILOOP Assembly Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans (native inline). Steps use checkbox (`- [ ]`) syntax.
+
+**Goal:** Assemble TRILOOP inside CorticalLoop (`loop_variant='triloop'`): S1 vision tract (H2 ckpt) + proximity encoder (H1 run3 ckpt) feeding a shared-weight 3-pass loop (vision → proximity → both/System2), train loop+memory+heads by BC on a rebuilt cache, pass offline bars + live smoke absolute bars.
+
+**Architecture:** `BidirectionalCorticalLoop.forward` gains optional `prox_tokens` — pass 1 attends vision tokens (48), pass 2 attends proximity bearing tokens (16), pass 3 attends concat (64); static learned per-pass write coefficients (init 0.3/0.6/1.0) scale increments (fusion-point anti-explosion, plan §2.4). K fixed=3 in triloop mode. Proximity tokens: standardized log-depth (fixed buffers mean 5.5070 std 0.9196 from H1 train labels) + conf-prob + bearing cos/sin → MLP + learned bearing embedding. Memory (hot/cold fast weights) shared, read every pass; decode unchanged (w_nav delta from p_pre; turn gets no spatial readout). Train-only seeded matrix/state noise (plan §2.5) at 1e-3 relative RMS in triloop S2 path.
+
+**Tech Stack:** PyTorch (.venv CUDA), existing Stage3 cache/BC machinery adapted; live eval via eval_corticalloop_live.py.
+
+**Spec:** `reports/dm/TRILOOP_plan_2026-12-12.md` §1, §2.4–2.7, §3 Stage A, §4 ablations; ARDwRNI queued entry in TASK_STATE (minimax conditions).
+
+## Global Constraints
+
+- 401k fully discarded: no init/fallback/reference anywhere in assembly or gates (absolute bars only).
+- Tracts: H2 vision ckpt + H1 run3 proximity ckpt are the ONLY initializations; frozen during cache BC, thawed small-LR after (plan).
+- Decode as base: move/turn from p_pre via w_nav; fire/weapon from h_s1 (Invariant 3). Turn untouched by proximity.
+- Cache rebuilt with new tracts (old S3 cache invalid — H2 defect #7 price); dirs r0+r1+obs_v4_demo+h2_round0.
+- Commit per task; TASK_STATE at each bar verdict.
+
+## Review Focus
+
+- Old-ckpt loading regression: non-triloop models must load bit-identically (existing tests + stage0 suite).
+- Proximity sign/order errors (bearing flip) → token order test vs H1 encoder on synthetic frame batch.
+- Cache/live mismatch (stack=1 in cache builder vs live stack=4 — backbone uses last frame only; verify by equality test on one episode).
+- Divergence penalty collapsing tracts to same output (walkability heads trivially agree) → fusion AUC bar is the guard, reported per-pass.
+- ARDwRNI inclusion creep: ablation only after smoke, with plan §2.5/K-cap amendments as explicit owner gate (minimax conditions).
+
+---
+
+### Task 1: TRILOOP loop variant + proximity integration
+
+**Files:**
+- Modify: `src/doomagent/dm/corticalloop.py` (BidirectionalCorticalLoop.forward prox_tokens/pass_coefs; CorticalLoop loop_variant param, proximity module, prox token builder, _encode_s2 triloop branch, encode_s2_from_cache prox args, train-only seeded noise)
+- Modify: `src/doomagent/dm/proximity.py` (calibration constants export)
+- Modify: `src/doomagent/dm/model.py` (auto-detect `proximity.` keys → triloop)
+- Test: `tests/dm/test_triloop_stageA.py` (new), existing stage0/s3 suites must stay green
+
+**Interfaces:**
+- Produces: `CorticalLoop(..., loop_variant='triloop')`; `forward` unchanged signature; `encode_s2_from_cache(..., prox=None)` where prox=(depth (B,T,16), conf_logit (B,T,16)) optional.
+- Produces: `model.proximity` = ProximityEncoder; `model.prox_tokenize(depth, conf_logit) -> (BT,16,D_LOOP)`.
+- Loop: `forward(..., prox_tokens=None, pass_coefs=None)` — prox given ⇒ K=3, pass2 tokens=prox, pass3 tokens=cat[vision,prox], increments scaled by pass_coefs[k].
+
+- [ ] Step 1 (RED): tests — triloop forward train/eval shapes + p_pre; prox token order (flip frame → tokens reversed channels match); pass_coefs grads; old ckpt (v1 state) loads into default model unchanged; triloop state roundtrip via model.save/load (auto-detect); noise off in eval (determinism: two eval forwards identical).
+- [ ] Step 2 (GREEN): implement minimal variant per Architecture above.
+- [ ] Step 3: run new tests + stage0 + s3 suites. Commit.
+
+### Task 2: New cache build (new tracts)
+
+**Files:** Create `scripts/dm/build_triloop_cache.py` (adapt build_corticalloop_s3_cache: load assemblied host with H2+H1 subset weights, encode z0/m0/h_s1 + prox depth/conf fp16 per episode; dirs r0+r1+obs_v4_demo_*+h2_round0; out `data/dm_cache_triloop_fp16`).
+- [ ] Step 1: cache/live equality test on 1 episode (encode_s1 stack1 vs live stack4 last-frame equivalence through backbone).
+- [ ] Step 2: build run (~848 eps). Commit script.
+
+### Task 3: Stage A cache BC training
+
+**Files:** Create `scripts/dm/train_triloop_bc.py` (adapt train_corticalloop_s3: frozen tracts inherent in cache; loss = stage3 BC/VICReg/TTT + divergence penalty: walkability heads on pass1/pass2 readouts (loop collect_readouts) vs egomap8 pooled target, penalty=MSE(head1,head2) small weight; tracts frozen).
+**Interfaces:** Consumes Task2 cache via corticalloop_s3 cache loader extended with prox arrays. Produces full-model ckpt (S1 subset + trained S2) loadable by load_model(triloop detect).
+- [ ] Step 1 (RED): divergence-head wiring test (loss term finite, grads to loop only).
+- [ ] Step 2: train 4ep recipe v1-equivalent (VICReg 0.1/0.1/0.02? use s3 default recipe of arm_a_mf_v1: from train_corticalloop_s3 defaults) on cache+dagger? (dagger cache is OLD tract — excluded; cache only this phase).
+- [ ] Step 3: offline bars: held-out bc_nav vs v1 reference (reports/dm/corticalloop_s3_ab_report.json bc_nav heldout) within +0.05; fusion walkability AUC ≥ max(pass1,pass2)+0.05 on held eps. Report `reports/dm/TRILOOP_stageA_offline.json`. Commit.
+
+### Task 4: Live smoke (absolute bars)
+
+**Files:** none new (eval_corticalloop_live.py + DMChooser via load_model).
+- [ ] Step 1: smoke MAP01-24 + MAP17-24 (workers=2): bars frags ≥3.3 / ≥1.6, catastrophes ≤2/24 each. Freeze12 sanity (memory causality direction).
+- [ ] Step 2: TASK_STATE verdict; commit report json.
+
+### Task 5: Thaw fine-tune on frames (plan: tracts thawed small LR after first epoch)
+- [ ] Live window training (MatchSegments, full forward) 1ep lr 1e-5 tracts / 3e-5 loop; re-smoke. Only if Task 4 smoke marginal/fails — else defer to PPO stage decision with owner.
+
+### Task 6: §4 ablations + ARDwRNI falsifier (queued, gated)
+- [ ] Pass3-off / noise-off / proximity-off / static-gates-off on BC ckpt (MAP01+MAP17×24 paired within TRILOOP).
+- [ ] ARDwRNI offline falsifier per minimax conditions (oracle blocked-streak trigger, move-only sampling vs state-noise dose sweep, kill criteria) — requires owner-confirmed plan amendments (§2.5 inference-noise exception, K-cap exception for reruns) BEFORE any live test.
