@@ -125,6 +125,20 @@ def test_triloop_branch_grads_and_h3_zero_init():
     assert m.mem_p.proj_k_hot.weight.grad is not None  # prox memory learns its own stream
 
 
+def test_branch_dropout_masks_per_row():
+    m = CorticalLoop(DM, loop_variant='triloop')
+    m.branch_drop_p = 1.0  # every row drops exactly one branch (mutually exclusive)
+    m.train()
+    z0 = torch.zeros(2, 3, 96, 6, 8)
+    m0 = torch.zeros(2, 3, 32, 6, 8)
+    prox = (torch.full((2, 3, 16), 300.0), torch.zeros(2, 3, 16))
+    m.encode_s2_from_cache(z0, m0, prox=prox)
+    kv, kp = m.loop._last_branch_mask
+    assert kv.shape == (6,) and kp.shape == (6,)
+    assert torch.equal(kv | kp, torch.ones(6, dtype=torch.bool))
+    assert not (kv & kp).any()
+
+
 def test_triloop_state_roundtrip_autodetect():
     m = CorticalLoop(DM, loop_variant='triloop')
     m2 = net_from_state(m.state_dict(), DM)

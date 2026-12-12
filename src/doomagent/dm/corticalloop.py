@@ -821,18 +821,20 @@ class BidirectionalCorticalLoop(nn.Module):
         x_p, _, _ = self._iter_once(x_p, z0_adapt, z0_adapt, None, prox_tokens.to(z0_adapt.dtype),
                                     [(wh_p, wc_p)], coefs[1], False, m0_in, coords)
         rp = self.prox_readout(self.out_norm(self._pool(x_p)))
+        _kv = torch.ones(BT, dtype=torch.bool, device=rv.device)
+        _kp = torch.ones(BT, dtype=torch.bool, device=rv.device)
         if branch_off == 'vision':
-            rv = torch.zeros_like(rv)
+            rv = torch.zeros_like(rv); _kv[:] = False
         elif branch_off == 'prox':
-            rp = torch.zeros_like(rp)
+            rp = torch.zeros_like(rp); _kp[:] = False
         elif self.training and getattr(self, '_branch_drop_p', 0.0) > 0:
-            # Branch dropout (Stage A fix): H3 must not over-trust either readout —
-            # vision readout is harmful OOD (ablations), proximity must carry alone.
-            _r = float(torch.rand((), device=rv.device))
-            if _r < self._branch_drop_p / 2:
-                rv = torch.zeros_like(rv)
-            elif _r < self._branch_drop_p:
-                rp = torch.zeros_like(rp)
+            # Branch dropout (Stage A fix, per-row): H3 must not over-trust either readout.
+            _r = torch.rand(BT, device=rv.device)
+            _kv = _r >= self._branch_drop_p / 2
+            _kp = (_r < self._branch_drop_p / 2) | (_r >= self._branch_drop_p)
+            rv = rv * _kv.float().view(-1, 1)
+            rp = rp * _kp.float().view(-1, 1)
+        self._last_branch_mask = (_kv, _kp)
         rs = self.fuse_state_proj(torch.cat([eh_v.to(z0_adapt.dtype), ec_v.to(z0_adapt.dtype),
                                              eh_p.to(z0_adapt.dtype), ec_p.to(z0_adapt.dtype)], dim=-1))
         fused0 = (rv + rp + rs) / 3.0 + self.h3_out(F.silu(self.h3_in(torch.cat([rv, rp, rs], dim=-1))))

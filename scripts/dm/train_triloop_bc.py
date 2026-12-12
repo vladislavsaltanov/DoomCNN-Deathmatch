@@ -137,18 +137,25 @@ def main():
     s1_rng = torch.Generator(device=dev).manual_seed(202)
     t0 = time.time()
 
-    def walk_loss(readouts, batch):
+    def walk_loss(readouts, batch, keep_v, keep_p):
         # readouts (B,T,3,D) = [vision, prox, fused]; egomap8 targets; masked BCE per branch.
-        # Hinge (minimax F7): penalize only if fused is WORSE than best single branch —
-        # plain divergence MSE would punish the independence the owner requires.
+        # Branch-dropout-aware (minimax audit): dropped rows excluded from that branch's
+        # loss; hinge compares passes only on rows where BOTH branches were kept.
+        # Hinge: penalize only if fused is WORSE than best single branch.
         tgt = batch['egomap8'].float()
         m = (batch['egomap_ok'] & batch['valid']).float()
-        denom = m.sum().clamp_min(1.0)
-        losses = []
+        B, T = m.shape
+        keeps = [keep_v.view(B, T).float(), keep_p.view(B, T).float(), torch.ones_like(m)]
+        losses, row_losses = [], []
         for k in range(3):
             lg = walk.h[k](readouts[:, :, k])
-            losses.append((F.binary_cross_entropy_with_logits(lg, tgt, reduction='none') * m.unsqueeze(-1)).sum() / (denom * 64))
-        hinge = torch.relu(losses[2] - torch.minimum(losses[0], losses[1]))
+            per = F.binary_cross_entropy_with_logits(lg, tgt, reduction='none').mean(dim=-1)  # (B,T)
+            row_losses.append(per)
+            mk = m * keeps[k]
+            losses.append((per * mk).sum() / mk.sum().clamp_min(1.0))
+        both = m * keeps[0] * keeps[1]
+        hl = [(row_losses[k] * both).sum() / both.sum().clamp_min(1.0) for k in range(3)]
+        hinge = torch.relu(hl[2] - torch.minimum(hl[0], hl[1]))
         return sum(losses) / 3.0 + args.div_w * hinge, float(hinge.detach())
 
     for ep in range(args.epochs):
@@ -170,7 +177,8 @@ def main():
                 match_first=b_dev['match_first'], collect_diag=False, prox=prox)
             st = st.detach()
             loss, met = compute_stage3_loss(model, heads, h_s1, p_pre, b_dev, cfg, rng=s1_rng)
-            wl, divv = walk_loss(model.last_p_pre_all, b_dev)
+            _kv, _kp = model.loop._last_branch_mask
+            wl, divv = walk_loss(model.last_p_pre_all, b_dev, _kv, _kp)
             loss = loss + wl
             (loss / float(cfg.grad_accum)).backward()
             steps += 1
