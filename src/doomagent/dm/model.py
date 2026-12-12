@@ -428,7 +428,8 @@ def net_from_state(state, cfg=DM, memory=None, contractive_mode=None):
                             aux='aux.weight' in state, aux_chunk='aux_chunk.weight' in state,
                             aim_pool_kernel=pool_k, contractive_mode=mode,
                             tracker_on=any(k.startswith('trk_') for k in state),
-                            aim_on=any(k.startswith('aim_res.') for k in state))
+                            aim_on=any(k.startswith('aim_res.') for k in state),
+                            loop_variant='triloop' if 'proximity.conv.0.weight' in state else 'none')
     if 'mem.W0_hot' in state:
         from doomagent.dm.fastloop_v6 import FastLoopNetV6
         return FastLoopNetV6(cfg, aux='aux.weight' in state, spatial='spatial.weight' in state,

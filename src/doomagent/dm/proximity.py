@@ -13,6 +13,9 @@ import torch.nn.functional as F
 N_BEARINGS = 16
 FOV_DEG = 90.0
 MAX_D = 1024.0
+# Fixed standardization constants for log-depth (measured on H1 train labels, hit rays).
+PROX_LOG_MEAN = 5.5070
+PROX_LOG_STD = 0.9196
 
 
 def bearing_offsets():

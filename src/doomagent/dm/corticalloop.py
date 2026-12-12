@@ -19,6 +19,7 @@ from doomagent.dm.auxtargets import AUX_SIZES
 from doomagent.dm.config import DM
 from doomagent.dm.corticalloop_ops import build_swa_mask, deterministic_sdpa
 from doomagent.dm.fastloop import RMSNorm, actions_to_onehot
+from doomagent.dm.proximity import PROX_LOG_MEAN, PROX_LOG_STD, ProximityEncoder, bearing_offsets
 
 SWA_WINDOW = 16
 SWA_PREFIX = SWA_WINDOW - 1
@@ -716,11 +717,15 @@ class BidirectionalCorticalLoop(nn.Module):
         x0_reinject: float = 0.0,
         retract_target_rms: float | None = None,
         collect_readouts: bool = False,
+        prox_tokens: torch.Tensor | None = None,
+        pass_coefs: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, dict | None]:
-        """[Query] Run K loop iterations -> p_pre (BT, 128) and optional X-Ray trace dict."""
+        """[Query] Run K loop iterations -> p_pre (BT, 128) and optional X-Ray trace dict.
+        TRILOOP (prox_tokens given): K=3 heterogeneous passes — pass1 vision tokens,
+        pass2 proximity tokens, pass3 both; pass_coefs scale increments (fusion anti-explosion)."""
         BT = z0_adapt.shape[0]
         dev = z0_adapt.device
-        K = self.num_loops if num_loops is None else int(num_loops)
+        K = 3 if prox_tokens is not None else (self.num_loops if num_loops is None else int(num_loops))
 
         z_pool = z0_det.mean(dim=(-2, -1))
         init_in = torch.cat([z_pool, e_hot.to(z_pool.dtype), e_cold.to(z_pool.dtype)], dim=-1)
@@ -779,9 +784,15 @@ class BidirectionalCorticalLoop(nn.Module):
 
             # Step B: Competitive Slot Cross-Attention (8 -> 48).
             tokens = self.tok_conv(torch.cat([self.tok_norm_z(z_next), m0_in, coords], dim=1)).flatten(2).transpose(1, 2)
+            if prox_tokens is not None:
+                pt = prox_tokens.to(tokens.dtype)
+                if k_it == 1:
+                    tokens = pt
+                elif k_it == 2:
+                    tokens = torch.cat([tokens, pt], dim=1)
             q_vis = self.vis_q_norm(self.vis_q(self.vis_q_norm_in(x)).view(BT, self.n_slots, self.n_heads, self.head_dim))
-            k_vis = self.vis_k_norm(self.vis_k(tokens).view(BT, 48, self.n_heads, self.head_dim))
-            v_vis = self.vis_v(tokens).view(BT, 48, self.n_heads, self.head_dim)
+            k_vis = self.vis_k_norm(self.vis_k(tokens).view(BT, tokens.shape[1], self.n_heads, self.head_dim))
+            v_vis = self.vis_v(tokens).view(BT, tokens.shape[1], self.n_heads, self.head_dim)
 
             logits_k = torch.einsum('bnhd,bmhd->bnm', q_vis, k_vis) / math.sqrt(float(self.d))
             attn_slots = torch.softmax(logits_k, dim=1)
@@ -824,6 +835,9 @@ class BidirectionalCorticalLoop(nn.Module):
                     gm = g_slot.float().mean()
                     g_sum = gm if g_sum is None else g_sum + gm
                     g_count += 1
+            # TRILOOP static per-pass write coefficients (learned scalars, state-independent).
+            if pass_coefs is not None:
+                x_next = x + pass_coefs[k_it].to(x_next.dtype) * (x_next - x)
             # Eval-screen flags (python scalars baked at graph capture; defaults are identity):
             # static X0 re-injection (Huginn/FPRM screen) and X-only RMS retraction (nGPT screen).
             if x0_reinject:
@@ -849,7 +863,9 @@ class BidirectionalCorticalLoop(nn.Module):
                 trace['slot_logits'].append(logits_k[-1].detach().float().cpu())
                 trace['slot_attn'].append(weights[-1].detach().float().cpu())
 
-            x, z, logits_prev = x_next, z_next, logits_k
+            # TRILOOP: proximity-pass logits (16 tokens) cannot drive the 6x8 FiLM map;
+            # keep pass-1 vision logits for the pass-3 FiLM step.
+            x, z, logits_prev = x_next, z_next, (logits_prev if (prox_tokens is not None and k_it == 1) else logits_k)
             if pooled_list is not None and self.contractive_mode != 'delib':
                 if self.contractive_mode != 'none':
                     ps = self.pool_tau * torch.einsum('qd,bnd->bqn', self.pool_q[0], _rms_no_gain(x)) / math.sqrt(float(self.d))
@@ -945,10 +961,14 @@ class CorticalLoop(nn.Module):
         contractive_mode: str = 'none',
         tracker_on: bool = False,
         aim_on: bool = False,
+        loop_variant: str = 'none',
     ):
         super().__init__()
         self.cfg = cfg
         self.contractive_mode = contractive_mode
+        if loop_variant not in ('none', 'triloop'):
+            raise ValueError(f'unknown loop_variant: {loop_variant!r}')
+        self.loop_variant = loop_variant
         self.memory = True
         self.hidden = SWA_DIM
         self.d_hot, self.d_cold, self.d_plan = D_HOT, D_COLD, D_LOOP
@@ -1020,6 +1040,19 @@ class CorticalLoop(nn.Module):
         self.w_nav = nn.Linear(D_LOOP, D_NAV, bias=False)
         nn.init.zeros_(self.w_nav.weight)
 
+        # TRILOOP (Stage A): proximity tract + tokenization + static per-pass write coefs.
+        if self.loop_variant == 'triloop':
+            self.proximity = ProximityEncoder()
+            self.prox_in = nn.Linear(4, 64)
+            self.prox_out = nn.Linear(64, D_LOOP)
+            self.prox_bearing_emb = nn.Parameter(0.02 * torch.randn(1, 16, D_LOOP))
+            self.pass_coefs = nn.Parameter(torch.tensor([0.3, 0.6, 1.0]))
+            self.register_buffer('prox_log_mean', torch.tensor(PROX_LOG_MEAN))
+            self.register_buffer('prox_log_std', torch.tensor(PROX_LOG_STD))
+            _off = torch.tensor(bearing_offsets(), dtype=torch.float32) * (3.141592653589793 / 180.0)
+            self.register_buffer('prox_cos', torch.cos(_off))
+            self.register_buffer('prox_sin', torch.sin(_off))
+
         # Heads: dependent move -> turn; combat fire/weapon strictly from h_s1 only (Invariant 3).
         self.head_move = nn.Linear(SWA_DIM, HEAD_SIZES[0])
         self.move_embed = nn.Embedding(HEAD_SIZES[0], 32)
@@ -1049,6 +1082,20 @@ class CorticalLoop(nn.Module):
             self.aux = nn.Linear(SWA_DIM, sum(AUX_SIZES.values()))
         if self.aux_chunk_on:
             self.aux_chunk = nn.Linear(SWA_DIM, CHUNK_K * D_NAV)
+
+    def prox_tokenize(self, depth: torch.Tensor, conf_logit: torch.Tensor) -> torch.Tensor:
+        """Proximity outputs (...,16) -> bearing tokens (...,16,D_LOOP).
+        Fixed-constant standardization of log-depth (plan §2.4a); shared per-bearing MLP
+        so horizontal flip augmentation stays exact (test-pinned)."""
+        lead = depth.shape[:-1]
+        d = depth.reshape(-1, 16).float().clamp(1.0, 1024.0)
+        c = torch.sigmoid(conf_logit.reshape(-1, 16).float())
+        std_log = (torch.log(d) - self.prox_log_mean) / self.prox_log_std
+        cos = self.prox_cos.to(d.device).view(1, 16).expand_as(d)
+        sin = self.prox_sin.to(d.device).view(1, 16).expand_as(d)
+        feats = torch.stack([std_log, c, cos, sin], dim=-1)          # (N,16,4)
+        h = self.prox_out(F.silu(self.prox_in(feats)))               # (N,16,D_LOOP)
+        return (h + self.prox_bearing_emb.to(h.device)).view(*lead, 16, -1)
 
     def freeze_system1(self) -> list[str]:
         """[Command] Freeze System 1 modules for Stage 3 System 2 BC."""
@@ -1218,6 +1265,7 @@ class CorticalLoop(nn.Module):
         prev_actions: torch.Tensor | None,
         num_loops: int | None,
         diag_on: bool,
+        prox_tokens: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, tuple, dict | None, dict | None]:
         """[Query] Core System 2 pass (strictly detached Z0/M0 in fp32) -> (p_pre, mem_st, mem_diag, loop_trace)."""
         B, T = z0_det.shape[:2]
@@ -1249,6 +1297,14 @@ class CorticalLoop(nn.Module):
 
         BT = B * T
         z0_adapt = self.z_adapt(z0_det.reshape(BT, 96, 6, 8))
+        if self.loop_variant == 'triloop' and self.training:
+            # Plan §2.5: train-only seeded noise (relative RMS 1e-3), zero at inference.
+            _g = torch.Generator(device=dev).manual_seed(int(st.step_counter.sum().item()) + 777)
+            z0_adapt = z0_adapt + torch.randn(z0_adapt.shape, generator=_g, device=dev) * (
+                1e-3 * z0_adapt.float().pow(2).mean().sqrt())
+            if prox_tokens is not None:
+                prox_tokens = prox_tokens + torch.randn(prox_tokens.shape, generator=_g, device=dev) * (
+                    1e-3 * prox_tokens.float().pow(2).mean().sqrt())
         k_use = self.num_loops_eval if num_loops is None else num_loops
         if k_use is None and self.random_loops and self.training:
             k_use = int(torch.randint(1, 7, (1,), device=dev).item())
@@ -1269,7 +1325,9 @@ class CorticalLoop(nn.Module):
             z_anchor_pull=self.z_anchor_pull,
             x0_reinject=self.x0_reinject,
             retract_target_rms=self.retract_target_rms,
-            collect_readouts=bool(self.every_depth),
+            collect_readouts=bool(self.every_depth or self.loop_variant == 'triloop'),
+            prox_tokens=(prox_tokens.reshape(BT, 16, -1) if prox_tokens is not None else None),
+            pass_coefs=(self.pass_coefs if self.loop_variant == 'triloop' else None),
         )
         loop_last = getattr(self.loop, '_last_slots', None)
         self.last_slots = (
@@ -1289,7 +1347,7 @@ class CorticalLoop(nn.Module):
             self.last_slot_scores = None
             self.last_slot_stuck = None
         pooled_all = getattr(self.loop, '_last_pooled_all', None)
-        if pooled_all is not None and self.every_depth:
+        if pooled_all is not None and (self.every_depth or self.loop_variant == 'triloop'):
             kk = pooled_all.shape[1]
             self.last_p_pre_all = self.loop.readout_proj(
                 self.loop.out_norm(pooled_all.reshape(BT, kk, -1).reshape(BT * kk, -1))).view(B, T, kk, -1)
@@ -1312,6 +1370,7 @@ class CorticalLoop(nn.Module):
         match_first: torch.Tensor | None = None,
         num_loops: int | None = None,
         collect_diag: bool | None = None,
+        prox: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> tuple[torch.Tensor, CorticalLoopState, dict | None, torch.Tensor | None, torch.Tensor | None, dict | None]:
         """[Query] Run System 2 only in strict fp32 from cached fp16/fp32 (z0, m0) for Stage 3."""
         B, T = z0.shape[:2]
@@ -1323,8 +1382,10 @@ class CorticalLoop(nn.Module):
         )
         z0_f = z0.float().detach()
         m0_f = m0.float().detach()
+        prox_tokens = self.prox_tokenize(prox[0], prox[1]) if prox is not None else None
         p_pre, mem_st, mem_diag, loop_trace = self._encode_s2(
             z0_f, m0_f, st, life_reset, is_new_match, prev_actions, num_loops, diag_on,
+            prox_tokens=prox_tokens,
         )
         trk_dmove, trk_dturn, trk_ema_last, trk_zm_last, trk_aux = self.tracker_delta(
             p_pre, z0_f, prev_actions, st, life_reset,
@@ -1415,8 +1476,16 @@ class CorticalLoop(nn.Module):
         # System 2 (strictly detached Z_0 and M_0 protect System 1 from TTT/VICReg/loop gradients).
         z0_det = z0.detach()
         m0_det = m0.detach()
+        prox_tokens = None
+        if self.loop_variant == 'triloop':
+            fr_last = frames[:, :, -1].reshape(B * T, 1, frames.shape[-2], frames.shape[-1])
+            if fr_last.dtype == torch.uint8:
+                fr_last = fr_last.float() / 255.0
+            po = self.proximity(fr_last)
+            prox_tokens = self.prox_tokenize(po['depth'].view(B, T, 16), po['conf_logit'].view(B, T, 16))
         p_pre, mem_st, mem_diag, loop_trace = self._encode_s2(
             z0_det, m0_det, st, life_reset, is_new_match, prev_actions, num_loops, diag_on,
+            prox_tokens=prox_tokens,
         )
         trk_dmove, trk_dturn, trk_ema_last, trk_zm_last, trk_aux = self.tracker_delta(
             p_pre, z0_det, prev_actions, st, life_reset,

@@ -1,0 +1,68 @@
+"""Stage A TRILOOP assembly contracts: 3-pass heterogeneous loop, proximity tokens,
+static write coefficients, backward compatibility, auto-detect roundtrip."""
+import numpy as np
+import torch
+
+from doomagent.dm.config import DM
+from doomagent.dm.corticalloop import CorticalLoop
+from doomagent.dm.model import net_from_state
+from doomagent.dm.proximity import bearing_offsets
+
+
+def _frames(B=1, T=2):
+    g = torch.Generator().manual_seed(0)
+    return torch.randint(0, 256, (B, T, DM.stack, DM.height, DM.width), dtype=torch.uint8, generator=g)
+
+
+def test_triloop_forward_shapes_and_eval_determinism():
+    m = CorticalLoop(DM, loop_variant='triloop').eval()
+    fr, vec = _frames(), torch.zeros(1, 2, 22)
+    with torch.no_grad():
+        lg1, _ = m(fr, vec)
+        lg2, _ = m(fr, vec)
+    assert lg1.shape[0] == 1 and lg1.shape[1] == 2
+    assert torch.equal(lg1, lg2)  # train-only noise off at eval: byte-identical
+
+
+def test_triloop_k_fixed_3_and_coefs_receive_grads():
+    m = CorticalLoop(DM, loop_variant='triloop')
+    m.train()
+    lg, _ = m(_frames(), torch.zeros(1, 2, 22), num_loops=8)
+    lg.sum().backward()
+    assert m.pass_coefs.grad is not None and torch.all(torch.isfinite(m.pass_coefs.grad))
+    # per-pass readouts collected: exactly 3 passes despite num_loops=8 request
+    assert m.last_p_pre_all is not None and m.last_p_pre_all.shape[2] == 3
+    assert m.proximity.conv[0].weight.grad is not None
+
+
+def test_prox_tokenize_flip_consistency():
+    import torch.nn.functional as F
+    m = CorticalLoop(DM, loop_variant='triloop')
+    depth = torch.tensor([[100.0 * (i + 1) for i in range(16)]])
+    conf = torch.full_like(depth, 2.0)
+    tok = m.prox_tokenize(depth, conf)
+    feat = tok - m.prox_bearing_emb
+    # wiring pin: features are [std_logdepth, conf_prob, cos, sin] through shared MLP
+    std_log = (torch.log(depth.clamp(1.0, 1024.0)) - m.prox_log_mean) / m.prox_log_std
+    feats = torch.stack([std_log, torch.sigmoid(conf),
+                         m.prox_cos.view(1, 16).expand_as(depth),
+                         m.prox_sin.view(1, 16).expand_as(depth)], dim=-1)
+    expect = m.prox_out(F.silu(m.prox_in(feats)))
+    assert torch.allclose(feat, expect, atol=1e-6)
+    # mirrored inputs: sin flips sign (physical), cos is symmetric -> tokens stay consistent
+    tok_r = m.prox_tokenize(depth.flip(-1), conf.flip(-1))
+    feat_r = tok_r - m.prox_bearing_emb
+    feats_r = torch.stack([std_log.flip(-1), torch.sigmoid(conf).flip(-1),
+                           m.prox_cos.view(1, 16).expand_as(depth),
+                           m.prox_sin.view(1, 16).expand_as(depth)], dim=-1)
+    assert torch.allclose(feat_r, m.prox_out(F.silu(m.prox_in(feats_r))), atol=1e-6)
+    sin = torch.sin(torch.tensor(bearing_offsets(), dtype=torch.float32) * (np.pi / 180.0))
+    assert sin[0] > 0.6 and sin[-1] < -0.6  # leftmost bearing is heading+ side
+
+
+def test_triloop_state_roundtrip_autodetect():
+    m = CorticalLoop(DM, loop_variant='triloop')
+    m2 = net_from_state(m.state_dict(), DM)
+    assert getattr(m2, 'loop_variant', None) == 'triloop'
+    m3 = net_from_state(CorticalLoop(DM).state_dict(), DM)
+    assert getattr(m3, 'loop_variant', 'none') == 'none'  # older ckpts unchanged
