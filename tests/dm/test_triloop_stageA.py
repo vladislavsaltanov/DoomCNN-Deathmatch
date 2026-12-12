@@ -139,6 +139,27 @@ def test_branch_dropout_masks_per_row():
     assert not (kv & kp).any()
 
 
+def test_stuck_counter_semantics():
+    # blocked (move!=stay, no feature change) increments; stay HOLDS (anti-hacking);
+    # 3 consecutive progress steps reset; counter carried in state.
+    m = CorticalLoop(DM, loop_variant='triloop').eval()
+    prox = (torch.full((1, 8, 16), 300.0), torch.zeros(1, 8, 16))
+    z0 = torch.zeros(1, 8, 96, 6, 8)
+    m0 = torch.zeros(1, 8, 32, 6, 8)
+    fwd = torch.zeros(1, 8, 4, dtype=torch.int64); fwd[..., 0] = 1
+    with torch.no_grad():
+        _, st1, *_ = m.encode_s2_from_cache(z0, m0, prev_actions=fwd, prox=prox)
+        assert float(st1.stk_cnt[0]) >= 6.0  # t0 reset, then 7 blocked steps
+        stay = torch.zeros(1, 4, 4, dtype=torch.int64)
+        _, st2, *_ = m.encode_s2_from_cache(z0[:, :4], m0[:, :4], state=st1,
+                                            prev_actions=stay, prox=(prox[0][:, :4], prox[1][:, :4]))
+        assert float(st2.stk_cnt[0]) == float(st1.stk_cnt[0])  # stay holds, no reset
+        z0b = torch.stack([torch.full((1, 96, 6, 8), 10.0 * (i + 1)) for i in range(3)], dim=1)
+        _, st3, *_ = m.encode_s2_from_cache(z0b, m0[:, :3], state=st2,
+                                            prev_actions=fwd[:, :3], prox=(prox[0][:, :3], prox[1][:, :3]))
+        assert float(st3.stk_cnt[0]) == 0.0  # 3 progress steps reset
+
+
 def test_triloop_state_roundtrip_autodetect():
     m = CorticalLoop(DM, loop_variant='triloop')
     m2 = net_from_state(m.state_dict(), DM)

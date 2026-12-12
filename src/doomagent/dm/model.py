@@ -478,6 +478,15 @@ def load_model(path, cfg=DM, map_location='cpu', contractive_mode=None):
         # Expanded MS-CCL/EDC architecture from a plain v1 checkpoint: common weights load, new loop.* stay fresh.
         init_from(m, state)
         return m
+    # TRILOOP stuck-counter expansion: pad fuse_state_proj.weight with a zero column
+    # (counter feature starts inert; fine-tuned ckpts carry the full 385 width).
+    _fsp = 'loop.fuse_state_proj.weight'
+    if 'loop.stk_eps' in m.state_dict() and 'loop.stk_eps' not in state:
+        state = {**state, 'loop.stk_eps': torch.tensor(0.05)}
+    if _fsp in state and state[_fsp].shape[1] < m.state_dict()[_fsp].shape[1]:
+        _w = torch.zeros(m.state_dict()[_fsp].shape, dtype=state[_fsp].dtype)
+        _w[:, :state[_fsp].shape[1]] = state[_fsp]
+        state = {**state, _fsp: _w}
     if 'mem.eta_cold_max_buf' in m.state_dict() and 'mem.eta_cold_max_buf' not in state:
         # v6 checkpoints saved before the cold fix carry no cap buffer: keep the legacy 0.5 that net_from_state chose
         state = {**state, 'mem.eta_cold_max_buf': m.state_dict()['mem.eta_cold_max_buf']}

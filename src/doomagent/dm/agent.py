@@ -178,10 +178,18 @@ class DMChooser:
             dev = pick_device()
             m = net_from_state(self.state, self.cfg, self.memory)
             _missing = [k for k in m.state_dict() if k not in self.state]
+            _st = self.state
+            _fsp = 'loop.fuse_state_proj.weight'
+            if 'loop.stk_eps' in m.state_dict() and 'loop.stk_eps' not in _st:
+                _st = {**_st, 'loop.stk_eps': torch.tensor(0.05)}
+            if _fsp in _st and _st[_fsp].shape[1] < m.state_dict()[_fsp].shape[1]:
+                _w = torch.zeros(m.state_dict()[_fsp].shape, dtype=_st[_fsp].dtype)
+                _w[:, :_st[_fsp].shape[1]] = _st[_fsp]
+                _st = {**_st, _fsp: _w}  # stuck-counter column starts inert (zero)
             if _missing and all(k.startswith('trk_') or k.startswith('aim_res.') for k in _missing):
-                m.load_state_dict(self.state, strict=False)
+                m.load_state_dict(_st, strict=False)
             else:
-                m.load_state_dict(self.state)
+                m.load_state_dict(_st)
             self.agent = DMAgent(m.to(dev), self.reset_every_step, num_loops=self.num_loops, zero_plan=self.zero_plan,
                                  reset_on_death=self.reset_on_death, frozen_memory=self.frozen_memory,
                                  freeze_hot=self.freeze_hot, freeze_cold=self.freeze_cold, zero_l1=self.zero_l1,
