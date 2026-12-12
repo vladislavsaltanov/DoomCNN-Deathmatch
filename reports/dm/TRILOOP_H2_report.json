@@ -2,8 +2,9 @@
  "config": {
   "epochs": 3,
   "bs": 4,
-  "lr": 0.0003,
+  "lr": 0.0001,
   "max_steps": 0,
+  "init_from": "runs/dm/h2_vision/last.pt",
   "out": "runs/dm/h2_vision",
   "report": "reports/dm/TRILOOP_H2_report.json"
  },
@@ -28,10 +29,10 @@
   "ep_base_30299.npz"
  ],
  "held_agreement": {
-  "move": 0.8807552564178927,
-  "turn": 0.5780570611710049,
-  "fire": 0.9583060337125499,
-  "weapon": 0.9878491869676574
+  "move": 0.8821252010244803,
+  "turn": 0.5880040502710108,
+  "fire": 0.9596759783191375,
+  "weapon": 0.9885043778664602
  },
  "note": "live gate at Stage A smoke per R2 ruling; probe parity computed in eval script if run"
 }
