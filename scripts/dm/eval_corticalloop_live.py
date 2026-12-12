@@ -200,6 +200,7 @@ def main():
     ap.add_argument('--sample-temp', type=float, default=0.0, help='screen: sample move/turn at temp (0=argmax)')
     ap.add_argument('--sample-all-heads', action='store_true', help='screen: also sample fire/weapon')
     ap.add_argument('--plan-noise-std', type=float, default=0.0, help='screen: gaussian noise std on p_pre (null-perturbation control)')
+    ap.add_argument('--escape', action='store_true', help='E2 onboard escape: seeded MOVE replacement while stk_cnt latched')
     ap.add_argument('--offline', action='store_true')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
@@ -214,7 +215,8 @@ def main():
         seeds = parse_seeds(args)
         screen = dict(z_anchor_pull=not args.no_z_anchor_pull, x0_reinject=float(args.x0_reinject),
                       retract_target_rms=args.retract_target_rms, sample_temp=float(args.sample_temp),
-                      sample_all_heads=bool(args.sample_all_heads), plan_noise_std=float(args.plan_noise_std))
+                      sample_all_heads=bool(args.sample_all_heads), plan_noise_std=float(args.plan_noise_std),
+                      escape=bool(args.escape))
         runs = [run_live(args.ckpt, k, seeds, args.mode, args.map, args.workers, screen=screen) for k in ks]
         for r in runs:
             r['screen'] = screen

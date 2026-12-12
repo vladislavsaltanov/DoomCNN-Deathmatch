@@ -160,6 +160,25 @@ def test_stuck_counter_semantics():
         assert float(st3.stk_cnt[0]) == 0.0  # 3 progress steps reset
 
 
+def test_onboard_escape_engages_and_writes_prev_action():
+    # DMAgent escape: constant frames + forced forward policy -> stk_cnt grows ->
+    # latch engages -> MOVE replaced by seeded escape moves; _prev_action == executed.
+    import torch as _t
+    from doomagent.dm.agent import DMAgent
+    m = CorticalLoop(DM, loop_variant='triloop').eval()
+    with _t.no_grad():
+        m.head_move.bias.zero_()
+        m.head_move.bias[1] = 10.0  # always argmax FORWARD
+    ag = DMAgent(m, escape=True)
+    fr = _t.zeros(4, DM.height, DM.width, dtype=_t.uint8)
+    vec = _t.zeros(22)
+    acts = []
+    for i in range(24):
+        acts.append(ag.act(fr, vec, first=(i == 0)))
+    assert ag._esc_latched or any(a[0] in (2, 3, 4, 5, 6) for a in acts[12:]), acts
+    assert int(ag._prev_action.flatten()[0]) == acts[-1][0]
+
+
 def test_triloop_state_roundtrip_autodetect():
     m = CorticalLoop(DM, loop_variant='triloop')
     m2 = net_from_state(m.state_dict(), DM)

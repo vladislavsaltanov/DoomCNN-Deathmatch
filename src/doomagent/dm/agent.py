@@ -32,7 +32,7 @@ class DMAgent:
                  freeze_topdown=False, shuffle_slots=False, recall_once=False, zero_aimstrip=False,
                  plan_noise_std=0.0, collect_diag=False, z_anchor_pull=True, x0_reinject=0.0,
                  retract_target_rms=None, sample_temp=0.0, sample_all_heads=False,
-                 branch_off=None, third_off=False, gates_off=False):
+                 branch_off=None, third_off=False, gates_off=False, escape=False):
         self.model, self.reset_every_step = model.eval(), reset_every_step
         self.num_loops, self.zero_plan = num_loops, zero_plan
         self.reset_on_death = reset_on_death
@@ -50,6 +50,11 @@ class DMAgent:
                 setattr(model, attr, val)
         self.sample_temp = float(sample_temp)
         self.sample_all_heads = bool(sample_all_heads)
+        self.escape = bool(escape)
+        self._esc_latched = False
+        self._esc_hold = 0
+        self._esc_fires = []
+        self._esc_rng = None
         self._sample_gen = torch.Generator(device='cpu').manual_seed(777)
         self.dev = next(model.parameters()).device
         self.reset()
@@ -64,6 +69,10 @@ class DMAgent:
         self._match_start = True
         self._prev_action = None
         self._sample_gen = torch.Generator(device='cpu').manual_seed(777)
+        self._esc_latched = False
+        self._esc_hold = 0
+        self._esc_fires = []
+        self._esc_rng = np.random.default_rng(777)
 
     @torch.no_grad()
     def _step(self, frames, vec, first):
@@ -121,12 +130,31 @@ class DMAgent:
         # (move, turn, fire, weapon): argmax by default; with sample_temp>0, move/turn are
         # sampled at that temperature (seeded generator, reseeded per match in reset) while
         # fire/weapon stay argmax unless sample_all_heads (external-review S2 screen).
+        # Escape (E2 onboard): deterministic seeded MOVE replacement while the model's own
+        # stuck counter (stk_cnt from previous step state) is latched — substituted move is
+        # what gets written to _prev_action, so counter/memory see the executed action.
+        if self.escape and self.h is not None and getattr(self.h, 'stk_cnt', None) is not None:
+            _cnt = float(self.h.stk_cnt.detach().float().flatten()[0])
+            if not self._esc_latched:
+                if _cnt >= 8 and not any(a[2] > 0 for a in self._esc_fires[-16:]):
+                    self._esc_latched = True
+                    self._esc_hold = 0
+            else:
+                self._esc_hold += 1
+                if _cnt == 0 or self._esc_hold >= 64:
+                    self._esc_latched = False
         lg = self._step(frames, vec, first)[0]
         if getattr(self, 'sample_temp', 0.0) and float(self.sample_temp) > 0.0:
             act = sample_action_ids(lg, float(self.sample_temp), self._sample_gen,
                                     only_move_turn=not getattr(self, 'sample_all_heads', False))
         else:
             act = tuple(int(x.argmax()) for x in split_logits(lg))
+        if self.escape and self._esc_latched:
+            act = (int(self._esc_rng.choice([1, 2, 3, 4, 5, 6])), act[1], act[2], act[3])
+        if self.escape:
+            self._esc_fires.append(act)
+            if len(self._esc_fires) > 16:
+                self._esc_fires = self._esc_fires[-16:]
         if getattr(self.model, 'arch', 'dmnet') in ('fastloop', 'corticalloop'):
             self._prev_action = torch.tensor([[act]], device=self.dev, dtype=torch.long)
         return act
@@ -150,8 +178,9 @@ class DMChooser:
                  freeze_hot=False, freeze_cold=False, zero_l1=False, freeze_topdown=False, shuffle_slots=False,
                  recall_once=False, zero_aimstrip=False, plan_noise_std=0.0, z_anchor_pull=True,
                  x0_reinject=0.0, retract_target_rms=None, sample_temp=0.0, sample_all_heads=False,
-                 branch_off=None, third_off=False, gates_off=False):
+                 branch_off=None, third_off=False, gates_off=False, escape=False):
         self.state = {k: v.detach().cpu() for k, v in state.items()}
+        self.escape = bool(escape)
         self.memory, self.cfg, self.reset_every_step, self.keep_trace = memory, cfg, reset_every_step, keep_trace
         self.branch_off, self.third_off, self.gates_off = branch_off, bool(third_off), bool(gates_off)
         self.z_anchor_pull, self.x0_reinject = bool(z_anchor_pull), float(x0_reinject)
@@ -199,7 +228,8 @@ class DMChooser:
                                  z_anchor_pull=self.z_anchor_pull, x0_reinject=self.x0_reinject,
                                  retract_target_rms=self.retract_target_rms,
                                  sample_temp=self.sample_temp, sample_all_heads=self.sample_all_heads,
-                                 branch_off=self.branch_off, third_off=self.third_off, gates_off=self.gates_off)
+                                 branch_off=self.branch_off, third_off=self.third_off, gates_off=self.gates_off,
+                                 escape=self.escape)
         self.steps += 1
         if not self.keep_trace:
             act = self.agent.act(obs.frames, obs.vec, obs.first)
