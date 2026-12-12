@@ -1,0 +1,74 @@
+[
+ {
+  "seed": 51002,
+  "mode": "noop",
+  "stuck_share": 0.5076190476190476,
+  "steps": 1050
+ },
+ {
+  "seed": 51003,
+  "mode": "noop",
+  "stuck_share": 0.9495238095238095,
+  "steps": 1050
+ },
+ {
+  "seed": 51010,
+  "mode": "noop",
+  "stuck_share": 0.5171428571428571,
+  "steps": 1050
+ },
+ {
+  "seed": 51022,
+  "mode": "noop",
+  "stuck_share": 0.9685714285714285,
+  "steps": 1050
+ },
+ {
+  "seed": 51000,
+  "mode": "noop",
+  "stuck_share": 0.9685714285714285,
+  "steps": 1050
+ },
+ {
+  "seed": 51009,
+  "mode": "noop",
+  "stuck_share": 0.7523809523809524,
+  "steps": 1050
+ },
+ {
+  "seed": 51002,
+  "mode": "random",
+  "stuck_share": 0.030476190476190476,
+  "steps": 1050
+ },
+ {
+  "seed": 51003,
+  "mode": "random",
+  "stuck_share": 0.004761904761904762,
+  "steps": 1050
+ },
+ {
+  "seed": 51010,
+  "mode": "random",
+  "stuck_share": 0.024761904761904763,
+  "steps": 1050
+ },
+ {
+  "seed": 51022,
+  "mode": "random",
+  "stuck_share": 0.004761904761904762,
+  "steps": 1050
+ },
+ {
+  "seed": 51000,
+  "mode": "random",
+  "stuck_share": 0.04666666666666667,
+  "steps": 1050
+ },
+ {
+  "seed": 51009,
+  "mode": "random",
+  "stuck_share": 0.025714285714285714,
+  "steps": 1050
+ }
+]
