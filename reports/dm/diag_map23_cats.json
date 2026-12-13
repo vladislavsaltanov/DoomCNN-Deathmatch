@@ -1,0 +1,92 @@
+[
+ {
+  "seed": 53001,
+  "stuck_share": 0.45853193517635843,
+  "max_cnt": 15.0,
+  "frac_cnt_ge8": 0.019065776930409915,
+  "frac_latched": 0.019065776930409915,
+  "frac_cnt8_fireveto": 0.0,
+  "frac_enemy": 0.12774070543374644,
+  "cnt_ge8_noenemy_frac": 1.0
+ },
+ {
+  "seed": 53010,
+  "stuck_share": 0.5057142857142857,
+  "max_cnt": 11.0,
+  "frac_cnt_ge8": 0.01619047619047619,
+  "frac_latched": 0.01619047619047619,
+  "frac_cnt8_fireveto": 0.0,
+  "frac_enemy": 0.08190476190476191,
+  "cnt_ge8_noenemy_frac": 1.0
+ },
+ {
+  "seed": 53016,
+  "stuck_share": 0.30791229742612014,
+  "max_cnt": 7.0,
+  "frac_cnt_ge8": 0.0,
+  "frac_latched": 0.0,
+  "frac_cnt8_fireveto": 0.0,
+  "frac_enemy": 0.30409914204003813,
+  "cnt_ge8_noenemy_frac": 0.0
+ },
+ {
+  "seed": 53019,
+  "stuck_share": 0.41333333333333333,
+  "max_cnt": 3.0,
+  "frac_cnt_ge8": 0.0,
+  "frac_latched": 0.0,
+  "frac_cnt8_fireveto": 0.0,
+  "frac_enemy": 0.16095238095238096,
+  "cnt_ge8_noenemy_frac": 0.0
+ },
+ {
+  "seed": 53031,
+  "stuck_share": 0.3438095238095238,
+  "max_cnt": 17.0,
+  "frac_cnt_ge8": 0.025714285714285714,
+  "frac_latched": 0.025714285714285714,
+  "frac_cnt8_fireveto": 0.0,
+  "frac_enemy": 0.24285714285714285,
+  "cnt_ge8_noenemy_frac": 0.5555555555555556
+ },
+ {
+  "seed": 53036,
+  "stuck_share": 0.4847619047619048,
+  "max_cnt": 12.0,
+  "frac_cnt_ge8": 0.02,
+  "frac_latched": 0.02,
+  "frac_cnt8_fireveto": 0.0,
+  "frac_enemy": 0.05238095238095238,
+  "cnt_ge8_noenemy_frac": 1.0
+ },
+ {
+  "seed": 53037,
+  "stuck_share": 0.009523809523809525,
+  "max_cnt": 12.0,
+  "frac_cnt_ge8": 0.006666666666666667,
+  "frac_latched": 0.002857142857142857,
+  "frac_cnt8_fireveto": 0.0038095238095238095,
+  "frac_enemy": 0.4723809523809524,
+  "cnt_ge8_noenemy_frac": 0.8571428571428571
+ },
+ {
+  "seed": 53000,
+  "stuck_share": 0.0038131553860819827,
+  "max_cnt": 4.0,
+  "frac_cnt_ge8": 0.0,
+  "frac_latched": 0.0,
+  "frac_cnt8_fireveto": 0.0,
+  "frac_enemy": 0.5090562440419447,
+  "cnt_ge8_noenemy_frac": 0.0
+ },
+ {
+  "seed": 53002,
+  "stuck_share": 0.20476190476190476,
+  "max_cnt": 28.0,
+  "frac_cnt_ge8": 0.07142857142857142,
+  "frac_latched": 0.07142857142857142,
+  "frac_cnt8_fireveto": 0.0,
+  "frac_enemy": 0.12666666666666668,
+  "cnt_ge8_noenemy_frac": 0.9466666666666667
+ }
+]
