@@ -1295,7 +1295,7 @@ class CorticalLoop(nn.Module):
         frozen = []
         for name in ('backbone', 'l1', 'u_nav_conv', 'u_nav_norm', 'aim_strip', 'vis_proj',
                      'prev_act_proj', 'vec_proj', 'swa', 'head_move', 'move_embed',
-                     'head_turn', 'head_fire', 'head_weapon', 'aux'):
+                     'head_turn', 'head_fire', 'head_weapon', 'aux', 'proximity'):
             mod = getattr(self, name, None)
             if mod is not None:
                 mod.requires_grad_(False)

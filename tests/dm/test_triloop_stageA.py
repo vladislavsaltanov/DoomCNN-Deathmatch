@@ -165,10 +165,13 @@ def test_onboard_escape_engages_and_writes_prev_action():
     # latch engages -> MOVE replaced by seeded escape moves; _prev_action == executed.
     import torch as _t
     from doomagent.dm.agent import DMAgent
+    _t.manual_seed(0)
     m = CorticalLoop(DM, loop_variant='triloop').eval()
     with _t.no_grad():
         m.head_move.bias.zero_()
         m.head_move.bias[1] = 10.0  # always argmax FORWARD
+        m.head_fire.bias.fill_(-10.0)
+        m.head_fire.bias[0] = 10.0  # never fire (fire veto would block the latch)
     ag = DMAgent(m, escape=True)
     fr = _t.zeros(4, DM.height, DM.width, dtype=_t.uint8)
     vec = _t.zeros(22)
