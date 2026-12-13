@@ -32,7 +32,7 @@ class DMAgent:
                  freeze_topdown=False, shuffle_slots=False, recall_once=False, zero_aimstrip=False,
                  plan_noise_std=0.0, collect_diag=False, z_anchor_pull=True, x0_reinject=0.0,
                  retract_target_rms=None, sample_temp=0.0, sample_all_heads=False,
-                 branch_off=None, third_off=False, gates_off=False, escape=False):
+                 branch_off=None, third_off=False, gates_off=False, escape=False, escape_thr=8):
         self.model, self.reset_every_step = model.eval(), reset_every_step
         self.num_loops, self.zero_plan = num_loops, zero_plan
         self.reset_on_death = reset_on_death
@@ -51,6 +51,7 @@ class DMAgent:
         self.sample_temp = float(sample_temp)
         self.sample_all_heads = bool(sample_all_heads)
         self.escape = bool(escape)
+        self.escape_thr = int(escape_thr)
         self._esc_latched = False
         self._esc_hold = 0
         self._esc_fires = []
@@ -136,7 +137,7 @@ class DMAgent:
         if self.escape and self.h is not None and getattr(self.h, 'stk_cnt', None) is not None:
             _cnt = float(self.h.stk_cnt.detach().float().flatten()[0])
             if not self._esc_latched:
-                if _cnt >= 8 and not any(a[2] > 0 for a in self._esc_fires[-16:]):
+                if _cnt >= self.escape_thr and not any(a[2] > 0 for a in self._esc_fires[-16:]):
                     self._esc_latched = True
                     self._esc_hold = 0
             else:
@@ -178,9 +179,10 @@ class DMChooser:
                  freeze_hot=False, freeze_cold=False, zero_l1=False, freeze_topdown=False, shuffle_slots=False,
                  recall_once=False, zero_aimstrip=False, plan_noise_std=0.0, z_anchor_pull=True,
                  x0_reinject=0.0, retract_target_rms=None, sample_temp=0.0, sample_all_heads=False,
-                 branch_off=None, third_off=False, gates_off=False, escape=False):
+                 branch_off=None, third_off=False, gates_off=False, escape=False, escape_thr=8):
         self.state = {k: v.detach().cpu() for k, v in state.items()}
         self.escape = bool(escape)
+        self.escape_thr = int(escape_thr)
         self.memory, self.cfg, self.reset_every_step, self.keep_trace = memory, cfg, reset_every_step, keep_trace
         self.branch_off, self.third_off, self.gates_off = branch_off, bool(third_off), bool(gates_off)
         self.z_anchor_pull, self.x0_reinject = bool(z_anchor_pull), float(x0_reinject)
@@ -229,7 +231,7 @@ class DMChooser:
                                  retract_target_rms=self.retract_target_rms,
                                  sample_temp=self.sample_temp, sample_all_heads=self.sample_all_heads,
                                  branch_off=self.branch_off, third_off=self.third_off, gates_off=self.gates_off,
-                                 escape=self.escape)
+                                 escape=self.escape, escape_thr=self.escape_thr)
         self.steps += 1
         if not self.keep_trace:
             act = self.agent.act(obs.frames, obs.vec, obs.first)

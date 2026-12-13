@@ -206,6 +206,7 @@ def main():
     ap.add_argument('--plan-noise-std', type=float, default=0.0, help='screen: gaussian noise std on p_pre (null-perturbation control)')
     ap.add_argument('--escape', action='store_true', help='E2 onboard escape: seeded MOVE replacement while stk_cnt latched')
     ap.add_argument('--stk-eps', type=float, default=None, help='override stuck-counter delta threshold (buffer)')
+    ap.add_argument('--escape-thr', type=int, default=8, help='escape latch stk_cnt threshold')
     ap.add_argument('--offline', action='store_true')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
@@ -221,7 +222,7 @@ def main():
         screen = dict(z_anchor_pull=not args.no_z_anchor_pull, x0_reinject=float(args.x0_reinject),
                       retract_target_rms=args.retract_target_rms, sample_temp=float(args.sample_temp),
                       sample_all_heads=bool(args.sample_all_heads), plan_noise_std=float(args.plan_noise_std),
-                      escape=bool(args.escape), stk_eps=args.stk_eps)
+                      escape=bool(args.escape), stk_eps=args.stk_eps, escape_thr=int(args.escape_thr))
         runs = [run_live(args.ckpt, k, seeds, args.mode, args.map, args.workers, screen=screen) for k in ks]
         for r in runs:
             r['screen'] = screen
