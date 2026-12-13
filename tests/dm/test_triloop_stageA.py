@@ -140,8 +140,9 @@ def test_branch_dropout_masks_per_row():
 
 
 def test_stuck_counter_semantics():
-    # blocked (move!=stay, no feature change) increments; stay HOLDS (anti-hacking);
-    # 3 consecutive progress steps reset; counter carried in state.
+    # v2 signal: EMA log prox-depth vs 17-step-oldest EMA. Constant depth + forward
+    # commands -> blocked increments; stay HOLDS (anti-hacking); depth ramp (progress)
+    # resets after 3 consecutive progress steps; counter carried in state.
     m = CorticalLoop(DM, loop_variant='triloop').eval()
     prox = (torch.full((1, 8, 16), 300.0), torch.zeros(1, 8, 16))
     z0 = torch.zeros(1, 8, 96, 6, 8)
@@ -149,15 +150,16 @@ def test_stuck_counter_semantics():
     fwd = torch.zeros(1, 8, 4, dtype=torch.int64); fwd[..., 0] = 1
     with torch.no_grad():
         _, st1, *_ = m.encode_s2_from_cache(z0, m0, prev_actions=fwd, prox=prox)
-        assert float(st1.stk_cnt[0]) >= 6.0  # t0 reset, then 7 blocked steps
+        assert float(st1.stk_cnt[0]) >= 6.0  # t0 reset, then blocked steps accrue
         stay = torch.zeros(1, 4, 4, dtype=torch.int64)
         _, st2, *_ = m.encode_s2_from_cache(z0[:, :4], m0[:, :4], state=st1,
                                             prev_actions=stay, prox=(prox[0][:, :4], prox[1][:, :4]))
         assert float(st2.stk_cnt[0]) == float(st1.stk_cnt[0])  # stay holds, no reset
-        z0b = torch.stack([torch.full((1, 96, 6, 8), 10.0 * (i + 1)) for i in range(3)], dim=1)
-        _, st3, *_ = m.encode_s2_from_cache(z0b, m0[:, :3], state=st2,
-                                            prev_actions=fwd[:, :3], prox=(prox[0][:, :3], prox[1][:, :3]))
-        assert float(st3.stk_cnt[0]) == 0.0  # 3 progress steps reset
+        ramp = torch.tensor([300.0 * (1.6 ** i) for i in range(6)]).view(1, 6, 1).expand(1, 6, 16).contiguous()
+        _, st3, *_ = m.encode_s2_from_cache(z0[:, :6], m0[:, :6], state=st2,
+                                            prev_actions=fwd[:, :6],
+                                            prox=(ramp, prox[1][:, :6]))
+        assert float(st3.stk_cnt[0]) == 0.0  # progress streak resets
 
 
 def test_onboard_escape_engages_and_writes_prev_action():

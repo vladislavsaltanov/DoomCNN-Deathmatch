@@ -91,6 +91,10 @@ def run_live(ckpt, k, seeds, mode, map_name, workers, screen=None):
     model = load_model(ckpt, cfg)
     assert model.loop.rms_rescale is False, 'RMS must be OFF for MS-CCL/v1 live gates'
     state, mem = model.state_dict(), model.memory
+    if screen and screen.get('stk_eps') is not None:
+        import torch as _t
+        state = {**state, 'loop.stk_eps': _t.tensor(float(screen['stk_eps']))}
+        screen = {k: v for k, v in screen.items() if k != 'stk_eps'}  # not a chooser kwarg
     cmode = getattr(model.loop, 'contractive_mode', 'none')
     del model
     chooser = DiagChooser(state, mem, cfg, keep_diag=True, num_loops=int(k), **MODES[mode], **(screen or {}))
@@ -201,6 +205,7 @@ def main():
     ap.add_argument('--sample-all-heads', action='store_true', help='screen: also sample fire/weapon')
     ap.add_argument('--plan-noise-std', type=float, default=0.0, help='screen: gaussian noise std on p_pre (null-perturbation control)')
     ap.add_argument('--escape', action='store_true', help='E2 onboard escape: seeded MOVE replacement while stk_cnt latched')
+    ap.add_argument('--stk-eps', type=float, default=None, help='override stuck-counter delta threshold (buffer)')
     ap.add_argument('--offline', action='store_true')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
@@ -216,7 +221,7 @@ def main():
         screen = dict(z_anchor_pull=not args.no_z_anchor_pull, x0_reinject=float(args.x0_reinject),
                       retract_target_rms=args.retract_target_rms, sample_temp=float(args.sample_temp),
                       sample_all_heads=bool(args.sample_all_heads), plan_noise_std=float(args.plan_noise_std),
-                      escape=bool(args.escape))
+                      escape=bool(args.escape), stk_eps=args.stk_eps)
         runs = [run_live(args.ckpt, k, seeds, args.mode, args.map, args.workers, screen=screen) for k in ks]
         for r in runs:
             r['screen'] = screen

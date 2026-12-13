@@ -525,7 +525,9 @@ def batch_tensors(roll, dev, L):
         from doomagent.dm.corticalloop import CorticalLoopState as _CLS
 
         snaps = roll['h0_cl']
-        out['h0_cl'] = [_CLS(**{f.name: getattr(snaps[k], f.name)[e:e + 1] for f in _dc_fields(_CLS)})
+        out['h0_cl'] = [_CLS(**{f.name: (getattr(snaps[k], f.name)[e:e + 1]
+                                         if getattr(snaps[k], f.name) is not None else None)
+                                for f in _dc_fields(_CLS)})
                         for e in range(N) for k in range(K)]
     return out
 

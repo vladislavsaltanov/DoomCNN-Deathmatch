@@ -96,8 +96,9 @@ class CorticalLoopState:
     s_cold_p: torch.Tensor | None = None   # (B, 128, 128)
     m_cold_p: torch.Tensor | None = None   # (B, 128, 128)
     cnt_p: torch.Tensor | None = None      # (B,)
-    # TRILOOP stuck-counter state (DAgger fine-tune): prev z0 channel-mean + streaks
-    stk_prev_zm: torch.Tensor | None = None  # (B, 48)
+    # TRILOOP stuck-counter state (DAgger fine-tune): EMA log-depth ring (window 17)
+    stk_ema: torch.Tensor | None = None      # (B, 16) EMA of log prox-depth per bearing
+    stk_ring: torch.Tensor | None = None     # (B, 17, 16) EMA history ring buffer
     stk_cnt: torch.Tensor | None = None      # (B,) blocked-streak count (float)
     stk_prog: torch.Tensor | None = None     # (B,) consecutive-progress count (float)
 
@@ -123,14 +124,17 @@ class CorticalLoopState:
             s_cold_p=self.s_cold_p.detach() if self.s_cold_p is not None else None,
             m_cold_p=self.m_cold_p.detach() if self.m_cold_p is not None else None,
             cnt_p=self.cnt_p.detach() if self.cnt_p is not None else None,
-            stk_prev_zm=self.stk_prev_zm.detach() if self.stk_prev_zm is not None else None,
+            stk_ema=self.stk_ema.detach() if self.stk_ema is not None else None,
+            stk_ring=self.stk_ring.detach() if self.stk_ring is not None else None,
             stk_cnt=self.stk_cnt.detach() if self.stk_cnt is not None else None,
             stk_prog=self.stk_prog.detach() if self.stk_prog is not None else None,
         )
 
     def clone(self) -> 'CorticalLoopState':
         """[Query] Return an independent deep copy of every state tensor."""
-        return CorticalLoopState(**{f.name: getattr(self, f.name).clone() for f in fields(self)})
+        return CorticalLoopState(**{f.name: (getattr(self, f.name).clone()
+                                            if getattr(self, f.name) is not None else None)
+                                   for f in fields(self)})
 
     def copy_from_(self, other: 'CorticalLoopState') -> None:
         """[Command] In-place copy into static GPU buffers (used at the end of CUDA Graph replay)."""
@@ -154,8 +158,9 @@ class CorticalLoopState:
             self.s_cold_p.copy_(other.s_cold_p)
             self.m_cold_p.copy_(other.m_cold_p)
             self.cnt_p.copy_(other.cnt_p)
-        if self.stk_prev_zm is not None and other.stk_prev_zm is not None:
-            self.stk_prev_zm.copy_(other.stk_prev_zm)
+        if self.stk_ema is not None and other.stk_ema is not None:
+            self.stk_ema.copy_(other.stk_ema)
+            self.stk_ring.copy_(other.stk_ring)
             self.stk_cnt.copy_(other.stk_cnt)
             self.stk_prog.copy_(other.stk_prog)
 
@@ -185,9 +190,10 @@ class CorticalLoopState:
                 float((self.m_cold_p.float() - other.m_cold_p.float()).abs().max()),
                 float((self.cnt_p - other.cnt_p).abs().max()),
             ]
-        if self.stk_prev_zm is not None and other.stk_prev_zm is not None:
+        if self.stk_ema is not None and other.stk_ema is not None:
             diffs += [
-                float((self.stk_prev_zm.float() - other.stk_prev_zm.float()).abs().max()),
+                float((self.stk_ema.float() - other.stk_ema.float()).abs().max()),
+                float((self.stk_ring.float() - other.stk_ring.float()).abs().max()),
                 float((self.stk_cnt.float() - other.stk_cnt.float()).abs().max()),
                 float((self.stk_prog.float() - other.stk_prog.float()).abs().max()),
             ]
@@ -696,7 +702,7 @@ class BidirectionalCorticalLoop(nn.Module):
             self.vision_readout = nn.Linear(d, d, bias=False)
             self.prox_readout = nn.Linear(d, d, bias=False)
             self.fuse_state_proj = nn.Linear(2 * (d_hot + d_cold) + 1, d)  # +1 stuck-counter feat
-            self.register_buffer('stk_eps', torch.tensor(0.05))  # calibrated on dagger data (buffer: saved in ckpt)
+            self.register_buffer('stk_eps', torch.tensor(0.70))  # calibrated windowed prox-delta (saved in ckpt)
             self.h3_in = nn.Linear(3 * d, d)
             self.h3_out = nn.Linear(d, d)
             nn.init.zeros_(self.h3_out.weight)
@@ -1341,7 +1347,8 @@ class CorticalLoop(nn.Module):
                       if getattr(self, 'mem_p', None) is not None else None),
             cnt_p=(torch.zeros(batch_size, device=device, dtype=torch.long)
                    if getattr(self, 'mem_p', None) is not None else None),
-            stk_prev_zm=torch.zeros(batch_size, 48, device=device, dtype=torch.float32),
+            stk_ema=torch.zeros(batch_size, 16, device=device, dtype=torch.float32),
+            stk_ring=torch.zeros(batch_size, 17, 16, device=device, dtype=torch.float32),
             stk_cnt=torch.zeros(batch_size, device=device, dtype=torch.float32),
             stk_prog=torch.zeros(batch_size, device=device, dtype=torch.float32),
         )
@@ -1484,6 +1491,7 @@ class CorticalLoop(nn.Module):
         prox_tokens: torch.Tensor | None = None,
         prox_all_passes: bool = False,
         branch_off: str | None = None,
+        prox_depth: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, tuple, dict | None, dict | None]:
         """[Query] Core System 2 pass (strictly detached Z0/M0 in fp32) -> (p_pre, mem_st, mem_diag, loop_trace)."""
         B, T = z0_det.shape[:2]
@@ -1545,11 +1553,15 @@ class CorticalLoop(nn.Module):
                 collect_diag=False,
             )
             self.last_ttt_loss = ttt_loss + ttt_p
-            # Stuck counter (DAgger design): z0 channel-mean delta (fp16-rounded both
-            # paths for cache/live parity); NOT reset by stay (anti-hacking) — reset
-            # only after 3 consecutive progress steps or life_reset.
-            _zm = z0_det.half().float().mean(dim=2).reshape(B, T, 48)
-            _pzm = st.stk_prev_zm.float() if st.stk_prev_zm is not None else torch.zeros(B, 48, device=dev)
+            # Stuck counter v2 (windowed prox-depth): EMA(alpha .25) of log wall depth
+            # per bearing, delta vs 17-step-oldest EMA — walls are static so enemy motion
+            # cannot inflate it (v1 z0-mean delta was blinded on MAP23). NOT reset by stay
+            # (anti-hacking) — reset only after 3 consecutive progress steps or life_reset.
+            _ld = torch.log(prox_depth.float().clamp(1.0, 1024.0)) if prox_depth is not None else None
+            if _ld is None:
+                raise RuntimeError('triloop branch path requires prox_depth for stuck counter')
+            _ema = st.stk_ema.float() if st.stk_ema is not None else torch.zeros(B, 16, device=dev)
+            _ring = st.stk_ring.float() if st.stk_ring is not None else torch.zeros(B, 17, 16, device=dev)
             _cnt = st.stk_cnt.float() if st.stk_cnt is not None else torch.zeros(B, device=dev)
             _prog = st.stk_prog.float() if st.stk_prog is not None else torch.zeros(B, device=dev)
             _mv = (prev_actions[..., 0].long() if prev_actions is not None
@@ -1558,7 +1570,9 @@ class CorticalLoop(nn.Module):
             _feats = []
             for _t in range(T):
                 _rst = life_reset[:, _t]
-                _delta = (_zm[:, _t] - _pzm).norm(dim=-1)
+                _ema_new = torch.where(_rst.unsqueeze(1), _ld[:, _t],
+                                       0.25 * _ld[:, _t] + 0.75 * _ema)
+                _delta = (_ema_new - _ring[:, 0]).norm(dim=-1)
                 _blocked = (_mv[:, _t] != 0) & (_delta < _eps) & ~_rst
                 _progress = (_delta >= _eps) & ~_rst
                 _prog = torch.where(_progress, _prog + 1.0, torch.zeros_like(_prog))
@@ -1566,7 +1580,9 @@ class CorticalLoop(nn.Module):
                                    torch.where(_prog >= 3.0, torch.zeros_like(_cnt), _cnt))
                 _cnt = torch.where(_rst, torch.zeros_like(_cnt), _cnt)
                 _prog = torch.where(_rst, torch.zeros_like(_prog), _prog)
-                _pzm = _zm[:, _t]
+                _ring = torch.cat([_ring[:, 1:], _ema_new.unsqueeze(1)], dim=1)
+                _ring = torch.where(_rst.view(B, 1, 1), _ema_new.unsqueeze(1).expand(-1, 17, -1), _ring)
+                _ema = _ema_new
                 _feats.append((torch.log1p(_cnt) / 4.159).clamp(0.0, 1.0))
             stk_feat = torch.stack(_feats, dim=1).reshape(BT, 1)
             self.loop._branch_drop_p = float(getattr(self, 'branch_drop_p', 0.0))
@@ -1584,7 +1600,7 @@ class CorticalLoop(nn.Module):
                 branch_off=_branch_off, third_off=bool(getattr(self, 'third_off', False)),
                 stk_feat=stk_feat,
             )
-            mem_st = tuple(mem_st) + tuple(mem_st_p) + (_pzm, _cnt, _prog)
+            mem_st = tuple(mem_st) + tuple(mem_st_p) + (_ema, _ring, _cnt, _prog)
         k_use = self.num_loops_eval if num_loops is None else num_loops
         if k_use is None and self.random_loops and self.training:
             k_use = int(torch.randint(1, 7, (1,), device=dev).item())
@@ -1673,6 +1689,7 @@ class CorticalLoop(nn.Module):
         p_pre, mem_st, mem_diag, loop_trace = self._encode_s2(
             z0_f, m0_f, st, life_reset, is_new_match, prev_actions, num_loops, diag_on,
             prox_tokens=prox_tokens, prox_all_passes=prox_all_passes, branch_off=branch_off,
+            prox_depth=(prox[0] if prox is not None else None),
         )
         trk_dmove, trk_dturn, trk_ema_last, trk_zm_last, trk_aux = self.tracker_delta(
             p_pre, z0_f, prev_actions, st, life_reset,
@@ -1699,9 +1716,10 @@ class CorticalLoop(nn.Module):
             s_cold_p=mem_st[7] if len(mem_st) > 7 else st.s_cold_p,
             m_cold_p=mem_st[8] if len(mem_st) > 8 else st.m_cold_p,
             cnt_p=mem_st[9] if len(mem_st) > 9 else st.cnt_p,
-            stk_prev_zm=mem_st[10] if len(mem_st) > 10 else st.stk_prev_zm,
-            stk_cnt=mem_st[11] if len(mem_st) > 11 else st.stk_cnt,
-            stk_prog=mem_st[12] if len(mem_st) > 12 else st.stk_prog,
+            stk_ema=mem_st[10] if len(mem_st) > 10 else st.stk_ema,
+            stk_ring=mem_st[11] if len(mem_st) > 11 else st.stk_ring,
+            stk_cnt=mem_st[12] if len(mem_st) > 12 else st.stk_cnt,
+            stk_prog=mem_st[13] if len(mem_st) > 13 else st.stk_prog,
         )
         s2_diag = None
         if diag_on and loop_trace is not None and mem_diag is not None:
@@ -1772,15 +1790,17 @@ class CorticalLoop(nn.Module):
         z0_det = z0.detach()
         m0_det = m0.detach()
         prox_tokens = None
+        prox_depth = None
         if self.loop_variant == 'triloop':
             fr_last = frames[:, :, -1].reshape(B * T, 1, frames.shape[-2], frames.shape[-1])
             if fr_last.dtype == torch.uint8:
                 fr_last = fr_last.float() / 255.0
             po = self.proximity(fr_last)
-            prox_tokens = self.prox_tokenize(po['depth'].view(B, T, 16), po['conf_logit'].view(B, T, 16))
+            prox_depth = po['depth'].view(B, T, 16)
+            prox_tokens = self.prox_tokenize(prox_depth, po['conf_logit'].view(B, T, 16))
         p_pre, mem_st, mem_diag, loop_trace = self._encode_s2(
             z0_det, m0_det, st, life_reset, is_new_match, prev_actions, num_loops, diag_on,
-            prox_tokens=prox_tokens,
+            prox_tokens=prox_tokens, prox_depth=prox_depth,
         )
         trk_dmove, trk_dturn, trk_ema_last, trk_zm_last, trk_aux = self.tracker_delta(
             p_pre, z0_det, prev_actions, st, life_reset,
@@ -1811,9 +1831,10 @@ class CorticalLoop(nn.Module):
             s_cold_p=mem_st[7] if len(mem_st) > 7 else st.s_cold_p,
             m_cold_p=mem_st[8] if len(mem_st) > 8 else st.m_cold_p,
             cnt_p=mem_st[9] if len(mem_st) > 9 else st.cnt_p,
-            stk_prev_zm=mem_st[10] if len(mem_st) > 10 else st.stk_prev_zm,
-            stk_cnt=mem_st[11] if len(mem_st) > 11 else st.stk_cnt,
-            stk_prog=mem_st[12] if len(mem_st) > 12 else st.stk_prog,
+            stk_ema=mem_st[10] if len(mem_st) > 10 else st.stk_ema,
+            stk_ring=mem_st[11] if len(mem_st) > 11 else st.stk_ring,
+            stk_cnt=mem_st[12] if len(mem_st) > 12 else st.stk_cnt,
+            stk_prog=mem_st[13] if len(mem_st) > 13 else st.stk_prog,
         )
         return h_s1, p_pre, next_state, z0, m0, trk_dmove, trk_dturn, trk_aux
 
