@@ -1,21 +1,21 @@
 {
  "R5_move": {
-  "a_hs1_ppre": 0.528952380952381,
-  "b_plus_route_mode": 0.6208571428571429,
-  "c_plus_privileged": 0.6250476190476191
+  "a_hs1_ppre": 0.5338095238095238,
+  "b_plus_route_mode": 0.6233333333333333,
+  "c_plus_privileged": 0.6228571428571429
  },
  "R5_turn": {
-  "a_hs1_ppre": 0.4340952380952381,
-  "b_plus_route_mode": 0.516095238095238,
-  "c_plus_privileged": 0.5161904761904762
+  "a_hs1_ppre": 0.4379047619047619,
+  "b_plus_route_mode": 0.5125714285714286,
+  "c_plus_privileged": 0.5164761904761904
  },
  "U1": {
   "euclid_baseline": 0.28065241844769406,
   "chance": 0.0625,
-  "hs1_ppre": 0.14285714285714285,
+  "hs1_ppre": 0.14904386951631046,
   "z0pool_prox": 0.13948256467941508,
-  "all": 0.1220472440944882
+  "all": 0.14173228346456693
  },
- "R5_move_gain_b_over_a": 0.09190476190476193,
+ "R5_move_gain_b_over_a": 0.08952380952380945,
  "kill_R1_line": true
 }

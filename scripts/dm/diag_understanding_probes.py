@@ -20,7 +20,8 @@ from doomagent.dm.corticalloop_s3 import compute_positional_stuck  # noqa: F401 
 from doomagent.dm.model import load_model
 from doomagent.dm.nav import NavGrid, lookahead
 
-CKPT = 'runs/dm/triloop_ppo/step_00602k.pt'
+import os as _os
+CKPT = _os.environ.get('DIAG_CKPT', 'runs/dm/triloop_ppo/step_00602k.pt')
 CACHE = 'data/dm_cache_triloop_fp16/dagger_triloop'
 SRC = 'data/dm/dagger_triloop'
 SECTORS = 'data/dm_h1/sectors'
