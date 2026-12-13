@@ -487,6 +487,10 @@ def load_model(path, cfg=DM, map_location='cpu', contractive_mode=None):
         _w = torch.zeros(m.state_dict()[_fsp].shape, dtype=state[_fsp].dtype)
         _w[:, :state[_fsp].shape[1]] = state[_fsp]
         state = {**state, _fsp: _w}
+    _missing = [k for k in m.state_dict() if k not in state]
+    if _missing and all(k.startswith('route_') for k in _missing):
+        m.load_state_dict(state, strict=False)  # pre-R1 ckpt: route heads stay fresh
+        return m
     if 'mem.eta_cold_max_buf' in m.state_dict() and 'mem.eta_cold_max_buf' not in state:
         # v6 checkpoints saved before the cold fix carry no cap buffer: keep the legacy 0.5 that net_from_state chose
         state = {**state, 'mem.eta_cold_max_buf': m.state_dict()['mem.eta_cold_max_buf']}

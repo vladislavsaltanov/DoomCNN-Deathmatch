@@ -36,11 +36,24 @@ def discover_items():
     return items
 
 
+ROUTE_ROOT = 'data/dm_route_labels'
+
+
 def load_full(item, label_cache=None):
     ep = load_cached_episode(item, label_cache=label_cache)
     with np.load(item['cache']) as c:
         ep['prox_depth'] = np.asarray(c['prox_depth'], dtype=np.float32)
         ep['prox_conf'] = np.asarray(c['prox_conf'], dtype=np.float32)
+    ds = os.path.basename(os.path.dirname(item['cache']))
+    rp = os.path.join(ROUTE_ROOT, ds, os.path.basename(item['cache']))
+    T = len(ep['action'])
+    if os.path.exists(rp):
+        rl = np.load(rp)
+        ep['route_dir'] = rl[:, 0].astype(np.int64)
+        ep['route_dist'] = rl[:, 1].astype(np.int64)
+    else:
+        ep['route_dir'] = np.full(T, -1, np.int64)
+        ep['route_dist'] = np.full(T, -1, np.int64)
     return ep
 
 
@@ -49,10 +62,14 @@ def pad_chunk(ep, start, seg_len, is_chunk0):
     T = len(ep['action'])
     out['prox_depth'] = np.zeros((seg_len, 16), np.float32)
     out['prox_conf'] = np.zeros((seg_len, 16), np.float32)
+    out['route_dir'] = np.full((seg_len,), -1, np.int64)
+    out['route_dist'] = np.full((seg_len,), -1, np.int64)
     n = max(0, min(start + seg_len, T) - start)
     if n > 0:
         out['prox_depth'][:n] = ep['prox_depth'][start:start + n]
         out['prox_conf'][:n] = ep['prox_conf'][start:start + n]
+        out['route_dir'][:n] = ep['route_dir'][start:start + n]
+        out['route_dist'][:n] = ep['route_dist'][start:start + n]
     return out
 
 
@@ -89,6 +106,7 @@ def main():
     ap.add_argument('--init-from-full', default='', help='full triloop ckpt to continue from (DAgger fine-tune)')
     ap.add_argument('--stuck-weight', type=float, default=1.0, help='extra loss weight multiplier on pos_stuck steps')
     ap.add_argument('--stk-eps', type=float, default=None, help='calibrated stuck-counter delta threshold')
+    ap.add_argument('--route-w', type=float, default=0.0, help='R1 route-loss weight (dir CE + 0.5 dist CE)')
     ap.add_argument('--max-steps', type=int, default=0)
     ap.add_argument('--out', default='runs/dm/triloop_bc')
     ap.add_argument('--report', default='reports/dm/TRILOOP_stageA_offline.json')
@@ -194,6 +212,18 @@ def main():
             _kv, _kp = model.loop._last_branch_mask
             wl, divv = walk_loss(model.last_p_pre_all, b_dev, _kv, _kp)
             loss = loss + wl
+            if args.route_w > 0:
+                _dl, _tl = model.route_logits(p_pre)
+                _vm = b_dev['valid'] & (b_dev['route_dir'] >= 0)
+                _ce_d = F.cross_entropy(_dl.reshape(-1, 16), b_dev['route_dir'].clamp(0, 15).reshape(-1),
+                                        reduction='none').view_as(b_dev['valid'].float())
+                _ce_t = F.cross_entropy(_tl.reshape(-1, 4), b_dev['route_dist'].clamp(0, 3).reshape(-1),
+                                        reduction='none').view_as(b_dev['valid'].float())
+                _mf = _vm.float()
+                _rloss = ((_ce_d * _mf).sum() / _mf.sum().clamp_min(1.0)
+                          + 0.5 * (_ce_t * _mf).sum() / _mf.sum().clamp_min(1.0))
+                loss = loss + args.route_w * _rloss
+                met['route'] = float(_rloss.detach())
             (loss / float(cfg.grad_accum)).backward()
             steps += 1
             for k, v in met.items():

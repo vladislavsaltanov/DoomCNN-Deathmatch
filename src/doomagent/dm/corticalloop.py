@@ -1245,6 +1245,16 @@ class CorticalLoop(nn.Module):
             _off = torch.tensor(bearing_offsets(), dtype=torch.float32) * (3.141592653589793 / 180.0)
             self.register_buffer('prox_cos', torch.cos(_off))
             self.register_buffer('prox_sin', torch.sin(_off))
+            # R1 route heads (understanding): geodesic direction (16) + distance class (4)
+            # predicted from p_pre; soft embeddings added ONLY to move delta in decode
+            # (turn untouched — aim-kill lesson). route_proj zero-init = inert at start.
+            self.route_head_dir = nn.Linear(D_LOOP, 16)
+            self.route_head_dist = nn.Linear(D_LOOP, 4)
+            self.route_emb_dir = nn.Embedding(16, 32)
+            self.route_emb_dist = nn.Embedding(4, 16)
+            self.route_proj = nn.Linear(48, HEAD_SIZES[0])
+            nn.init.zeros_(self.route_proj.weight)
+            nn.init.zeros_(self.route_proj.bias)
 
         # Heads: dependent move -> turn; combat fire/weapon strictly from h_s1 only (Invariant 3).
         self.head_move = nn.Linear(SWA_DIM, HEAD_SIZES[0])
@@ -1940,6 +1950,10 @@ class CorticalLoop(nn.Module):
             'trk_disp': disp, 'trk_stuck': stuck, 'trk_bot': bot,
         }
 
+    def route_logits(self, p_pre: torch.Tensor):
+        """(dir_logits (...,16), dist_logits (...,4)) from p_pre — R1 understanding heads."""
+        return self.route_head_dir(p_pre), self.route_head_dist(p_pre)
+
     def decode_logits(
         self,
         h_s1: torch.Tensor,
@@ -1969,6 +1983,12 @@ class CorticalLoop(nn.Module):
             lg_move_out = lg_move_base + delta_move
         else:
             lg_move_out = lg_move_base
+        # R1 route conditioning (TRILOOP only): soft route embeddings shift MOVE only.
+        if getattr(self, 'loop_variant', 'none') == 'triloop' and not zp and p_pre is not None:
+            _pd = torch.softmax(self.route_head_dir(p_pre.to(h_s1.dtype)), dim=-1)
+            _pt = torch.softmax(self.route_head_dist(p_pre.to(h_s1.dtype)), dim=-1)
+            _emb = torch.cat([_pd @ self.route_emb_dir.weight, _pt @ self.route_emb_dist.weight], dim=-1)
+            lg_move_out = lg_move_out + self.route_proj(_emb.to(lg_move_out.dtype))
         if trk_dmove is not None:
             lg_move_out = lg_move_out + trk_dmove.to(lg_move_out.dtype)
 

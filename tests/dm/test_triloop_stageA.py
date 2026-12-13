@@ -182,6 +182,23 @@ def test_onboard_escape_engages_and_writes_prev_action():
     assert int(ag._prev_action.flatten()[0]) == acts[-1][0]
 
 
+def test_route_decode_inert_at_init_and_move_only():
+    # R1: route_proj zero-init -> decode unchanged; randomizing it moves MOVE only.
+    from doomagent.dm.actions import HEAD_SIZES
+    torch.manual_seed(0)
+    m = CorticalLoop(DM, loop_variant='triloop').eval()
+    h = torch.randn(1, 2, 384)
+    p = torch.randn(1, 2, 128)
+    ma = torch.zeros(1, 2, dtype=torch.long)
+    with torch.no_grad():
+        base = m.decode_logits(h, p_pre=p, move_actions=ma)
+        m.route_proj.weight.normal_(0, 0.5)
+        routed = m.decode_logits(h, p_pre=p, move_actions=ma)
+    nm = HEAD_SIZES[0]
+    assert torch.allclose(base[..., nm:], routed[..., nm:])       # turn/fire/weapon untouched
+    assert not torch.allclose(base[..., :nm], routed[..., :nm])  # move shifted
+
+
 def test_triloop_state_roundtrip_autodetect():
     m = CorticalLoop(DM, loop_variant='triloop')
     m2 = net_from_state(m.state_dict(), DM)
