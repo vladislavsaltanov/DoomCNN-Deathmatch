@@ -1,0 +1,14 @@
+{
+ "F3": {
+  "probe_acc": 0.10981360880305412,
+  "euclid_acc": 0.23759263417920504,
+  "chance": 0.0625,
+  "kill": true
+ },
+ "F4": {
+  "blocked_precision": 0.7035012348219798,
+  "pgeo_chooses_blocked_frac": 0.11574398505022192,
+  "kill": true
+ },
+ "stop_gate_pass": false
+}

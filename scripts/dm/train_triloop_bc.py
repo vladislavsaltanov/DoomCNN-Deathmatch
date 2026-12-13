@@ -45,7 +45,7 @@ def load_full(item, label_cache=None):
         ep['prox_depth'] = np.asarray(c['prox_depth'], dtype=np.float32)
         ep['prox_conf'] = np.asarray(c['prox_conf'], dtype=np.float32)
     ds = os.path.basename(os.path.dirname(item['cache']))
-    rp = os.path.join(ROUTE_ROOT, ds, os.path.basename(item['cache']))
+    rp = os.path.join(ROUTE_ROOT, ds, os.path.basename(item['cache']) + '.npy')  # labels saved as <ep>.npz.npy
     T = len(ep['action'])
     if os.path.exists(rp):
         rl = np.load(rp)
