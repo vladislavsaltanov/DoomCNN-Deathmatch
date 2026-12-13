@@ -1155,6 +1155,7 @@ class CorticalLoop(nn.Module):
         tracker_on: bool = False,
         aim_on: bool = False,
         loop_variant: str = 'none',
+        stk_mode: str = 'v2_prox',
     ):
         super().__init__()
         self.cfg = cfg
@@ -1162,6 +1163,10 @@ class CorticalLoop(nn.Module):
         if loop_variant not in ('none', 'triloop'):
             raise ValueError(f'unknown loop_variant: {loop_variant!r}')
         self.loop_variant = loop_variant
+        if stk_mode not in ('v1_zm', 'v2_prox', 'v3_rf2o'):
+            raise ValueError(f'unknown stk_mode: {stk_mode!r}')
+        self.stk_mode = stk_mode  # explicit stuck-signal mode (GEO-LOOP Phase 0); only v2_prox implemented
+        self.route_off = False    # ablation: disable R1 route conditioning in decode (Phase 0 paired control)
         self.branch_off = None    # ablation: 'prox' | 'vision' | None (eval-time only)
         self.third_off = False    # ablation: skip third pass, p_pre = fused branch readout
         self.gates_off = True     # §4 ablation verdict: static gates harmful -> off permanently
@@ -1553,6 +1558,9 @@ class CorticalLoop(nn.Module):
                 collect_diag=False,
             )
             self.last_ttt_loss = ttt_loss + ttt_p
+            if self.stk_mode != 'v2_prox':
+                raise NotImplementedError(f'stk_mode={self.stk_mode!r} not implemented; '
+                                          'v1_zm removed, v3_rf2o lands with Phase-1 F4-RF2O falsifier')
             # Stuck counter v2 (windowed prox-depth): EMA(alpha .25) of log wall depth
             # per bearing, delta vs 17-step-oldest EMA — walls are static so enemy motion
             # cannot inflate it (v1 z0-mean delta was blinded on MAP23). NOT reset by stay
@@ -2005,7 +2013,8 @@ class CorticalLoop(nn.Module):
         else:
             lg_move_out = lg_move_base
         # R1 route conditioning (TRILOOP only): soft route embeddings shift MOVE only.
-        if getattr(self, 'loop_variant', 'none') == 'triloop' and not zp and p_pre is not None:
+        if (getattr(self, 'loop_variant', 'none') == 'triloop' and not zp and p_pre is not None
+                and not getattr(self, 'route_off', False)):
             _pd = torch.softmax(self.route_head_dir(p_pre.to(h_s1.dtype)), dim=-1)
             _pt = torch.softmax(self.route_head_dist(p_pre.to(h_s1.dtype)), dim=-1)
             _emb = torch.cat([_pd @ self.route_emb_dir.weight, _pt @ self.route_emb_dist.weight], dim=-1)

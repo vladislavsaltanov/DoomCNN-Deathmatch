@@ -482,7 +482,7 @@ def load_model(path, cfg=DM, map_location='cpu', contractive_mode=None):
     # (counter feature starts inert; fine-tuned ckpts carry the full 385 width).
     _fsp = 'loop.fuse_state_proj.weight'
     if 'loop.stk_eps' in m.state_dict() and 'loop.stk_eps' not in state:
-        state = {**state, 'loop.stk_eps': torch.tensor(0.05)}
+        state = {**state, 'loop.stk_eps': torch.tensor(0.70)}  # v2_prox scale (was 0.05 v1-scale shim)
     if _fsp in state and state[_fsp].shape[1] < m.state_dict()[_fsp].shape[1]:
         _w = torch.zeros(m.state_dict()[_fsp].shape, dtype=state[_fsp].dtype)
         _w[:, :state[_fsp].shape[1]] = state[_fsp]

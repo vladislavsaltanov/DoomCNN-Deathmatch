@@ -32,7 +32,8 @@ class DMAgent:
                  freeze_topdown=False, shuffle_slots=False, recall_once=False, zero_aimstrip=False,
                  plan_noise_std=0.0, collect_diag=False, z_anchor_pull=True, x0_reinject=0.0,
                  retract_target_rms=None, sample_temp=0.0, sample_all_heads=False,
-                 branch_off=None, third_off=False, gates_off=False, escape=False, escape_thr=8):
+                 branch_off=None, third_off=False, gates_off=True, escape=False, escape_thr=8,
+                 stk_mode='v2_prox', route_off=False, zero_aim_res=False, zero_trk_res=False):
         self.model, self.reset_every_step = model.eval(), reset_every_step
         self.num_loops, self.zero_plan = num_loops, zero_plan
         self.reset_on_death = reset_on_death
@@ -45,9 +46,16 @@ class DMAgent:
             ('z_anchor_pull', bool(z_anchor_pull)), ('x0_reinject', float(x0_reinject)),
             ('retract_target_rms', retract_target_rms),
             ('branch_off', branch_off), ('third_off', bool(third_off)), ('gates_off', bool(gates_off)),
+            ('stk_mode', stk_mode), ('route_off', bool(route_off)),
         ):
             if hasattr(model, attr):
                 setattr(model, attr, val)
+        if zero_aim_res and hasattr(model, 'aim_res'):
+            with torch.no_grad():
+                model.aim_res.weight.zero_(); model.aim_res.bias.zero_()
+        if zero_trk_res and hasattr(model, 'trk_res'):
+            with torch.no_grad():
+                model.trk_res.weight.zero_(); model.trk_res.bias.zero_()
         self.sample_temp = float(sample_temp)
         self.sample_all_heads = bool(sample_all_heads)
         self.escape = bool(escape)
@@ -55,6 +63,8 @@ class DMAgent:
         self._esc_latched = False
         self._esc_hold = 0
         self._esc_fires = []
+        self.esc_latch_count = 0   # K5: latch events this match
+        self.esc_steps = 0         # K5: steps executed under escape substitution
         self._esc_rng = None
         self._sample_gen = torch.Generator(device='cpu').manual_seed(777)
         self.dev = next(model.parameters()).device
@@ -73,7 +83,36 @@ class DMAgent:
         self._esc_latched = False
         self._esc_hold = 0
         self._esc_fires = []
+        self.esc_latch_count = 0
+        self.esc_steps = 0
         self._esc_rng = np.random.default_rng(777)
+
+    def escape_stats(self):
+        return dict(latch_count=int(self.esc_latch_count), esc_steps=int(self.esc_steps))
+
+    def _esc_update(self):
+        # Latch logic shared by act()/explain() (Phase 0 parity): reads stk_cnt from prior state.
+        if self.escape and self.h is not None and getattr(self.h, 'stk_cnt', None) is not None:
+            _cnt = float(self.h.stk_cnt.detach().float().flatten()[0])
+            if not self._esc_latched:
+                if _cnt >= self.escape_thr and not any(a[2] > 0 for a in self._esc_fires[-16:]):
+                    self._esc_latched = True
+                    self._esc_hold = 0
+                    self.esc_latch_count += 1
+            else:
+                self._esc_hold += 1
+                if _cnt == 0 or self._esc_hold >= 64:
+                    self._esc_latched = False
+
+    def _esc_apply(self, act):
+        if self.escape and self._esc_latched:
+            act = (int(self._esc_rng.choice([1, 2, 3, 4, 5, 6])), act[1], act[2], act[3])
+            self.esc_steps += 1
+        if self.escape:
+            self._esc_fires.append(act)
+            if len(self._esc_fires) > 16:
+                self._esc_fires = self._esc_fires[-16:]
+        return act
 
     @torch.no_grad()
     def _step(self, frames, vec, first):
@@ -89,6 +128,10 @@ class DMAgent:
             self.h = None  # ablation: W_t -> W0 at every death
             self._match_start = True
             self._prev_action = None
+        if first:  # Phase 0: escape latch must not leak across respawns within a match
+            self._esc_latched = False
+            self._esc_hold = 0
+            self._esc_fires = []
         self.since_reset += 1
         f = torch.from_numpy(np.ascontiguousarray(frames))[None, None].to(self.dev)
         v = torch.as_tensor(np.asarray(vec, np.float32))[None, None].to(self.dev)
@@ -134,36 +177,24 @@ class DMAgent:
         # Escape (E2 onboard): deterministic seeded MOVE replacement while the model's own
         # stuck counter (stk_cnt from previous step state) is latched — substituted move is
         # what gets written to _prev_action, so counter/memory see the executed action.
-        if self.escape and self.h is not None and getattr(self.h, 'stk_cnt', None) is not None:
-            _cnt = float(self.h.stk_cnt.detach().float().flatten()[0])
-            if not self._esc_latched:
-                if _cnt >= self.escape_thr and not any(a[2] > 0 for a in self._esc_fires[-16:]):
-                    self._esc_latched = True
-                    self._esc_hold = 0
-            else:
-                self._esc_hold += 1
-                if _cnt == 0 or self._esc_hold >= 64:
-                    self._esc_latched = False
+        self._esc_update()
         lg = self._step(frames, vec, first)[0]
         if getattr(self, 'sample_temp', 0.0) and float(self.sample_temp) > 0.0:
             act = sample_action_ids(lg, float(self.sample_temp), self._sample_gen,
                                     only_move_turn=not getattr(self, 'sample_all_heads', False))
         else:
             act = tuple(int(x.argmax()) for x in split_logits(lg))
-        if self.escape and self._esc_latched:
-            act = (int(self._esc_rng.choice([1, 2, 3, 4, 5, 6])), act[1], act[2], act[3])
-        if self.escape:
-            self._esc_fires.append(act)
-            if len(self._esc_fires) > 16:
-                self._esc_fires = self._esc_fires[-16:]
+        act = self._esc_apply(act)
         if getattr(self.model, 'arch', 'dmnet') in ('fastloop', 'corticalloop'):
             self._prev_action = torch.tensor([[act]], device=self.dev, dtype=torch.long)
         return act
 
     def explain(self, frames, vec, first):
+        self._esc_update()  # Phase 0: trace mode must test the same policy as act()
         logits, feat, hid, z, prev = self._step(frames, vec, first)
         probs = [torch.softmax(lg, 0).cpu().numpy() for lg in split_logits(logits)]
         act = tuple(int(p.argmax()) for p in probs)
+        act = self._esc_apply(act)
         if getattr(self.model, 'arch', 'dmnet') in ('fastloop', 'corticalloop'):
             self._prev_action = torch.tensor([[act]], device=self.dev, dtype=torch.long)
         cpu = lambda t: None if t is None else t.reshape(-1).cpu().numpy()  # noqa: E731
@@ -179,7 +210,10 @@ class DMChooser:
                  freeze_hot=False, freeze_cold=False, zero_l1=False, freeze_topdown=False, shuffle_slots=False,
                  recall_once=False, zero_aimstrip=False, plan_noise_std=0.0, z_anchor_pull=True,
                  x0_reinject=0.0, retract_target_rms=None, sample_temp=0.0, sample_all_heads=False,
-                 branch_off=None, third_off=False, gates_off=False, escape=False, escape_thr=8):
+                 branch_off=None, third_off=False, gates_off=True, escape=False, escape_thr=8,
+                 stk_mode='v2_prox', route_off=False, zero_aim_res=False, zero_trk_res=False):
+        self.stk_mode, self.route_off = stk_mode, bool(route_off)
+        self.zero_aim_res, self.zero_trk_res = bool(zero_aim_res), bool(zero_trk_res)
         self.state = {k: v.detach().cpu() for k, v in state.items()}
         self.escape = bool(escape)
         self.escape_thr = int(escape_thr)
@@ -212,12 +246,13 @@ class DMChooser:
             _st = self.state
             _fsp = 'loop.fuse_state_proj.weight'
             if 'loop.stk_eps' in m.state_dict() and 'loop.stk_eps' not in _st:
-                _st = {**_st, 'loop.stk_eps': torch.tensor(0.05)}
+                _st = {**_st, 'loop.stk_eps': torch.tensor(0.70)}  # v2_prox scale (was 0.05 v1 shim)
             if _fsp in _st and _st[_fsp].shape[1] < m.state_dict()[_fsp].shape[1]:
                 _w = torch.zeros(m.state_dict()[_fsp].shape, dtype=_st[_fsp].dtype)
                 _w[:, :_st[_fsp].shape[1]] = _st[_fsp]
                 _st = {**_st, _fsp: _w}  # stuck-counter column starts inert (zero)
-            if _missing and all(k.startswith('trk_') or k.startswith('aim_res.') for k in _missing):
+            if _missing and all(k.startswith('trk_') or k.startswith('aim_res.') or k.startswith('route_')
+                                for k in _missing):
                 m.load_state_dict(_st, strict=False)
             else:
                 m.load_state_dict(_st)
@@ -231,7 +266,9 @@ class DMChooser:
                                  retract_target_rms=self.retract_target_rms,
                                  sample_temp=self.sample_temp, sample_all_heads=self.sample_all_heads,
                                  branch_off=self.branch_off, third_off=self.third_off, gates_off=self.gates_off,
-                                 escape=self.escape, escape_thr=self.escape_thr)
+                                 escape=self.escape, escape_thr=self.escape_thr,
+                                 stk_mode=self.stk_mode, route_off=self.route_off,
+                                 zero_aim_res=self.zero_aim_res, zero_trk_res=self.zero_trk_res)
         self.steps += 1
         if not self.keep_trace:
             act = self.agent.act(obs.frames, obs.vec, obs.first)
@@ -245,6 +282,9 @@ class DMChooser:
             self._diag.append({k: float(v) for k, v in getattr(self.agent.model, 'last_diag', {}).items()
                                if isinstance(v, float)})
         return act
+
+    def escape_stats(self):
+        return self.agent.escape_stats() if self.agent is not None else dict(latch_count=0, esc_steps=0)
 
     def take_trace(self):
         dim = len(self._feat[0]) if self._feat else int(getattr(getattr(self.agent, 'model', None), 'hidden', 512))
