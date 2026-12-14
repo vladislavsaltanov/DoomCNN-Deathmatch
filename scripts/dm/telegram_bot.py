@@ -137,31 +137,41 @@ def summarize_json(path):
     return ' '.join(bits)
 
 
+def _sep():
+    return '\n' + '─' * 18 + '\n'
+
+
 def status_text(st=None):
     n = int((st or {}).get('range', 5))
     eps, frames = cache_stats()
-    lines = [f'📊 DoomCNN статус · {time.strftime("%Y-%m-%d %H:%M")}',
-             f'Запись BC-демо: {eps}/{TARGET_EPS} эп. (в текущем батче кадров: {frames})',
-             f'Диск E: свободно {disk_free_gb()} ГБ']
+    pct = round(100 * eps / TARGET_EPS) if TARGET_EPS else 0
+    lines = [f'📊 СТАТУС · {time.strftime("%d.%m %H:%M")}',
+             '',
+             '📈 Прогресс',
+             f'• Запись BC-демо: {eps}/{TARGET_EPS} эп. ({pct}%)',
+             f'• В текущем батче кадров: {frames}',
+             f'• Диск E: свободно {disk_free_gb()} ГБ']
     reps = sorted(glob.glob(os.path.join(REPORTS_DIR, '*.json')), key=os.path.getmtime, reverse=True)[:n]
     if reps:
-        lines.append(f'Последние отчёты ({n}):')
+        lines += ['', f'🧾 Последние отчёты ({len(reps)})']
         for p in reps:
             s = summarize_json(p)
-            lines.append(f"• {time.strftime('%H:%M', time.localtime(os.path.getmtime(p)))} "
-                         f"{os.path.basename(p)}" + (f' — {s}' if s else ''))
-    lines.append('Следующий шаг: ' + next_step())
+            lines.append(f"• {time.strftime('%H:%M', time.localtime(os.path.getmtime(p)))} {os.path.basename(p)}")
+            if s:
+                lines.append(f'   {s}')
+    lines += ['', '🎯 Следующий шаг', next_step()]
     return '\n'.join(lines)
 
 
 def reports_text(n=None):
     n = int(n or 10)
     reps = sorted(glob.glob(os.path.join(REPORTS_DIR, '*.json')), key=os.path.getmtime, reverse=True)[:n]
-    out = [f'📄 Последние отчёты ({len(reps)}):']
+    out = [f'📄 ПОСЛЕДНИЕ ОТЧЁТЫ ({len(reps)})', '']
     for p in reps:
         s = summarize_json(p)
-        out.append(f"• {os.path.basename(p)} ({time.strftime('%m-%d %H:%M', time.localtime(os.path.getmtime(p)))})"
-                   + (f' — {s}' if s else ''))
+        out.append(f"• {os.path.basename(p)} ({time.strftime('%m-%d %H:%M', time.localtime(os.path.getmtime(p)))})")
+        if s:
+            out.append(f'   {s}')
     return '\n'.join(out)
 
 
@@ -187,18 +197,24 @@ def log_verdict_lines(k=3):
 def brief_text(st=None):
     """Краткая обстановка: мой связный пересказ из reports/dm/BRIEF.md + живая строка прогресса."""
     eps, frames = cache_stats()
-    live = (f'\n\n⏱ Авто-прогресс: {time.strftime("%d.%m %H:%M")} · запись {eps}/{TARGET_EPS} эп. '
-            f'· кадров в батче {frames} · диск E: {disk_free_gb()} ГБ')
+    pct = round(100 * eps / TARGET_EPS) if TARGET_EPS else 0
+    live = (f'\n\n⏱ Авто-прогресс\n'
+            f'• {time.strftime("%d.%m %H:%M")} · запись {eps}/{TARGET_EPS} эп. ({pct}%) · '
+            f'кадров в батче {frames} · диск E: {disk_free_gb()} ГБ')
     brief_path = os.path.join(REPORTS_DIR, 'BRIEF.md')
     if os.path.exists(brief_path):
         body = open(brief_path, encoding='utf-8').read().strip()
-        return body[:3500] + live
-    lines = [f'🧭 Обстановка · {time.strftime("%Y-%m-%d %H:%M")}',
-             f'• Запись BC-демо: {eps}/{TARGET_EPS} эп.',
-             f'• Диск E: свободно {disk_free_gb()} ГБ']
+        return body[:3400] + live
+    lines = [f'🧭 ОБСТАНОВКА · {time.strftime("%d.%m %H:%M")}',
+             '',
+             '📈 Прогресс',
+             f'• Запись BC-демо: {eps}/{TARGET_EPS} эп. ({pct}%)',
+             f'• Диск E: свободно {disk_free_gb()} ГБ',
+             '',
+             '📋 Последние выводы']
     lines += [f'• {v}' for v in log_verdict_lines(2)]
-    lines.append('• Следующий шаг: ' + next_step())
-    lines.append('Подробнее: /status (диапазон /range N), /eval (оценка), /reports N')
+    lines += ['', '🎯 Следующий шаг', next_step(),
+              '', 'Подробнее: /status (диапазон /range N), /eval (оценка), /reports N']
     return '\n'.join(lines)
 
 
@@ -206,29 +222,32 @@ def eval_text(st=None):
     """Оценка последних результатов: свежие отчёты + вердикты из лога."""
     n = int((st or {}).get('range', 5))
     reps = sorted(glob.glob(os.path.join(REPORTS_DIR, '*.json')), key=os.path.getmtime, reverse=True)[:max(3, min(n, 6))]
-    out = [f'🧮 Оценка результатов · {time.strftime("%Y-%m-%d %H:%M")}']
+    out = [f'🧮 ОЦЕНКА РЕЗУЛЬТАТОВ · {time.strftime("%d.%m %H:%M")}', '']
     if reps:
-        out.append('Цифры последних отчётов:')
+        out.append(f'📄 Цифры последних отчётов ({len(reps)})')
         for p in reps:
             s = summarize_json(p)
-            out.append(f"• {os.path.basename(p)}" + (f' — {s}' if s else ''))
+            out.append(f'• {os.path.basename(p)}')
+            if s:
+                out.append(f'   {s}')
     verdicts = log_verdict_lines(4)
     if verdicts:
-        out.append('Вердикты из журнала:')
+        out += ['', '🗒 Вердикты из журнала']
         out += ['• ' + v for v in verdicts]
-    out.append('Следующий шаг: ' + next_step())
-    out.append('Объём: /range N (1–20), /more, /less')
+    out += ['', '🎯 Следующий шаг', next_step(),
+            '', 'Объём: /range N (1–20), /more, /less']
     return '\n'.join(out)
 
 
-HELP_TEXT = ('Команды:\n'
-             '/status — сводка (отчётов: /range N, по умолчанию 5)\n'
-             '/brief (или /situation) — краткая обстановка в 8–12 строк\n'
-             '/eval (или /results) — оценка последних результатов + вердикты журнала\n'
-             '/reports [N] — последние N отчётов\n'
-             '/range N — сколько отчётов показывать (1–20); /more, /less — ±2\n'
-             '/next — следующий шаг\n'
-             '/help — эта справка')
+HELP_TEXT = ('🤖 КОМАНДЫ БОТА\n\n'
+             '📊 /status — сводка (отчётов: /range N, по умолчанию 5)\n'
+             '🧭 /brief — краткая обстановка: что идёт, хорошо/плохо, перспективы\n'
+             '🧮 /eval — оценка последних результатов + вердикты журнала\n'
+             '📄 /reports [N] — последние N отчётов\n'
+             '🔧 /range N — диапазон отчётов (1–20); /more, /less — ±2\n'
+             '🎯 /next — следующий шаг\n'
+             '❓ /help — эта справка\n\n'
+             'Можно писать словами: «что там», «оценка», «подробнее», «короче».')
 
 
 def load_state():
@@ -349,8 +368,11 @@ def watch(interval):
                         changed.append(p)
             for p in sorted(changed, key=os.path.getmtime):
                 s = summarize_json(p)
-                send(f"📄 Новый отчёт: {os.path.basename(p)}\n" + (s or '(без сводки)') +
-                     f"\nСледующий шаг: {next_step()}")
+                msg = f'📄 НОВЫЙ ОТЧЁТ\n• {os.path.basename(p)}'
+                if s:
+                    msg += f'\n   {s}'
+                msg += f'\n\n🎯 Следующий шаг\n{next_step()}'
+                send(msg)
             # 3) new checkpoints
             ck_changed = []
             for p in glob.glob(os.path.join(ROOT, 'runs', 'dm', '*', '*.pt')):
@@ -365,15 +387,17 @@ def watch(interval):
                         ck_changed.append(p)
             for p in ck_changed[-3:]:
                 mb = round(os.path.getsize(p) / 1024 ** 2, 1)
-                send(f"💾 Новый чекпоинт: {os.path.relpath(p, ROOT)} ({mb} МБ)\nСледующий шаг: {next_step()}")
+                send(f'💾 НОВЫЙ ЧЕКПОИНТ\n• {os.path.relpath(p, ROOT)}\n   размер: {mb} МБ'
+                     f'\n\n🎯 Следующий шаг\n{next_step()}')
             # 4) cache milestone
             eps, frames = cache_stats()
             cur = (eps // CACHE_MILESTONE) * CACHE_MILESTONE
             if cur > milestone and eps > 0:
                 milestone = cur
                 if not first:
-                    send(f"📈 Запись BC-демо: {eps}/{TARGET_EPS} эп. (диск E: {disk_free_gb()} ГБ)\n"
-                         f"Следующий шаг: {next_step()}")
+                    pct = round(100 * eps / TARGET_EPS) if TARGET_EPS else 0
+                    send(f'📈 ВЕХА ЗАПИСИ BC-ДЕМО\n• {eps}/{TARGET_EPS} эп. ({pct}%)\n'
+                         f'• диск E: свободно {disk_free_gb()} ГБ\n\n🎯 Следующий шаг\n{next_step()}')
             # 5) commands
             handle_updates(st)
             first = False
