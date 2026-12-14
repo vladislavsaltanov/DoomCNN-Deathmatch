@@ -1,0 +1,33 @@
+{
+ "config": {
+  "epochs": 2,
+  "bs": 4,
+  "lr": 5e-05,
+  "div_w": 0.1,
+  "branch_drop_p": 0.25,
+  "init_from_full": "runs/dm/triloop_ppo/step_00602k.pt",
+  "stuck_weight": 4.0,
+  "stk_eps": null,
+  "route_w": 0.0,
+  "max_steps": 0,
+  "exclude_ds": "h2_round0",
+  "out": "runs/dm/triloop_bc_wedge",
+  "report": "reports/dm/geoloop_bc_wedge_offline.json"
+ },
+ "held_bc_nav_firstchunk": 2.507613826805437,
+ "bc_nav_ref_v1": 1.95,
+ "walk_aucs": {
+  "p1": 0.8198144006725421,
+  "p2": 0.8239577285386486,
+  "p3": 0.8177332717099239,
+  "fusion12": 0.8391791447209206,
+  "prox_off_p3": 0.7926298717137413,
+  "vision_off_p3": 0.7972306614239469
+ },
+ "fusion_gain_audit_def": 0.020502610285976997,
+ "fusion_gain_plantext_def": 0.015221416182272018,
+ "bars": {
+  "bc_nav_within_005": false,
+  "fusion_audit_ge_005": false
+ }
+}
