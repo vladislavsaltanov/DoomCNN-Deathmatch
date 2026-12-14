@@ -29,7 +29,8 @@ MODES = {'baseline': {}, 'zero_plan': dict(zero_plan=True), 'freeze_memory': dic
          'prox_off': dict(branch_off='prox'), 'vision_off': dict(branch_off='vision'),
          'pass3_off': dict(third_off=True), 'gates_off': dict(gates_off=True),
          'no_aim_trk': dict(zero_aim_res=True, zero_trk_res=True), 'route_off': dict(route_off=True),
-         'stay_latch': dict(stay_latch_k=12), 'weapon_rule': dict(weapon_rule=True)}
+         'stay_latch': dict(stay_latch_k=12), 'weapon_rule': dict(weapon_rule=True),
+         'stay_weapon': dict(stay_latch_k=12, weapon_rule=True)}
 _WAD = 'data/dm/obsidian_dm_v1.wad'
 WADS = {m: _WAD for m in ('map01', 'map02', 'map17', 'map23', 'map27', 'map31')}
 
