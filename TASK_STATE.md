@@ -37,8 +37,9 @@
 - Перезаписанные JSON (TRILOOP_H1_report_run3, diag_understanding_probes, TRILOOP_stageA_offline): помечены этим пунктом как исторические, не переименовываются (ссылки в логах).
 
 ## Открытые вопросы / следующее
-1. PPO-продолжение от 602k (без BC) + одна shaping-ось по funnel; WedgeExec-данные как актив (wedge-старты в env). BC fine-tune отброшен гейтом (forgetting −1.5…−2.9f).
-2. Остаточный разрыв фрагов: hits/shot + encounter-rate + оружие (не прицел — калибровано).
+1. План масштабирования V7 принят: `reports/dm/V7_scaling_plan_2026-12-14.md` (BC 3–5M сценарно-разнообразный с разморозкой голов → DAgger 3–5M итеративно → PPO 1–5M с progressive unfreezing heads→aim/swa→top backbone, послойный KL-якорь; proximity заморожен). Цена ~3–5 суток.
+2. Сейчас: внешний гейт PPO-301k идёт (MAP01 4.167/0cat — хуже бейзлайна 4.625); затем Shadow-Teacher Split (готов, oracle nav/combat/fire) → запись BC-демо.
+3. Отброшено измерением: BC fine-tune от 602k (forgetting −1.5…−2.9f), оружие-правило в комбинации, геометрия P_geo/RF2O.
 
 ## Указатели
 - Полная история и числа: `research_log_dm.md` (дневник по датам) и `reports/dm/HANDOFF_TRILOOP_2026-12-14.md` (5 частей + приложение литературы).
