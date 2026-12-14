@@ -27,7 +27,8 @@ MODES = {'baseline': {}, 'zero_plan': dict(zero_plan=True), 'freeze_memory': dic
          'shuffle_slots': dict(shuffle_slots=True), 'recall_once': dict(recall_once=True),
          'zero_aimstrip': dict(zero_aimstrip=True),
          'prox_off': dict(branch_off='prox'), 'vision_off': dict(branch_off='vision'),
-         'pass3_off': dict(third_off=True), 'gates_off': dict(gates_off=True)}
+         'pass3_off': dict(third_off=True), 'gates_off': dict(gates_off=True),
+         'no_aim_trk': dict(zero_aim_res=True, zero_trk_res=True), 'route_off': dict(route_off=True)}
 _WAD = 'data/dm/obsidian_dm_v1.wad'
 WADS = {m: _WAD for m in ('map01', 'map02', 'map17', 'map23', 'map27', 'map31')}
 
@@ -91,10 +92,12 @@ def run_live(ckpt, k, seeds, mode, map_name, workers, screen=None):
     model = load_model(ckpt, cfg)
     assert model.loop.rms_rescale is False, 'RMS must be OFF for MS-CCL/v1 live gates'
     state, mem = model.state_dict(), model.memory
-    if screen and screen.get('stk_eps') is not None:
-        import torch as _t
-        state = {**state, 'loop.stk_eps': _t.tensor(float(screen['stk_eps']))}
-        screen = {k: v for k, v in screen.items() if k != 'stk_eps'}  # not a chooser kwarg
+    if screen:
+        screen = dict(screen)
+        _eps = screen.pop('stk_eps', None)  # not a chooser kwarg (None crashed DMChooser)
+        if _eps is not None:
+            import torch as _t
+            state = {**state, 'loop.stk_eps': _t.tensor(float(_eps))}
     cmode = getattr(model.loop, 'contractive_mode', 'none')
     del model
     chooser = DiagChooser(state, mem, cfg, keep_diag=True, num_loops=int(k), **MODES[mode], **(screen or {}))
@@ -114,6 +117,7 @@ def run_live(ckpt, k, seeds, mode, map_name, workers, screen=None):
                hits_per_shot=s['hits_per_shot']['mean'], kd_total=s['kd_total'],
                bad_seeds_ge30=[e['seed'] for e in eps if e['stuck_share'] >= 0.30],
                flip_online_mean=round(float(np.mean([e['flip_online'] for e in eps if e.get('flip_online') is not None])), 4) if eps and any(e.get('flip_online') is not None for e in eps) else None,
+               escape_stats=(chooser.escape_stats() if workers <= 1 else None),  # K5 (in-process only)
                g_mean=round(float(np.mean([e['g_mean'] for e in eps if e.get('g_mean') is not None])), 4) if eps and any(e.get('g_mean') is not None for e in eps) else None,
                p_pre_std_ep_mean=round(float(np.mean([e['p_pre_std_ep'] for e in eps if 'p_pre_std_ep' in e])), 4) if eps and any('p_pre_std_ep' in e for e in eps) else None,
                episodes=eps)

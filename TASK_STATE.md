@@ -31,7 +31,8 @@
 ## GEO-LOOP ruling 2026-12-14 (owner: Gemini synthesis = golden truth)
 - Диспозиции §5.2 приняты целиком (см. research_log_dm.md 2026-12-14): E0 = замороженный бейзлайн, MAP01-бар → ≤1/48 на E0-clean; чистый WAD первым; ROLLOOP → GEO-LOOP только через F4-RF2O/F2-SE2/F3-Split; WedgeExec только до PPO; V7 приоритет №2; мёртвые механизмы удалять; ARDwRNI отложен; v3-E0 отклонён; PROX/GHOST/LEAP-VO закрыты; порог stuck≥30% везде.
 - Фаза 0 код: stk_mode явный, gates_off=True по умолчанию в DMAgent/DMChooser, escape-сброс на респавне + explain-паритет + K5-счётчики, DMChooser route-толерантность, шим eps 0.70, флаги route_off/zero_aim_res/zero_trk_res. Тесты stageA 12 passed.
-- Дальше по Фазе 0: парный контроль 602k (≤2 цепи), OBSIDIAN v2 (8 чистых карт, сиды 80000+), воронка фрагов на E0-логах. Фаза 1: F4-RF2O требует дампа per-step сканов (сохранённых E0-трасс нет).
+- Парный контроль MAP01×48 готов (clean-code 602k): baseline 4.083f/0cat, no_aim_trk 4.000f/0cat (паритет +0.083f парно), K5 latch=0 в обоих. MAP23-пара пропущена (Step A). Дамп — no_aim_trk.
+- Дальше: smoke дампа (4 проверки) → Step B teacher-фильтр v2 (8 карт, двери/лифты=0 приоритет) → единый дамп Step C → Фаза 1 фальсификаторы. OBSIDIAN v2 пак готов (32 карты nav_ok).
 - Перезаписанные JSON (TRILOOP_H1_report_run3, diag_understanding_probes, TRILOOP_stageA_offline): помечены этим пунктом как исторические, не переименовываются (ссылки в логах).
 
 ## Открытые вопросы / следующее
