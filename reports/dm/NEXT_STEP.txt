@@ -1,0 +1,2 @@
+Запись BC-демо (110 train-карт x 30 матчей, ожидание ~3300 эп.) + доп-оракулы декомпозиции Shadow Split (MAP01/23: nav_noweapon, combat_noweapon, search, chase, weapon_nav).
+Далее: линейный head-probe/bc_heads пилот (d_nav кэш) -> живой гейт 56000+; BC 1b от H2/H1-init System2 с размороженными головами и per-mode весами -> гейт 57000+ и E0-clean 80000+; DAgger-1 (5-8 матчей/карта, deploy-states) -> 58000+; PPO-транш 1 300k heads-only (S2 заморожена, ANCHOR KL) -> 59000+; при потолке H2 - онлайн-разморозка aim_strip+swa / LoRA.

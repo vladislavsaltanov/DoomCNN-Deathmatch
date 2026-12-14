@@ -192,3 +192,8 @@ _vizdoom.ini
 .playwright-mcp/
 /.pi/
 *.pt
+
+# telegram bot local config/state
+.telegram_bot.json
+.telegram_state.json
+.telegram_outbox.jsonl
