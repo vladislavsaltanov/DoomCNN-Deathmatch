@@ -239,8 +239,9 @@ class DMChooser:
                  x0_reinject=0.0, retract_target_rms=None, sample_temp=0.0, sample_all_heads=False,
                  branch_off=None, third_off=False, gates_off=True, escape=False, escape_thr=8,
                  stk_mode='v2_prox', route_off=False, zero_aim_res=False, zero_trk_res=False,
-                 stay_latch_k=0, weapon_rule=False):
-        self.stay_latch_k, self.weapon_rule = int(stay_latch_k), bool(weapon_rule)
+                 stay_latch_k=0, weapon_rule=False, oracle=None):
+        self.stay_latch_k, self.weapon_rule, self.oracle = int(stay_latch_k), bool(weapon_rule), oracle
+        self.teacher = None
         self.stk_mode, self.route_off = stk_mode, bool(route_off)
         self.zero_aim_res, self.zero_trk_res = bool(zero_aim_res), bool(zero_trk_res)
         self.state = {k: v.detach().cpu() for k, v in state.items()}
@@ -260,11 +261,13 @@ class DMChooser:
         self.agent, self.steps, self._feat, self._h, self._diag = None, 0, [], [], []
 
     def __getstate__(self):
-        return dict(self.__dict__, agent=None)
+        return dict(self.__dict__, agent=None, teacher=None)
 
     def reset(self):
         if self.agent is not None:
             self.agent.reset()
+        if self.teacher is not None:
+            self.teacher.reset()
         self.steps, self._diag = 0, []
 
     def __call__(self, obs, priv):
@@ -319,6 +322,30 @@ class DMChooser:
                 act = (act[0], act[1], act[2], 1)
                 if getattr(self.agent, '_prev_action', None) is not None:
                     self.agent._prev_action[0, 0, 3] = 1
+        if self.oracle and priv is not None:
+            from doomagent.dm.teacher import DMTeacher, visible_bots
+            if self.teacher is None:
+                self.teacher = DMTeacher(self.cfg)
+            t_act = tuple(int(x) for x in self.teacher(obs, priv))
+            bots = visible_bots(priv.labels, priv.px, priv.py, self.cfg.width, priv.vis_px, self.cfg.min_vis_px)
+            enemy = bool(bots)
+            if self.oracle == 'nav':
+                # Arm A: teacher controls when NO enemy visible; fully student otherwise
+                if not enemy:
+                    act = t_act
+            elif self.oracle == 'combat':
+                # Arm B: when enemy visible: move=student, turn/fire/weapon=teacher
+                if enemy:
+                    act = (act[0], t_act[1], t_act[2], t_act[3])
+            elif self.oracle == 'fire':
+                # Arm C: only fire=teacher when enemy visible
+                if enemy:
+                    act = (act[0], act[1], t_act[2], act[3])
+            if getattr(self.agent, '_prev_action', None) is not None:
+                self.agent._prev_action[0, 0, 0] = act[0]
+                self.agent._prev_action[0, 0, 1] = act[1]
+                self.agent._prev_action[0, 0, 2] = act[2]
+                self.agent._prev_action[0, 0, 3] = act[3]
         if self.keep_diag:
             self._diag.append({k: float(v) for k, v in getattr(self.agent.model, 'last_diag', {}).items()
                                if isinstance(v, float)})
