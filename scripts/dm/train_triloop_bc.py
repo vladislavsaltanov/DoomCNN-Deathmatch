@@ -108,6 +108,7 @@ def main():
     ap.add_argument('--stk-eps', type=float, default=None, help='calibrated stuck-counter delta threshold')
     ap.add_argument('--route-w', type=float, default=0.0, help='R1 route-loss weight (dir CE + 0.5 dist CE)')
     ap.add_argument('--max-steps', type=int, default=0)
+    ap.add_argument('--exclude-ds', default='', help='comma list of cache dirs to exclude (e.g. h2_round0)')
     ap.add_argument('--out', default='runs/dm/triloop_bc')
     ap.add_argument('--report', default='reports/dm/TRILOOP_stageA_offline.json')
     args = ap.parse_args()
@@ -116,6 +117,10 @@ def main():
     np.random.seed(0)
     dev = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     items = discover_items()
+    if args.exclude_ds:
+        _ex = {s.strip() for s in args.exclude_ds.split(',') if s.strip()}
+        items = [it for it in items if it['ds'] not in _ex]
+        print(f'excluded ds {_ex}: {len(items)} eps left', flush=True)
     held_items, train_items = [], []
     by_ds = {}
     for it in items:
