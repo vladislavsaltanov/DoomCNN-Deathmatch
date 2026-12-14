@@ -1,0 +1,525 @@
+{
+ "pwad": "data/dm/obsidian_dm_v2.wad",
+ "generator": "OBSIDIAN 21 (2025.12.26)",
+ "generated": "2026-12-14",
+ "maps": {
+  "ood_primary": [
+   "MAP03",
+   "MAP04",
+   "MAP06",
+   "MAP13",
+   "MAP14",
+   "MAP17",
+   "MAP20",
+   "MAP24"
+  ],
+  "reserve_vault": [
+   "MAP01",
+   "MAP07",
+   "MAP08",
+   "MAP09",
+   "MAP10",
+   "MAP11",
+   "MAP12",
+   "MAP15",
+   "MAP16",
+   "MAP18",
+   "MAP19",
+   "MAP21",
+   "MAP23",
+   "MAP25",
+   "MAP26",
+   "MAP27",
+   "MAP28",
+   "MAP29",
+   "MAP31",
+   "MAP32"
+  ]
+ },
+ "passed": 28,
+ "total": 30,
+ "filter": {
+  "mode": "teacher",
+  "stuck_share_max": 0.05,
+  "matches": 2,
+  "seed_base": 72000,
+  "length_min": 900,
+  "bot_best_min": 1,
+  "damage_min_exclusive": 0
+ },
+ "selection": "primary: doors==0&lifts==0 first, then lifts==0 lowest doors; reserve vault untouched",
+ "per_map": {
+  "MAP01": {
+   "doors": 10,
+   "lifts": 0,
+   "static": false,
+   "teacher": {
+    "frags": 7.0,
+    "damage": 515.0,
+    "stuck_share": 0.004285714285714286,
+    "suicides": 0.0,
+    "bot_best": 5.5,
+    "length": 1050.0,
+    "deaths": 2.0,
+    "items": 6.5
+   }
+  },
+  "MAP02": {
+   "doors": 0,
+   "lifts": 0,
+   "static": true,
+   "teacher": null
+  },
+  "MAP03": {
+   "doors": 2,
+   "lifts": 0,
+   "static": false,
+   "teacher": {
+    "frags": 5.5,
+    "damage": 832.0,
+    "stuck_share": 0.0009523809523809524,
+    "suicides": 1.0,
+    "bot_best": 2.5,
+    "length": 1049.5,
+    "deaths": 2.5,
+    "items": 9.5
+   }
+  },
+  "MAP04": {
+   "doors": 0,
+   "lifts": 0,
+   "static": true,
+   "teacher": {
+    "frags": 11.5,
+    "damage": 1346.5,
+    "stuck_share": 0.002380952380952381,
+    "suicides": 0.0,
+    "bot_best": 3.0,
+    "length": 1050.0,
+    "deaths": 2.0,
+    "items": 9.5
+   }
+  },
+  "MAP05": {
+   "doors": 0,
+   "lifts": 26,
+   "static": false,
+   "teacher": null
+  },
+  "MAP06": {
+   "doors": 0,
+   "lifts": 0,
+   "static": true,
+   "teacher": {
+    "frags": 11.0,
+    "damage": 1097.0,
+    "stuck_share": 0.00047664442326024784,
+    "suicides": 0.0,
+    "bot_best": 8.5,
+    "length": 1049.0,
+    "deaths": 4.5,
+    "items": 4.0
+   }
+  },
+  "MAP07": {
+   "doors": 0,
+   "lifts": 10,
+   "static": false,
+   "teacher": {
+    "frags": 14.0,
+    "damage": 1454.0,
+    "stuck_share": 0.0009523809523809524,
+    "suicides": 0.0,
+    "bot_best": 3.0,
+    "length": 1050.0,
+    "deaths": 1.5,
+    "items": 4.0
+   }
+  },
+  "MAP08": {
+   "doors": 8,
+   "lifts": 0,
+   "static": false,
+   "teacher": {
+    "frags": 3.0,
+    "damage": 486.0,
+    "stuck_share": 0.0014308428965426907,
+    "suicides": 0.0,
+    "bot_best": 9.0,
+    "length": 1048.5,
+    "deaths": 8.5,
+    "items": 4.0
+   }
+  },
+  "MAP09": {
+   "doors": 0,
+   "lifts": 4,
+   "static": false,
+   "teacher": {
+    "frags": 9.5,
+    "damage": 1023.0,
+    "stuck_share": 0.00047664442326024784,
+    "suicides": 0.0,
+    "bot_best": 4.5,
+    "length": 1049.0,
+    "deaths": 3.0,
+    "items": 3.5
+   }
+  },
+  "MAP10": {
+   "doors": 2,
+   "lifts": 4,
+   "static": false,
+   "teacher": {
+    "frags": 8.5,
+    "damage": 893.5,
+    "stuck_share": 0.0004761904761904762,
+    "suicides": 0.0,
+    "bot_best": 4.0,
+    "length": 1050.0,
+    "deaths": 1.0,
+    "items": 6.5
+   }
+  },
+  "MAP11": {
+   "doors": 14,
+   "lifts": 0,
+   "static": false,
+   "teacher": {
+    "frags": 7.5,
+    "damage": 727.0,
+    "stuck_share": 0.0,
+    "suicides": 0.0,
+    "bot_best": 4.5,
+    "length": 1049.0,
+    "deaths": 2.5,
+    "items": 9.5
+   }
+  },
+  "MAP12": {
+   "doors": 0,
+   "lifts": 10,
+   "static": false,
+   "teacher": {
+    "frags": 8.5,
+    "damage": 947.0,
+    "stuck_share": 0.0038131553860819827,
+    "suicides": 0.0,
+    "bot_best": 4.5,
+    "length": 1049.0,
+    "deaths": 5.0,
+    "items": 12.0
+   }
+  },
+  "MAP13": {
+   "doors": 2,
+   "lifts": 0,
+   "static": false,
+   "teacher": {
+    "frags": 4.5,
+    "damage": 820.5,
+    "stuck_share": 0.0009532888465204957,
+    "suicides": 0.0,
+    "bot_best": 7.0,
+    "length": 1049.0,
+    "deaths": 5.5,
+    "items": 4.5
+   }
+  },
+  "MAP14": {
+   "doors": 2,
+   "lifts": 0,
+   "static": false,
+   "teacher": {
+    "frags": 5.5,
+    "damage": 700.0,
+    "stuck_share": 0.00047664442326024784,
+    "suicides": 0.0,
+    "bot_best": 8.5,
+    "length": 1048.5,
+    "deaths": 5.0,
+    "items": 10.0
+   }
+  },
+  "MAP15": {
+   "doors": 2,
+   "lifts": 3,
+   "static": false,
+   "teacher": {
+    "frags": 8.0,
+    "damage": 766.5,
+    "stuck_share": 0.005242634708792955,
+    "suicides": 0.5,
+    "bot_best": 2.5,
+    "length": 1049.5,
+    "deaths": 1.5,
+    "items": 8.5
+   }
+  },
+  "MAP16": {
+   "doors": 6,
+   "lifts": 8,
+   "static": false,
+   "teacher": {
+    "frags": 11.5,
+    "damage": 1172.5,
+    "stuck_share": 0.0014299332697807435,
+    "suicides": 0.0,
+    "bot_best": 4.5,
+    "length": 1048.5,
+    "deaths": 4.0,
+    "items": 5.5
+   }
+  },
+  "MAP17": {
+   "doors": 0,
+   "lifts": 0,
+   "static": true,
+   "teacher": {
+    "frags": 8.5,
+    "damage": 994.5,
+    "stuck_share": 0.0009523809523809524,
+    "suicides": 0.0,
+    "bot_best": 2.0,
+    "length": 1050.0,
+    "deaths": 1.0,
+    "items": 5.0
+   }
+  },
+  "MAP18": {
+   "doors": 2,
+   "lifts": 0,
+   "static": false,
+   "teacher": {
+    "frags": 5.0,
+    "damage": 601.0,
+    "stuck_share": 0.0009532888465204957,
+    "suicides": 0.5,
+    "bot_best": 4.0,
+    "length": 1049.5,
+    "deaths": 1.5,
+    "items": 4.5
+   }
+  },
+  "MAP19": {
+   "doors": 12,
+   "lifts": 10,
+   "static": false,
+   "teacher": {
+    "frags": 7.0,
+    "damage": 873.0,
+    "stuck_share": 0.004766444232602479,
+    "suicides": 0.5,
+    "bot_best": 5.0,
+    "length": 1049.0,
+    "deaths": 5.5,
+    "items": 7.5
+   }
+  },
+  "MAP20": {
+   "doors": 0,
+   "lifts": 0,
+   "static": true,
+   "teacher": {
+    "frags": 5.5,
+    "damage": 818.5,
+    "stuck_share": 0.0,
+    "suicides": 0.0,
+    "bot_best": 5.0,
+    "length": 1049.0,
+    "deaths": 3.5,
+    "items": 7.5
+   }
+  },
+  "MAP21": {
+   "doors": 10,
+   "lifts": 8,
+   "static": false,
+   "teacher": {
+    "frags": 10.0,
+    "damage": 1254.5,
+    "stuck_share": 0.00047664442326024784,
+    "suicides": 0.0,
+    "bot_best": 3.5,
+    "length": 1049.5,
+    "deaths": 2.0,
+    "items": 7.0
+   }
+  },
+  "MAP22": {
+   "doors": 0,
+   "lifts": 0,
+   "static": true,
+   "teacher": {
+    "frags": 0.0,
+    "damage": 27.0,
+    "stuck_share": 0.12952380952380954,
+    "suicides": 0.0,
+    "bot_best": 4.5,
+    "length": 1050.0,
+    "deaths": 1.0,
+    "items": 3.5
+   }
+  },
+  "MAP23": {
+   "doors": 4,
+   "lifts": 0,
+   "static": false,
+   "teacher": {
+    "frags": 9.0,
+    "damage": 987.5,
+    "stuck_share": 0.0004761904761904762,
+    "suicides": 0.0,
+    "bot_best": 9.5,
+    "length": 1049.5,
+    "deaths": 4.0,
+    "items": 4.0
+   }
+  },
+  "MAP24": {
+   "doors": 0,
+   "lifts": 0,
+   "static": true,
+   "teacher": {
+    "frags": 6.0,
+    "damage": 848.0,
+    "stuck_share": 0.0019083969465648854,
+    "suicides": 1.5,
+    "bot_best": 7.5,
+    "length": 1048.5,
+    "deaths": 6.5,
+    "items": 4.0
+   }
+  },
+  "MAP25": {
+   "doors": 6,
+   "lifts": 0,
+   "static": false,
+   "teacher": {
+    "frags": 4.5,
+    "damage": 727.0,
+    "stuck_share": 0.006190930137545962,
+    "suicides": 1.0,
+    "bot_best": 5.0,
+    "length": 1049.5,
+    "deaths": 3.0,
+    "items": 13.5
+   }
+  },
+  "MAP26": {
+   "doors": 4,
+   "lifts": 0,
+   "static": false,
+   "teacher": {
+    "frags": 6.5,
+    "damage": 784.0,
+    "stuck_share": 0.0009523809523809524,
+    "suicides": 0.0,
+    "bot_best": 5.0,
+    "length": 1049.5,
+    "deaths": 2.0,
+    "items": 5.5
+   }
+  },
+  "MAP27": {
+   "doors": 6,
+   "lifts": 0,
+   "static": false,
+   "teacher": {
+    "frags": 17.0,
+    "damage": 2233.5,
+    "stuck_share": 0.0014299332697807435,
+    "suicides": 0.0,
+    "bot_best": 4.0,
+    "length": 1049.5,
+    "deaths": 4.0,
+    "items": 14.0
+   }
+  },
+  "MAP28": {
+   "doors": 4,
+   "lifts": 4,
+   "static": false,
+   "teacher": {
+    "frags": 5.5,
+    "damage": 850.0,
+    "stuck_share": 0.0,
+    "suicides": 0.0,
+    "bot_best": 5.5,
+    "length": 1049.0,
+    "deaths": 5.0,
+    "items": 6.0
+   }
+  },
+  "MAP29": {
+   "doors": 18,
+   "lifts": 12,
+   "static": false,
+   "teacher": {
+    "frags": 13.5,
+    "damage": 1281.5,
+    "stuck_share": 0.0023832221163012394,
+    "suicides": 0.0,
+    "bot_best": 7.0,
+    "length": 1049.0,
+    "deaths": 4.5,
+    "items": 8.0
+   }
+  },
+  "MAP30": {
+   "doors": 16,
+   "lifts": 4,
+   "static": false,
+   "teacher": {
+    "frags": 2.5,
+    "damage": 368.0,
+    "stuck_share": 0.3198284080076263,
+    "suicides": 0.0,
+    "bot_best": 4.0,
+    "length": 1049.0,
+    "deaths": 3.5,
+    "items": 7.0
+   }
+  },
+  "MAP31": {
+   "doors": 8,
+   "lifts": 0,
+   "static": false,
+   "teacher": {
+    "frags": 7.5,
+    "damage": 856.0,
+    "stuck_share": 0.0009532888465204957,
+    "suicides": 1.0,
+    "bot_best": 7.0,
+    "length": 1049.5,
+    "deaths": 3.5,
+    "items": 4.5
+   }
+  },
+  "MAP32": {
+   "doors": 2,
+   "lifts": 0,
+   "static": false,
+   "teacher": {
+    "frags": 16.5,
+    "damage": 1901.5,
+    "stuck_share": 0.0014294793227109719,
+    "suicides": 0.5,
+    "bot_best": 4.0,
+    "length": 1049.5,
+    "deaths": 3.0,
+    "items": 15.0
+   }
+  }
+ },
+ "excluded": {
+  "failed": [
+   "MAP22",
+   "MAP30"
+  ],
+  "final_exam_name_clash": [
+   "MAP02",
+   "MAP05"
+  ]
+ }
+}

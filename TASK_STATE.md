@@ -32,7 +32,8 @@
 - Диспозиции §5.2 приняты целиком (см. research_log_dm.md 2026-12-14): E0 = замороженный бейзлайн, MAP01-бар → ≤1/48 на E0-clean; чистый WAD первым; ROLLOOP → GEO-LOOP только через F4-RF2O/F2-SE2/F3-Split; WedgeExec только до PPO; V7 приоритет №2; мёртвые механизмы удалять; ARDwRNI отложен; v3-E0 отклонён; PROX/GHOST/LEAP-VO закрыты; порог stuck≥30% везде.
 - Фаза 0 код: stk_mode явный, gates_off=True по умолчанию в DMAgent/DMChooser, escape-сброс на респавне + explain-паритет + K5-счётчики, DMChooser route-толерантность, шим eps 0.70, флаги route_off/zero_aim_res/zero_trk_res. Тесты stageA 12 passed.
 - Парный контроль MAP01×48 готов (clean-code 602k): baseline 4.083f/0cat, no_aim_trk 4.000f/0cat (паритет +0.083f парно), K5 latch=0 в обоих. MAP23-пара пропущена (Step A). Дамп — no_aim_trk.
-- Дальше: smoke дампа (4 проверки) → Step B teacher-фильтр v2 (8 карт, двери/лифты=0 приоритет) → единый дамп Step C → Фаза 1 фальсификаторы. OBSIDIAN v2 пак готов (32 карты nav_ok).
+- Smoke дампа PASS (4/4). Step B готов: 28/30 карт v2 прошли teacher-фильтр (stuck<0.05); первичные 8 OOD = MAP03/04/06/13/14/17/20/24 (5 статических + 3 lifts=0), reserve vault = 20 карт; манифест configs/dm/obsidian_dm_v2.json.
+- Сейчас: единый дамп Step C (MAP01/23/31 + 8 v2-карт, no_aim_trk) → Фаза 1 фальсификаторы F4-RF2O/F2-SE2+P_geo/F3a-b. F4 train-smoke предупредил о шумовом завышении disp17 — разбор на дампе.
 - Перезаписанные JSON (TRILOOP_H1_report_run3, diag_understanding_probes, TRILOOP_stageA_offline): помечены этим пунктом как исторические, не переименовываются (ссылки в логах).
 
 ## Открытые вопросы / следующее
