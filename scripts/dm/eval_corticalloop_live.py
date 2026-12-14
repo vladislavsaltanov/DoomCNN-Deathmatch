@@ -33,7 +33,8 @@ MODES = {'baseline': {}, 'zero_plan': dict(zero_plan=True), 'freeze_memory': dic
          'stay_weapon': dict(stay_latch_k=12, weapon_rule=True),
          'oracle_nav': dict(oracle='nav'), 'oracle_combat': dict(oracle='combat'),
          'oracle_fire': dict(oracle='fire'),
-         'oracle_weapon': dict(oracle='weapon'), 'oracle_nav_noweapon': dict(oracle='nav_noweapon'),
+         'oracle_weapon': dict(oracle='weapon'), 'oracle_weapon_nav': dict(oracle='weapon_nav'),
+         'oracle_nav_noweapon': dict(oracle='nav_noweapon'),
          'oracle_combat_noweapon': dict(oracle='combat_noweapon'),
          'oracle_search': dict(oracle='search'), 'oracle_chase': dict(oracle='chase')}
 _WAD = 'data/dm/obsidian_dm_v1.wad'

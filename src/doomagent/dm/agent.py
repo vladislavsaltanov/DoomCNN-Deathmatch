@@ -342,8 +342,12 @@ class DMChooser:
                 if enemy:
                     act = (act[0], act[1], t_act[2], act[3])
             elif self.oracle == 'weapon':
-                # decomposition: teacher weapon head only (student move/turn/fire)
+                # decomposition: teacher weapon head only (student move/turn/fire), all steps
                 act = (act[0], act[1], act[2], t_act[3])
+            elif self.oracle == 'weapon_nav':
+                # pure Arm-A decomposition: teacher weapon only outside combat
+                if not enemy:
+                    act = (act[0], act[1], act[2], t_act[3])
             elif self.oracle == 'nav_noweapon':
                 # decomposition: teacher move+turn outside combat only; student fire/weapon
                 if not enemy:
