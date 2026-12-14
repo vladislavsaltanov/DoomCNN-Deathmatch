@@ -33,6 +33,8 @@ MODES = {'baseline': {}, 'zero_plan': dict(zero_plan=True), 'freeze_memory': dic
          'stay_weapon': dict(stay_latch_k=12, weapon_rule=True)}
 _WAD = 'data/dm/obsidian_dm_v1.wad'
 WADS = {m: _WAD for m in ('map01', 'map02', 'map17', 'map23', 'map27', 'map31')}
+WADS.update({f'v2{m}': ('data/dm/obsidian_dm_v2.wad', m) for m in
+             ('map03', 'map04', 'map06', 'map13', 'map14', 'map17', 'map20', 'map24')})  # E0-clean primary
 
 
 class DiagChooser(DMChooser):
@@ -88,8 +90,10 @@ def ci95(vals):
 
 def run_live(ckpt, k, seeds, mode, map_name, workers, screen=None):
     from dataclasses import replace
-    cfg = replace(DM, map=map_name)
-    variant = Variant(f'newmap_{map_name}', pwads=(WADS[map_name],), split='newmap', kind='map', doom_map=map_name)
+    _w = WADS[map_name]
+    _wad, _doom = _w if isinstance(_w, tuple) else (_w, map_name)
+    cfg = replace(DM, map=_doom)
+    variant = Variant(f'newmap_{map_name}', pwads=(_wad,), split='newmap', kind='map', doom_map=_doom)
     plan = [(variant, tuple(seeds))]
     model = load_model(ckpt, cfg)
     assert model.loop.rms_rescale is False, 'RMS must be OFF for MS-CCL/v1 live gates'
