@@ -175,6 +175,10 @@ def load_episode_labels(item: dict) -> dict[str, np.ndarray]:
         counters = np.asarray(z['counters'], dtype=np.float64)
         vis = np.asarray(z['bot_visible'], dtype=bool)
         weapon = np.asarray(z['weapon'], dtype=np.int64)
+        modes = (np.asarray(z['modes'], dtype=np.int64) if 'modes' in z.files
+                 else np.full(len(pose), 4, dtype=np.int64))
+        goal_raw = (np.asarray(z['goal'], dtype=np.float64) if 'goal' in z.files
+                    else np.full((len(pose), 2), np.nan, dtype=np.float64))
 
     T = len(actions)
     prev_action = np.zeros_like(executed)
@@ -211,6 +215,17 @@ def load_episode_labels(item: dict) -> dict[str, np.ndarray]:
     disp_ok = np.zeros(T, dtype=bool)
     if T > 1:
         disp_ok[1:] = ~first[1:]
+    # goal-direction/dist supervision (relative to pose heading; valid where teacher.goal finite)
+    gdx = goal_raw[:, 0] - pose[:, 0]
+    gdy = goal_raw[:, 1] - pose[:, 1]
+    gfwd = gdx * np.cos(ang) + gdy * np.sin(ang)
+    gleft = -gdx * np.sin(ang) + gdy * np.cos(ang)
+    gdist = np.hypot(gfwd, gleft)
+    goal_ok = np.isfinite(goal_raw).all(axis=1) & (gdist > 1.0)
+    gerr = np.degrees(np.arctan2(gleft, gfwd))
+    goal_sc = np.stack([np.sin(np.deg2rad(gerr)), np.cos(np.deg2rad(gerr)),
+                        np.log1p(gdist)], axis=1).astype(np.float32)
+    goal_sc[~goal_ok] = 0.0
     with np.load(item['npz']) as zf:
         if 'egomap' in zf.files:
             ego = np.asarray(zf['egomap'], dtype=np.float32)
@@ -239,6 +254,9 @@ def load_episode_labels(item: dict) -> dict[str, np.ndarray]:
         'disp_ok': disp_ok,
         'egomap8': egomap8,
         'egomap_ok': egomap_ok,
+        'mode': modes.astype(np.int64),
+        'goal_sc': goal_sc,
+        'goal_ok': goal_ok,
     }
 
 
@@ -341,6 +359,9 @@ def _pad_chunk(ep: dict[str, np.ndarray], start: int, seg_len: int, is_chunk0: b
         'pos_stuck': np.zeros((seg_len,), dtype=bool),
         'lc_label': np.zeros((seg_len,), dtype=bool),
         'lc_ok': np.zeros((seg_len,), dtype=bool),
+        'mode': np.zeros((seg_len,), dtype=np.int64),
+        'goal_sc': np.zeros((seg_len, 3), dtype=np.float32),
+        'goal_ok': np.zeros((seg_len,), dtype=bool),
     }
     if n > 0:
         for k in out:

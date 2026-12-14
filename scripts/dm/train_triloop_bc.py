@@ -66,12 +66,18 @@ def pad_chunk(ep, start, seg_len, is_chunk0):
     out['prox_conf'] = np.zeros((seg_len, 16), np.float32)
     out['route_dir'] = np.full((seg_len,), -1, np.int64)
     out['route_dist'] = np.full((seg_len,), -1, np.int64)
+    out['mode'] = np.zeros((seg_len,), np.int64)
+    out['goal_sc'] = np.zeros((seg_len, 3), np.float32)
+    out['goal_ok'] = np.zeros((seg_len,), bool)
     n = max(0, min(start + seg_len, T) - start)
     if n > 0:
         out['prox_depth'][:n] = ep['prox_depth'][start:start + n]
         out['prox_conf'][:n] = ep['prox_conf'][start:start + n]
         out['route_dir'][:n] = ep['route_dir'][start:start + n]
         out['route_dist'][:n] = ep['route_dist'][start:start + n]
+        out['mode'][:n] = ep.get('mode', np.zeros(T, np.int64))[start:start + n]
+        out['goal_sc'][:n] = ep.get('goal_sc', np.zeros((T, 3), np.float32))[start:start + n]
+        out['goal_ok'][:n] = ep.get('goal_ok', np.zeros(T, bool))[start:start + n]
     return out
 
 
@@ -113,7 +119,12 @@ def main():
     ap.add_argument('--exclude-ds', default='', help='comma list of cache dirs to exclude (e.g. h2_round0)')
     ap.add_argument('--extra-cache-root', default='', help='comma list cache_root=src_root pairs, e.g. data/dm_cache_scaling_fp16=data/dm_scaling')
     ap.add_argument('--unfreeze-heads', action='store_true', help='BC: unfreeze head_move/move_embed/head_turn/head_fire/head_weapon')
-    ap.add_argument('--bc-heads-w', type=float, default=0.0, help='BC loss weight on policy-head CE (move+turn+0.5*(fire+weapon))')
+    ap.add_argument('--bc-heads-w', type=float, default=0.0, help='BC loss weight on policy-head CE')
+    ap.add_argument('--bc-mode-w', action='store_true', help='per-mode head loss weights (search/combat)')
+    ap.add_argument('--fire-cw', type=float, default=1.8, help='class weight for fire=1 in head CE')
+    ap.add_argument('--weapon-cw', type=float, default=8.0, help='class weight for weapon=1 in head CE')
+    ap.add_argument('--aux-mode-w', type=float, default=0.0, help='aux mode-CE weight on p_pre (training-only head)')
+    ap.add_argument('--aux-goal-w', type=float, default=0.0, help='aux goal-dir/dist SmoothL1 weight on p_pre (training-only head)')
     ap.add_argument('--out', default='runs/dm/triloop_bc')
     ap.add_argument('--report', default='reports/dm/TRILOOP_stageA_offline.json')
     args = ap.parse_args()
@@ -170,7 +181,14 @@ def main():
         p.requires_grad = False
     heads = Stage3Heads(d_loop=D_LOOP).to(dev)
     walk = WalkHeads().to(dev)
-    params = [p for p in list(model.parameters()) + list(heads.parameters()) + list(walk.parameters())
+    mode_head = torch.nn.Linear(D_LOOP, 5).to(dev) if args.aux_mode_w > 0 else None
+    goal_head = torch.nn.Linear(D_LOOP, 3).to(dev) if args.aux_goal_w > 0 else None
+    extra = []
+    if mode_head is not None:
+        extra += list(mode_head.parameters())
+    if goal_head is not None:
+        extra += list(goal_head.parameters())
+    params = [p for p in list(model.parameters()) + list(heads.parameters()) + list(walk.parameters()) + extra
               if p.requires_grad]
     print(f'trainable {sum(p.numel() for p in params)/1e6:.2f}M frozenS1={len(frozen)}', flush=True)
     cfg = Stage3Config(memory_forcing=True, epochs=args.epochs, batch_size=args.bs, lr=args.lr,
@@ -243,13 +261,51 @@ def main():
                                        reduction='none', label_smoothing=0.02)
                 ce_t = F.cross_entropy(lg_h[..., 9:24].reshape(-1, 15), tgt[..., 1].reshape(-1),
                                        reduction='none', label_smoothing=0.02)
+                fw = torch.tensor([1.0, float(args.fire_cw)], device=dev, dtype=torch.float32)
+                ww = torch.tensor([1.0, float(args.weapon_cw)], device=dev, dtype=torch.float32)
                 ce_f = F.cross_entropy(lg_h[..., 24:26].reshape(-1, 2), tgt[..., 2].reshape(-1),
-                                       reduction='none')
+                                       weight=fw, reduction='none')
                 ce_w = F.cross_entropy(lg_h[..., 26:28].reshape(-1, 2), tgt[..., 3].reshape(-1),
-                                       reduction='none')
-                hl = (((ce_m + ce_t) + 0.5 * (ce_f + ce_w)) * w_h.reshape(-1)).sum() / w_h.sum().clamp_min(1.0)
+                                       weight=ww, reduction='none')
+                if args.bc_mode_w:
+                    m = b_dev.get('mode')
+                    if m is not None:
+                        m = m.long()
+                        combat = (m == 0)
+                        search = (m == 1) | (m == 2) | (m == 3) | (m == 4)
+                        w_f_m = torch.where(combat, torch.tensor(1.0, device=dev),
+                                            torch.tensor(0.05, device=dev))
+                        w_w_m = torch.where(combat, torch.tensor(0.5, device=dev),
+                                            torch.tensor(1.5, device=dev))
+                        w_mt_m = torch.where(combat, torch.tensor(0.7, device=dev),
+                                             torch.where(search, torch.tensor(1.2, device=dev),
+                                                         torch.tensor(1.0, device=dev)))
+                    else:
+                        w_f_m = w_w_m = torch.ones_like(w_h)
+                        w_mt_m = torch.ones_like(w_h)
+                else:
+                    w_f_m = w_w_m = torch.ones_like(w_h)
+                    w_mt_m = torch.ones_like(w_h)
+                num = (w_mt_m * (ce_m + ce_t) + w_f_m * ce_f + w_w_m * ce_w).view_as(w_h) * w_h
+                den = (2.0 * w_mt_m + w_f_m + w_w_m).view_as(w_h) * w_h
+                hl = num.sum() / den.sum().clamp_min(1.0)
                 loss = loss + args.bc_heads_w * hl
                 met['bc_heads'] = float(hl.detach())
+            if mode_head is not None:
+                ml = mode_head(p_pre.float())
+                mce = F.cross_entropy(ml.reshape(-1, 5), b_dev['mode'].long().reshape(-1),
+                                      reduction='none', label_smoothing=0.05).view_as(b_dev['valid'].float())
+                vm = b_dev['valid'].float()
+                al = (mce * vm).sum() / vm.sum().clamp_min(1.0)
+                loss = loss + args.aux_mode_w * al
+                met['aux_mode'] = float(al.detach())
+            if goal_head is not None:
+                gl = goal_head(p_pre.float())
+                gm = (b_dev['goal_ok'] & b_dev['valid']).float()
+                ge = F.smooth_l1_loss(gl, b_dev['goal_sc'].float(), reduction='none').sum(-1)
+                ag = (ge * gm).sum() / gm.sum().clamp_min(1.0)
+                loss = loss + args.aux_goal_w * ag
+                met['aux_goal'] = float(ag.detach())
             _kv, _kp = model.loop._last_branch_mask
             wl, divv = walk_loss(model.last_p_pre_all, b_dev, _kv, _kp)
             loss = loss + wl
@@ -283,7 +339,7 @@ def main():
             torch.nn.utils.clip_grad_norm_(params, cfg.clip_grad)
             opt.step(); sched.step(); opt.zero_grad(set_to_none=True)
         print(f"epoch {ep} " + ' '.join(f'{k}={v/max(steps,1):.3f}' for k, v in
-              sorted(sums.items()) if k in ('bc_nav', 'bc_heads', 'walk', 'hinge', 'bc', 'ttt')) +
+              sorted(sums.items()) if k in ('bc_nav', 'bc_heads', 'aux_mode', 'aux_goal', 'walk', 'hinge', 'bc', 'ttt')) +
               f" steps={steps} t={time.time()-t0:.0f}s", flush=True)
         torch.save(dict(state=model.state_dict(), memory=True, walk_heads=walk.state_dict(),
                         config=vars(args), epoch=ep), os.path.join(args.out, 'last.pt'))
