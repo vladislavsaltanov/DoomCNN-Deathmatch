@@ -93,23 +93,18 @@ def disp17_series(depth, conf, pose, executed, first, vels_by_move, lam, sign=+1
             v[t] = 0.0
         else:
             v[t], _ = rf2o_step(depth[t - 1], depth[t], conf[t], dyaw[t], vc, lam, sign)
-    # integrate in window-start ego frame using exact course (pose yaw)
+    # world-frame cumulative displacement; |window sum| is frame-invariant
     yaw = np.deg2rad(pose[:, 2])
-    # velocity at step t is in frame t; rotate to frame t-16 by dyaw sum
+    cf, sf = np.cos(yaw), np.sin(yaw)
+    wx = v[:, 0] * cf - v[:, 1] * sf
+    wy = v[:, 0] * sf + v[:, 1] * cf
+    cx = np.concatenate([[0.0], np.cumsum(wx)])
+    cy = np.concatenate([[0.0], np.cumsum(wy)])
     disp = np.full(T, np.nan)
-    csum = np.concatenate([[0.0], np.cumsum(np.deg2rad(wrap180(np.diff(pose[:, 2]))))])
     for t in range(WIN - 1, T):
         if first[t - WIN + 1:t + 1].any():
             continue
-        rel = csum[t - WIN + 1:t + 1] - csum[t - WIN + 1]
-        # step s velocity expressed in frame t needs rotation by -(yaw_s - yaw_start_cum)
-        # approx: rotate each v[s] by (csum diff) to start frame
-        tot = np.array([0.0, 0.0])
-        for k, s in enumerate(range(t - WIN + 1, t + 1)):
-            a = rel[k]
-            ca, sa = np.cos(a), np.sin(a)
-            tot += np.array([ca * v[s, 0] - sa * v[s, 1], sa * v[s, 0] + ca * v[s, 1]])
-        disp[t] = np.hypot(tot[0], tot[1])
+        disp[t] = np.hypot(cx[t + 1] - cx[t - WIN + 1], cy[t + 1] - cy[t - WIN + 1])
     return disp
 
 

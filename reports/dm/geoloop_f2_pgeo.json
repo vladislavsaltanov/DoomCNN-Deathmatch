@@ -1,0 +1,25 @@
+{
+ "n_windows_rot": 26475,
+ "n_windows_se2": 31225,
+ "mae_rot_outside_fov": 137.52,
+ "mae_se2_outside_fov": 132.41,
+ "mae_reduction_pct": 3.72,
+ "cat_steps": {
+  "n": 1684,
+  "flip_open": 38,
+  "flip_stay": 33,
+  "blocked": 632,
+  "policy_blocked": 671
+ },
+ "cat_flip_open_rate": 0.0226,
+ "cat_flip_stay_rate": 0.0196,
+ "cat_blocked_rate": 0.3753,
+ "healthy": {
+  "n": 10678,
+  "distort": 342,
+  "pgeo0": 8678
+ },
+ "healthy_distort_rate": 0.032,
+ "lam": 0.0001,
+ "beta": 6.0
+}
