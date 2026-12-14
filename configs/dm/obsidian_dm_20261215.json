@@ -1,0 +1,60 @@
+{
+ "pwad": "data/dm/obsidian_dm_20261215.wad",
+ "generator": "OBSIDIAN 21 (2025.12.26)",
+ "generated": "2026-12-05",
+ "maps": {
+  "train": [
+   "MAP03",
+   "MAP04",
+   "MAP06",
+   "MAP07",
+   "MAP08",
+   "MAP09",
+   "MAP10",
+   "MAP11",
+   "MAP12",
+   "MAP13",
+   "MAP14",
+   "MAP18",
+   "MAP19",
+   "MAP20",
+   "MAP24",
+   "MAP25",
+   "MAP27",
+   "MAP29",
+   "MAP30",
+   "MAP31"
+  ],
+  "val_ood": [
+   "MAP15",
+   "MAP17",
+   "MAP21",
+   "MAP23",
+   "MAP28",
+   "MAP32"
+  ]
+ },
+ "passed": 30,
+ "total": 30,
+ "filter": {
+  "mode": "teacher",
+  "stuck_share_max": 0.05,
+  "min_bot_best": 0,
+  "max_suicides": null,
+  "dm_starts_min": 8,
+  "ammo_min": 8,
+  "health_min": 8,
+  "nav_reachable": true
+ },
+ "excluded": {
+  "final_exam_name_clash": [
+   "MAP02",
+   "MAP05"
+  ],
+  "failed": []
+ },
+ "final_exam": {
+  "MAP02": "cig_with_unknown.wad",
+  "MAP05": "cig_with_unknown.wad"
+ }
+}

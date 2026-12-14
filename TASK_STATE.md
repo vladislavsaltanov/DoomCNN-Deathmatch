@@ -38,7 +38,7 @@
 
 ## Открытые вопросы / следующее
 1. План масштабирования V7 принят: `reports/dm/V7_scaling_plan_2026-12-14.md` (BC 3–5M сценарно-разнообразный с разморозкой голов → DAgger 3–5M итеративно → PPO 1–5M с progressive unfreezing heads→aim/swa→top backbone, послойный KL-якорь; proximity заморожен). Цена ~3–5 суток.
-2. Сейчас: PPO-транш 301k **отклонён** (MAP01 −0.46f, MAP31 +1 новая cat) → откат к 602k clean+STAY. Идёт Shadow-Teacher Split (Arm A/B/C, MAP01 и MAP23, 55000+); далее запись BC-демо и новые OBSIDIAN-паки (§4.1 плана).
+2. PPO-транш 301k отклонён → откат к 602k clean+STAY. Новые паки валидированы (+87 карт; всего 110 train-карт в `configs/dm/train_packs.json`, гейты v2 заперты). Shadow-Teacher Split: доминирует **Arm A Nav-Oracle** (MAP01 10.125f vs 4.625, MAP23 8.750f vs 4.667, 0 cat) → узкое место V7 = навигация/поиск/оружие вне боя; Arm B +2.1/+0.4 (3cat на MAP23), Arm C ~0. Дальше: запись BC-демо по 110 картам + сценарии, новый bc_heads лосс с разморозкой голов, DAgger, затем PPO heads-only с KL-якорем по оси «навигация/оружие».
 3. Отброшено измерением: BC fine-tune от 602k (forgetting −1.5…−2.9f), оружие-правило в комбинации, геометрия P_geo/RF2O.
 
 ## Указатели

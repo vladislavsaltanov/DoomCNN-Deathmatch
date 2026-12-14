@@ -1,0 +1,965 @@
+{
+ "maps": {
+  "MAP01": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 5,
+    "ammo": 14,
+    "health": 12,
+    "monsters": 0,
+    "solid_decor": 0,
+    "things": 51,
+    "nav_ok": true,
+    "doors": 4,
+    "lifts": 0,
+    "exits": 3
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 4.5,
+    "damage": 756.5,
+    "stuck_share": 0.0009532888465204957,
+    "suicides": 1.5,
+    "bot_best": 7.5,
+    "length": 1049.0,
+    "deaths": 6.5,
+    "items": 4.5
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP03": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 12,
+    "health": 23,
+    "monsters": 0,
+    "solid_decor": 2,
+    "things": 67,
+    "nav_ok": true,
+    "doors": 4,
+    "lifts": 0,
+    "exits": 4
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 7.0,
+    "damage": 738.0,
+    "stuck_share": 0.0009532888465204957,
+    "suicides": 0.0,
+    "bot_best": 2.5,
+    "length": 1049.5,
+    "deaths": 2.0,
+    "items": 2.5
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP04": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 2,
+    "ammo": 12,
+    "health": 12,
+    "monsters": 0,
+    "solid_decor": 4,
+    "things": 46,
+    "nav_ok": true,
+    "doors": 12,
+    "lifts": 0,
+    "exits": 4
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 16.0,
+    "damage": 1586.5,
+    "stuck_share": 0.002857142857142857,
+    "suicides": 0.5,
+    "bot_best": 4.0,
+    "length": 1049.5,
+    "deaths": 3.0,
+    "items": 7.0
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP06": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 2,
+    "ammo": 21,
+    "health": 12,
+    "monsters": 0,
+    "solid_decor": 12,
+    "things": 83,
+    "nav_ok": true,
+    "doors": 0,
+    "lifts": 0,
+    "exits": 3
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 13.5,
+    "damage": 1536.5,
+    "stuck_share": 0.0033365109628217347,
+    "suicides": 2.0,
+    "bot_best": 1.5,
+    "length": 1049.0,
+    "deaths": 3.5,
+    "items": 13.5
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP07": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 2,
+    "ammo": 21,
+    "health": 12,
+    "monsters": 0,
+    "solid_decor": 16,
+    "things": 69,
+    "nav_ok": true,
+    "doors": 2,
+    "lifts": 0,
+    "exits": 1
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 11.0,
+    "damage": 1205.5,
+    "stuck_share": 0.0009532888465204957,
+    "suicides": 0.0,
+    "bot_best": 7.0,
+    "length": 1049.0,
+    "deaths": 5.5,
+    "items": 7.0
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP08": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 2,
+    "ammo": 12,
+    "health": 42,
+    "monsters": 0,
+    "solid_decor": 5,
+    "things": 81,
+    "nav_ok": true,
+    "doors": 0,
+    "lifts": 0,
+    "exits": 4
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 8.5,
+    "damage": 899.5,
+    "stuck_share": 0.0,
+    "suicides": 0.0,
+    "bot_best": 5.0,
+    "length": 1049.5,
+    "deaths": 1.5,
+    "items": 1.0
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP09": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 4,
+    "ammo": 14,
+    "health": 12,
+    "monsters": 0,
+    "solid_decor": 2,
+    "things": 60,
+    "nav_ok": true,
+    "doors": 2,
+    "lifts": 2,
+    "exits": 1
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 14.0,
+    "damage": 1317.5,
+    "stuck_share": 0.0,
+    "suicides": 0.0,
+    "bot_best": 7.0,
+    "length": 1049.0,
+    "deaths": 4.0,
+    "items": 8.0
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP10": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 2,
+    "ammo": 33,
+    "health": 38,
+    "monsters": 0,
+    "solid_decor": 1,
+    "things": 100,
+    "nav_ok": true,
+    "doors": 4,
+    "lifts": 16,
+    "exits": 1
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 4.5,
+    "damage": 686.5,
+    "stuck_share": 0.0009523809523809524,
+    "suicides": 0.0,
+    "bot_best": 4.5,
+    "length": 1049.5,
+    "deaths": 1.5,
+    "items": 4.0
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP11": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 16,
+    "health": 12,
+    "monsters": 0,
+    "solid_decor": 1,
+    "things": 66,
+    "nav_ok": true,
+    "doors": 0,
+    "lifts": 0,
+    "exits": 4
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 6.5,
+    "damage": 560.0,
+    "stuck_share": 0.0009532888465204957,
+    "suicides": 0.0,
+    "bot_best": 3.5,
+    "length": 1049.0,
+    "deaths": 3.0,
+    "items": 3.5
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP12": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 18,
+    "health": 22,
+    "monsters": 0,
+    "solid_decor": 15,
+    "things": 93,
+    "nav_ok": true,
+    "doors": 2,
+    "lifts": 3,
+    "exits": 3
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 7.5,
+    "damage": 707.5,
+    "stuck_share": 0.00047664442326024784,
+    "suicides": 0.0,
+    "bot_best": 7.5,
+    "length": 1049.0,
+    "deaths": 6.0,
+    "items": 1.5
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP13": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 12,
+    "health": 22,
+    "monsters": 0,
+    "solid_decor": 6,
+    "things": 77,
+    "nav_ok": true,
+    "doors": 0,
+    "lifts": 1,
+    "exits": 1
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 6.5,
+    "damage": 694.0,
+    "stuck_share": 0.0,
+    "suicides": 0.0,
+    "bot_best": 4.0,
+    "length": 1050.0,
+    "deaths": 1.5,
+    "items": 8.5
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP14": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 13,
+    "health": 29,
+    "monsters": 0,
+    "solid_decor": 0,
+    "things": 73,
+    "nav_ok": true,
+    "doors": 2,
+    "lifts": 0,
+    "exits": 1
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 7.5,
+    "damage": 852.5,
+    "stuck_share": 0.001905669798901448,
+    "suicides": 0.0,
+    "bot_best": 4.0,
+    "length": 1049.5,
+    "deaths": 2.0,
+    "items": 5.0
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP15": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 12,
+    "health": 28,
+    "monsters": 0,
+    "solid_decor": 1,
+    "things": 66,
+    "nav_ok": true,
+    "doors": 2,
+    "lifts": 0,
+    "exits": 2
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 8.5,
+    "damage": 936.0,
+    "stuck_share": 0.0019052158518316764,
+    "suicides": 0.0,
+    "bot_best": 5.0,
+    "length": 1049.5,
+    "deaths": 1.5,
+    "items": 12.0
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP16": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 12,
+    "health": 27,
+    "monsters": 0,
+    "solid_decor": 6,
+    "things": 72,
+    "nav_ok": true,
+    "doors": 0,
+    "lifts": 0,
+    "exits": 1
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 5.5,
+    "damage": 663.5,
+    "stuck_share": 0.006671660084434154,
+    "suicides": 0.0,
+    "bot_best": 8.5,
+    "length": 1049.5,
+    "deaths": 4.5,
+    "items": 7.5
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP17": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 15,
+    "health": 15,
+    "monsters": 0,
+    "solid_decor": 2,
+    "things": 65,
+    "nav_ok": true,
+    "doors": 0,
+    "lifts": 0,
+    "exits": 1
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 14.0,
+    "damage": 1265.0,
+    "stuck_share": 0.0023832221163012394,
+    "suicides": 0.0,
+    "bot_best": 6.0,
+    "length": 1049.0,
+    "deaths": 2.5,
+    "items": 8.0
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP18": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 12,
+    "health": 45,
+    "monsters": 0,
+    "solid_decor": 0,
+    "things": 93,
+    "nav_ok": true,
+    "doors": 4,
+    "lifts": 4,
+    "exits": 4
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 7.5,
+    "damage": 777.5,
+    "stuck_share": 0.0014285714285714286,
+    "suicides": 0.0,
+    "bot_best": 4.5,
+    "length": 1050.0,
+    "deaths": 1.5,
+    "items": 22.0
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP19": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 12,
+    "health": 26,
+    "monsters": 0,
+    "solid_decor": 1,
+    "things": 62,
+    "nav_ok": true,
+    "doors": 0,
+    "lifts": 0,
+    "exits": 1
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 9.0,
+    "damage": 1087.5,
+    "stuck_share": 0.0019065776930409914,
+    "suicides": 0.0,
+    "bot_best": 6.0,
+    "length": 1049.0,
+    "deaths": 3.5,
+    "items": 7.0
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP20": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 4,
+    "ammo": 37,
+    "health": 31,
+    "monsters": 0,
+    "solid_decor": 7,
+    "things": 130,
+    "nav_ok": true,
+    "doors": 6,
+    "lifts": 4,
+    "exits": 4
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 10.5,
+    "damage": 950.0,
+    "stuck_share": 0.0004761904761904762,
+    "suicides": 0.0,
+    "bot_best": 3.5,
+    "length": 1050.0,
+    "deaths": 1.0,
+    "items": 9.5
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP21": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 28,
+    "health": 51,
+    "monsters": 0,
+    "solid_decor": 54,
+    "things": 176,
+    "nav_ok": true,
+    "doors": 6,
+    "lifts": 0,
+    "exits": 4
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 12.5,
+    "damage": 1486.5,
+    "stuck_share": 0.0,
+    "suicides": 0.0,
+    "bot_best": 3.5,
+    "length": 1049.0,
+    "deaths": 2.5,
+    "items": 10.0
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP22": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 24,
+    "health": 35,
+    "monsters": 0,
+    "solid_decor": 12,
+    "things": 105,
+    "nav_ok": true,
+    "doors": 0,
+    "lifts": 2,
+    "exits": 1
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 6.0,
+    "damage": 1097.5,
+    "stuck_share": 0.00047664442326024784,
+    "suicides": 0.0,
+    "bot_best": 4.0,
+    "length": 1049.5,
+    "deaths": 2.0,
+    "items": 4.5
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP23": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 12,
+    "health": 24,
+    "monsters": 0,
+    "solid_decor": 9,
+    "things": 75,
+    "nav_ok": true,
+    "doors": 2,
+    "lifts": 0,
+    "exits": 3
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 8.0,
+    "damage": 1236.5,
+    "stuck_share": 0.0,
+    "suicides": 0.0,
+    "bot_best": 14.0,
+    "length": 1048.0,
+    "deaths": 9.5,
+    "items": 9.0
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP24": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 19,
+    "health": 12,
+    "monsters": 0,
+    "solid_decor": 4,
+    "things": 63,
+    "nav_ok": true,
+    "doors": 16,
+    "lifts": 8,
+    "exits": 5
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 13.0,
+    "damage": 1599.0,
+    "stuck_share": 0.0,
+    "suicides": 0.0,
+    "bot_best": 10.0,
+    "length": 1049.0,
+    "deaths": 6.5,
+    "items": 16.5
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP25": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 12,
+    "health": 21,
+    "monsters": 0,
+    "solid_decor": 0,
+    "things": 57,
+    "nav_ok": true,
+    "doors": 2,
+    "lifts": 2,
+    "exits": 3
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 9.0,
+    "damage": 1036.5,
+    "stuck_share": 0.0,
+    "suicides": 0.5,
+    "bot_best": 5.0,
+    "length": 1050.0,
+    "deaths": 1.5,
+    "items": 6.5
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP26": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 20,
+    "health": 12,
+    "monsters": 0,
+    "solid_decor": 6,
+    "things": 73,
+    "nav_ok": true,
+    "doors": 4,
+    "lifts": 0,
+    "exits": 1
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 4.5,
+    "damage": 700.0,
+    "stuck_share": 0.003333333333333333,
+    "suicides": 0.5,
+    "bot_best": 4.5,
+    "length": 1050.0,
+    "deaths": 2.5,
+    "items": 4.5
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP27": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 4,
+    "ammo": 12,
+    "health": 12,
+    "monsters": 0,
+    "solid_decor": 0,
+    "things": 54,
+    "nav_ok": true,
+    "doors": 4,
+    "lifts": 0,
+    "exits": 1
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 11.0,
+    "damage": 2294.0,
+    "stuck_share": 0.0009532888465204957,
+    "suicides": 0.0,
+    "bot_best": 8.5,
+    "length": 1049.0,
+    "deaths": 6.0,
+    "items": 7.5
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP28": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 4,
+    "ammo": 12,
+    "health": 31,
+    "monsters": 0,
+    "solid_decor": 5,
+    "things": 85,
+    "nav_ok": true,
+    "doors": 0,
+    "lifts": 8,
+    "exits": 1
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 8.0,
+    "damage": 830.5,
+    "stuck_share": 0.0,
+    "suicides": 0.0,
+    "bot_best": 7.0,
+    "length": 1049.0,
+    "deaths": 5.0,
+    "items": 7.0
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP29": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 12,
+    "health": 15,
+    "monsters": 0,
+    "solid_decor": 0,
+    "things": 60,
+    "nav_ok": true,
+    "doors": 4,
+    "lifts": 0,
+    "exits": 1
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 10.0,
+    "damage": 1050.0,
+    "stuck_share": 0.005718371237913659,
+    "suicides": 0.0,
+    "bot_best": 4.5,
+    "length": 1049.5,
+    "deaths": 2.0,
+    "items": 7.0
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP30": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 5,
+    "ammo": 32,
+    "health": 56,
+    "monsters": 0,
+    "solid_decor": 0,
+    "things": 150,
+    "nav_ok": true,
+    "doors": 0,
+    "lifts": 8,
+    "exits": 1
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 3.0,
+    "damage": 401.0,
+    "stuck_share": 0.0023832221163012394,
+    "suicides": 0.0,
+    "bot_best": 4.0,
+    "length": 1049.0,
+    "deaths": 2.0,
+    "items": 6.0
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  },
+  "MAP31": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 4,
+    "ammo": 16,
+    "health": 53,
+    "monsters": 0,
+    "solid_decor": 2,
+    "things": 104,
+    "nav_ok": true,
+    "doors": 2,
+    "lifts": 0,
+    "exits": 2
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 0.0,
+    "damage": 42.5,
+    "stuck_share": 0.8219047619047619,
+    "suicides": 0.0,
+    "bot_best": 6.0,
+    "length": 1050.0,
+    "deaths": 0.5,
+    "items": 0.0
+   },
+   "fallback": null,
+   "pass_": false,
+   "error": null
+  },
+  "MAP32": {
+   "static": {
+    "dm_starts": 12,
+    "weapons": 3,
+    "ammo": 13,
+    "health": 12,
+    "monsters": 0,
+    "solid_decor": 5,
+    "things": 56,
+    "nav_ok": true,
+    "doors": 6,
+    "lifts": 0,
+    "exits": 4
+   },
+   "nav": {
+    "nav_ok": true
+   },
+   "metrics": {
+    "frags": 9.5,
+    "damage": 1145.0,
+    "stuck_share": 0.0,
+    "suicides": 0.0,
+    "bot_best": 7.5,
+    "length": 1049.5,
+    "deaths": 2.0,
+    "items": 2.0
+   },
+   "fallback": null,
+   "pass_": true,
+   "error": null
+  }
+ },
+ "passed": [
+  "MAP14",
+  "MAP03",
+  "MAP12",
+  "MAP24",
+  "MAP28",
+  "MAP10",
+  "MAP20",
+  "MAP09",
+  "MAP30",
+  "MAP11",
+  "MAP18",
+  "MAP07",
+  "MAP29",
+  "MAP13",
+  "MAP25",
+  "MAP04",
+  "MAP19",
+  "MAP06",
+  "MAP08",
+  "MAP21",
+  "MAP17",
+  "MAP15",
+  "MAP23",
+  "MAP27",
+  "MAP32",
+  "MAP22",
+  "MAP16",
+  "MAP26",
+  "MAP01"
+ ]
+}
