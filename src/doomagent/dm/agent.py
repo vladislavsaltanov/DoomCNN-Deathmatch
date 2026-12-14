@@ -338,9 +338,28 @@ class DMChooser:
                 if enemy:
                     act = (act[0], t_act[1], t_act[2], t_act[3])
             elif self.oracle == 'fire':
-                # Arm C: only fire=teacher when enemy visible
+                # Arm C: only fire=teacher when enemy visible (diagnostic only: invalid mix)
                 if enemy:
                     act = (act[0], act[1], t_act[2], act[3])
+            elif self.oracle == 'weapon':
+                # decomposition: teacher weapon head only (student move/turn/fire)
+                act = (act[0], act[1], act[2], t_act[3])
+            elif self.oracle == 'nav_noweapon':
+                # decomposition: teacher move+turn outside combat only; student fire/weapon
+                if not enemy:
+                    act = (t_act[0], t_act[1], act[2], act[3])
+            elif self.oracle == 'combat_noweapon':
+                # decomposition: teacher turn+fire when enemy visible; student move/weapon
+                if enemy:
+                    act = (act[0], t_act[1], t_act[2], act[3])
+            elif self.oracle == 'search':
+                # teacher full act in search/loot/gear modes (patrol/gear/items), else student
+                if self.teacher.mode in ('patrol', 'gear', 'items'):
+                    act = t_act
+            elif self.oracle == 'chase':
+                # teacher full act only in chase mode (approaching last seen), else student
+                if self.teacher.mode == 'chase':
+                    act = t_act
             if getattr(self.agent, '_prev_action', None) is not None:
                 self.agent._prev_action[0, 0, 0] = act[0]
                 self.agent._prev_action[0, 0, 1] = act[1]
