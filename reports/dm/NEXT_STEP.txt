@@ -1,2 +1,3 @@
-Запись BC-демо (110 train-карт x 30 матчей, ожидание ~3300 эп.) + доп-оракулы декомпозиции Shadow Split (MAP01/23: nav_noweapon, combat_noweapon, search, chase, weapon_nav).
-Далее: линейный head-probe/bc_heads пилот (d_nav кэш) -> живой гейт 56000+; BC 1b от H2/H1-init System2 с размороженными головами и per-mode весами -> гейт 57000+ и E0-clean 80000+; DAgger-1 (5-8 матчей/карта, deploy-states) -> 58000+; PPO-транш 1 300k heads-only (S2 заморожена, ANCHOR KL) -> 59000+; при потолке H2 - онлайн-разморозка aim_strip+swa / LoRA.
+Идёт: запись BC-демо (110 карт x 30 матчей, ~3300 эп., сейчас ~40%) + последние оракулы (search, chase, weapon_nav).
+Текущий вывод: узкое место V7 - движение+поворот вне боя (search/chase/маршрут), не оружие (оружие ~14% Arm A), не прицел/fire.
+Далее: head-probe и head-only graft (d_nav кэш) -> гейт 56000+; BC 1b от H2/H1-init S2 с размороженными головами и per-mode весами -> гейт 57000+ и E0-clean 80000+; DAgger-1 (deploy-states) -> 58000+; PPO 300k heads-only (S2 заморожена, ANCHOR KL) -> 59000+; при потолке H2 - онлайн-разморозка aim_strip+swa / LoRA.

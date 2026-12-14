@@ -185,16 +185,17 @@ def log_verdict_lines(k=3):
 
 
 def brief_text(st=None):
-    """Короткая обстановка в 8-12 строк."""
+    """Краткая обстановка: мой связный пересказ из reports/dm/BRIEF.md + живая строка прогресса."""
     eps, frames = cache_stats()
+    live = (f'\n\n⏱ Авто-прогресс: {time.strftime("%d.%m %H:%M")} · запись {eps}/{TARGET_EPS} эп. '
+            f'· кадров в батче {frames} · диск E: {disk_free_gb()} ГБ')
+    brief_path = os.path.join(REPORTS_DIR, 'BRIEF.md')
+    if os.path.exists(brief_path):
+        body = open(brief_path, encoding='utf-8').read().strip()
+        return body[:3500] + live
     lines = [f'🧭 Обстановка · {time.strftime("%Y-%m-%d %H:%M")}',
-             f'• Запись BC-демо: {eps}/{TARGET_EPS} эп. (+{frames} кадров в текущем батче)',
+             f'• Запись BC-демо: {eps}/{TARGET_EPS} эп.',
              f'• Диск E: свободно {disk_free_gb()} ГБ']
-    reps = sorted(glob.glob(os.path.join(REPORTS_DIR, '*.json')), key=os.path.getmtime, reverse=True)
-    if reps:
-        p = reps[0]
-        s = summarize_json(p)
-        lines.append(f'• Свежий отчёт: {os.path.basename(p)}' + (f' — {s}' if s else ''))
     lines += [f'• {v}' for v in log_verdict_lines(2)]
     lines.append('• Следующий шаг: ' + next_step())
     lines.append('Подробнее: /status (диапазон /range N), /eval (оценка), /reports N')
