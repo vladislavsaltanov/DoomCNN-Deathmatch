@@ -137,14 +137,15 @@ def summarize_json(path):
     return ' '.join(bits)
 
 
-def status_text():
+def status_text(st=None):
+    n = int((st or {}).get('range', 5))
     eps, frames = cache_stats()
     lines = [f'📊 DoomCNN статус · {time.strftime("%Y-%m-%d %H:%M")}',
              f'Запись BC-демо: {eps}/{TARGET_EPS} эп. (в текущем батче кадров: {frames})',
              f'Диск E: свободно {disk_free_gb()} ГБ']
-    reps = sorted(glob.glob(os.path.join(REPORTS_DIR, '*.json')), key=os.path.getmtime, reverse=True)[:5]
+    reps = sorted(glob.glob(os.path.join(REPORTS_DIR, '*.json')), key=os.path.getmtime, reverse=True)[:n]
     if reps:
-        lines.append('Последние отчёты:')
+        lines.append(f'Последние отчёты ({n}):')
         for p in reps:
             s = summarize_json(p)
             lines.append(f"• {time.strftime('%H:%M', time.localtime(os.path.getmtime(p)))} "
@@ -153,14 +154,80 @@ def status_text():
     return '\n'.join(lines)
 
 
-def reports_text():
-    reps = sorted(glob.glob(os.path.join(REPORTS_DIR, '*.json')), key=os.path.getmtime, reverse=True)[:10]
-    out = ['📄 Последние отчёты:']
+def reports_text(n=None):
+    n = int(n or 10)
+    reps = sorted(glob.glob(os.path.join(REPORTS_DIR, '*.json')), key=os.path.getmtime, reverse=True)[:n]
+    out = [f'📄 Последние отчёты ({len(reps)}):']
     for p in reps:
         s = summarize_json(p)
         out.append(f"• {os.path.basename(p)} ({time.strftime('%m-%d %H:%M', time.localtime(os.path.getmtime(p)))})"
                    + (f' — {s}' if s else ''))
     return '\n'.join(out)
+
+
+def log_verdict_lines(k=3):
+    """Last meaningful verdict/conclusion lines from research_log_dm.md."""
+    path = os.path.join(ROOT, 'research_log_dm.md')
+    if not os.path.exists(path):
+        return []
+    strong = ('Вердикт', 'Вывод', 'Гейт', 'FAIL', 'PASS', 'Итог', 'итог')
+    weak = ('Shadow', 'oracle', 'фраги', 'cat', 'запись')
+    lines = [l.strip() for l in open(path, encoding='utf-8', errors='replace').read().splitlines()
+             if l.startswith('- ')]
+    picked = [l for l in lines if any(k in l for k in strong)]
+    if len(picked) < k:
+        picked += [l for l in lines if any(k in l for k in weak)]
+    out = []
+    for l in picked[-k:]:
+        s = l[2:].replace('**', '')
+        out.append(s[:260] + ('…' if len(s) > 260 else ''))
+    return out
+
+
+def brief_text(st=None):
+    """Короткая обстановка в 8-12 строк."""
+    eps, frames = cache_stats()
+    lines = [f'🧭 Обстановка · {time.strftime("%Y-%m-%d %H:%M")}',
+             f'• Запись BC-демо: {eps}/{TARGET_EPS} эп. (+{frames} кадров в текущем батче)',
+             f'• Диск E: свободно {disk_free_gb()} ГБ']
+    reps = sorted(glob.glob(os.path.join(REPORTS_DIR, '*.json')), key=os.path.getmtime, reverse=True)
+    if reps:
+        p = reps[0]
+        s = summarize_json(p)
+        lines.append(f'• Свежий отчёт: {os.path.basename(p)}' + (f' — {s}' if s else ''))
+    lines += [f'• {v}' for v in log_verdict_lines(2)]
+    lines.append('• Следующий шаг: ' + next_step())
+    lines.append('Подробнее: /status (диапазон /range N), /eval (оценка), /reports N')
+    return '\n'.join(lines)
+
+
+def eval_text(st=None):
+    """Оценка последних результатов: свежие отчёты + вердикты из лога."""
+    n = int((st or {}).get('range', 5))
+    reps = sorted(glob.glob(os.path.join(REPORTS_DIR, '*.json')), key=os.path.getmtime, reverse=True)[:max(3, min(n, 6))]
+    out = [f'🧮 Оценка результатов · {time.strftime("%Y-%m-%d %H:%M")}']
+    if reps:
+        out.append('Цифры последних отчётов:')
+        for p in reps:
+            s = summarize_json(p)
+            out.append(f"• {os.path.basename(p)}" + (f' — {s}' if s else ''))
+    verdicts = log_verdict_lines(4)
+    if verdicts:
+        out.append('Вердикты из журнала:')
+        out += ['• ' + v for v in verdicts]
+    out.append('Следующий шаг: ' + next_step())
+    out.append('Объём: /range N (1–20), /more, /less')
+    return '\n'.join(out)
+
+
+HELP_TEXT = ('Команды:\n'
+             '/status — сводка (отчётов: /range N, по умолчанию 5)\n'
+             '/brief (или /situation) — краткая обстановка в 8–12 строк\n'
+             '/eval (или /results) — оценка последних результатов + вердикты журнала\n'
+             '/reports [N] — последние N отчётов\n'
+             '/range N — сколько отчётов показывать (1–20); /more, /less — ±2\n'
+             '/next — следующий шаг\n'
+             '/help — эта справка')
 
 
 def load_state():
@@ -208,14 +275,41 @@ def handle_updates(st):
         if str(msg.get('chat', {}).get('id')) != str(chat):
             continue
         text = (msg.get('text') or '').strip()
-        if text.startswith('/status'):
-            send(status_text())
+        rng = int(st.get('range', 5))
+        parts = text.split()
+        arg = parts[1] if len(parts) > 1 else ''
+        if text.startswith('/status') or text.startswith('/stat'):
+            send(status_text(st))
+        elif text.startswith('/brief') or text.startswith('/situation') or text.startswith('/обст'):
+            send(brief_text(st))
+        elif text.startswith('/eval') or text.startswith('/results') or text.startswith('/оцен'):
+            send(eval_text(st))
         elif text.startswith('/reports'):
-            send(reports_text())
+            try:
+                n = max(1, min(30, int(arg))) if arg else rng
+            except ValueError:
+                n = rng
+            send(reports_text(n))
+        elif text.startswith('/range'):
+            if arg:
+                try:
+                    rng = max(1, min(20, int(arg)))
+                    st['range'] = rng
+                    send(f'Диапазон отчётов: {rng}')
+                except ValueError:
+                    send('Использование: /range N (1–20)')
+            else:
+                send(f'Текущий диапазон: {rng} (изменить: /range N)')
+        elif text.startswith('/more'):
+            rng = max(1, min(20, rng + 2)); st['range'] = rng
+            send(f'Диапазон отчётов: {rng}')
+        elif text.startswith('/less'):
+            rng = max(1, min(20, rng - 2)); st['range'] = rng
+            send(f'Диапазон отчётов: {rng}')
         elif text.startswith('/next'):
             send('Следующий шаг: ' + next_step())
         elif text.startswith('/help') or text.startswith('/start'):
-            send('Команды: /status — сводка, /reports — последние отчёты, /next — следующий шаг')
+            send(HELP_TEXT)
 
 
 def watch(interval):
