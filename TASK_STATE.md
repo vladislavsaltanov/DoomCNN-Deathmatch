@@ -9,7 +9,7 @@
 - 401k полностью отброшен: не деливерабл, не фолбэк, не инициализация, не референс, не записывающий студент. Измерения 401k — только исторический факт лога.
 
 ## Текущий деливерабл
-- `runs/dm/triloop_ppo/step_00602k.pt` + onboard escape в DMAgent (счётчик v1 zm-delta, eps 0.45 из буфера чекпоинта, latch stk_cnt≥8).
+- `runs/dm/triloop_ppo/step_00602k.pt` + clean-code режим: `gates_off=True` (дефолт), escape ON + **STAY-latch k=12** (`--mode stay_latch` в eval_corticalloop_live.py). Квалификация: E0-clean v2 pooled 3.958f / 1cat за 192 (сиды 80000+); свежие 54000+ MAP01/23/31 — 0 cat. Исторический E0-конфиг (v1@0.45, pass_coefs on) superseded.
 - E0 (escape ON, свежие сиды 53000+ ×48/карта): MAP01 4.479f/1cat (53029); MAP17 1.854f/0cat; MAP23 3.604f/7cat; MAP27 4.667f/0cat; MAP31 2.667f/3cat. OOD pooled 3.198 (бар ≥3.0 PASS), OOD cats 10/192 (бар ≤14 PASS), MAP01 ≥3.8 PASS, MAP01 bad30=0 нарушен одним сидом — рулинг владельца не принят.
 - Оговорка гейта: MAP17/23/27/31 частично видены в BC (round0); единственная полностью чистая карта — MAP01. Честный OOD требует нового WAD (пак из 30 карт исчерпан).
 
