@@ -310,6 +310,18 @@ def handle_updates(st):
             send('Следующий шаг: ' + next_step())
         elif text.startswith('/help') or text.startswith('/start'):
             send(HELP_TEXT)
+        elif text:
+            low = text.lower()
+            if any(w in low for w in ('обстанов', 'что там', 'как дела', 'статус', 'status', 'brief')):
+                send(brief_text(st))
+            elif any(w in low for w in ('оцен', 'результат', 'итог', 'verdict', 'eval')):
+                send(eval_text(st))
+            elif any(w in low for w in ('подробнее', 'больше', 'more')):
+                rng = max(1, min(20, rng + 2)); st['range'] = rng
+                send(f'Диапазон отчётов: {rng}\n\n' + status_text(st))
+            elif any(w in low for w in ('короче', 'меньше', 'less')):
+                rng = max(1, min(20, rng - 2)); st['range'] = rng
+                send(f'Диапазон отчётов: {rng}\n\n' + brief_text(st))
 
 
 def watch(interval):
