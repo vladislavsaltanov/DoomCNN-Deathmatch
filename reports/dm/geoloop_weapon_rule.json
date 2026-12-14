@@ -1,0 +1,312 @@
+{
+ "map01_weapon_rule": {
+  "frags": 4.875,
+  "baseline_frags": 4.4167,
+  "paired_delta": 0.4583,
+  "wins": 6,
+  "losses": 3,
+  "ties": 15,
+  "switches_total": 92,
+  "episodes": [
+   {
+    "seed": 53000,
+    "frags": 7.0,
+    "deaths": 3.0,
+    "switches": 0
+   },
+   {
+    "seed": 53001,
+    "frags": 5.0,
+    "deaths": 4.0,
+    "switches": 6
+   },
+   {
+    "seed": 53002,
+    "frags": 2.0,
+    "deaths": 4.0,
+    "switches": 6
+   },
+   {
+    "seed": 53003,
+    "frags": 3.0,
+    "deaths": 4.0,
+    "switches": 0
+   },
+   {
+    "seed": 53004,
+    "frags": 2.0,
+    "deaths": 2.0,
+    "switches": 0
+   },
+   {
+    "seed": 53005,
+    "frags": 5.0,
+    "deaths": 4.0,
+    "switches": 13
+   },
+   {
+    "seed": 53006,
+    "frags": 2.0,
+    "deaths": 4.0,
+    "switches": 0
+   },
+   {
+    "seed": 53007,
+    "frags": 7.0,
+    "deaths": 3.0,
+    "switches": 0
+   },
+   {
+    "seed": 53008,
+    "frags": 7.0,
+    "deaths": 2.0,
+    "switches": 0
+   },
+   {
+    "seed": 53009,
+    "frags": 4.0,
+    "deaths": 3.0,
+    "switches": 0
+   },
+   {
+    "seed": 53010,
+    "frags": 5.0,
+    "deaths": 4.0,
+    "switches": 0
+   },
+   {
+    "seed": 53011,
+    "frags": 10.0,
+    "deaths": 2.0,
+    "switches": 14
+   },
+   {
+    "seed": 53012,
+    "frags": 3.0,
+    "deaths": 4.0,
+    "switches": 0
+   },
+   {
+    "seed": 53013,
+    "frags": 2.0,
+    "deaths": 2.0,
+    "switches": 0
+   },
+   {
+    "seed": 53014,
+    "frags": 7.0,
+    "deaths": 3.0,
+    "switches": 4
+   },
+   {
+    "seed": 53015,
+    "frags": 3.0,
+    "deaths": 4.0,
+    "switches": 0
+   },
+   {
+    "seed": 53016,
+    "frags": 6.0,
+    "deaths": 4.0,
+    "switches": 4
+   },
+   {
+    "seed": 53017,
+    "frags": 3.0,
+    "deaths": 4.0,
+    "switches": 6
+   },
+   {
+    "seed": 53018,
+    "frags": 3.0,
+    "deaths": 3.0,
+    "switches": 6
+   },
+   {
+    "seed": 53019,
+    "frags": 13.0,
+    "deaths": 1.0,
+    "switches": 12
+   },
+   {
+    "seed": 53020,
+    "frags": 7.0,
+    "deaths": 4.0,
+    "switches": 0
+   },
+   {
+    "seed": 53021,
+    "frags": 5.0,
+    "deaths": 3.0,
+    "switches": 11
+   },
+   {
+    "seed": 53022,
+    "frags": 3.0,
+    "deaths": 2.0,
+    "switches": 6
+   },
+   {
+    "seed": 53023,
+    "frags": 3.0,
+    "deaths": 4.0,
+    "switches": 4
+   }
+  ]
+ },
+ "map23_weapon_rule": {
+  "frags": 3.75,
+  "baseline_frags": 3.0417,
+  "paired_delta": 0.7083,
+  "wins": 9,
+  "losses": 3,
+  "ties": 12,
+  "switches_total": 106,
+  "episodes": [
+   {
+    "seed": 53000,
+    "frags": 6.0,
+    "deaths": 2.0,
+    "switches": 4
+   },
+   {
+    "seed": 53001,
+    "frags": 5.0,
+    "deaths": 3.0,
+    "switches": 0
+   },
+   {
+    "seed": 53002,
+    "frags": 2.0,
+    "deaths": 0.0,
+    "switches": 0
+   },
+   {
+    "seed": 53003,
+    "frags": 3.0,
+    "deaths": 2.0,
+    "switches": 3
+   },
+   {
+    "seed": 53004,
+    "frags": 1.0,
+    "deaths": 1.0,
+    "switches": 0
+   },
+   {
+    "seed": 53005,
+    "frags": 2.0,
+    "deaths": 2.0,
+    "switches": 3
+   },
+   {
+    "seed": 53006,
+    "frags": 7.0,
+    "deaths": 3.0,
+    "switches": 10
+   },
+   {
+    "seed": 53007,
+    "frags": 6.0,
+    "deaths": 2.0,
+    "switches": 11
+   },
+   {
+    "seed": 53008,
+    "frags": 2.0,
+    "deaths": 4.0,
+    "switches": 0
+   },
+   {
+    "seed": 53009,
+    "frags": 4.0,
+    "deaths": 4.0,
+    "switches": 7
+   },
+   {
+    "seed": 53010,
+    "frags": 2.0,
+    "deaths": 3.0,
+    "switches": 3
+   },
+   {
+    "seed": 53011,
+    "frags": 10.0,
+    "deaths": 2.0,
+    "switches": 8
+   },
+   {
+    "seed": 53012,
+    "frags": 2.0,
+    "deaths": 0.0,
+    "switches": 0
+   },
+   {
+    "seed": 53013,
+    "frags": 0.0,
+    "deaths": 1.0,
+    "switches": 4
+   },
+   {
+    "seed": 53014,
+    "frags": 4.0,
+    "deaths": 1.0,
+    "switches": 5
+   },
+   {
+    "seed": 53015,
+    "frags": 7.0,
+    "deaths": 3.0,
+    "switches": 6
+   },
+   {
+    "seed": 53016,
+    "frags": 4.0,
+    "deaths": 3.0,
+    "switches": 3
+   },
+   {
+    "seed": 53017,
+    "frags": 1.0,
+    "deaths": 1.0,
+    "switches": 0
+   },
+   {
+    "seed": 53018,
+    "frags": 2.0,
+    "deaths": 2.0,
+    "switches": 0
+   },
+   {
+    "seed": 53019,
+    "frags": 5.0,
+    "deaths": 2.0,
+    "switches": 4
+   },
+   {
+    "seed": 53020,
+    "frags": 0.0,
+    "deaths": 3.0,
+    "switches": 4
+   },
+   {
+    "seed": 53021,
+    "frags": 4.0,
+    "deaths": 2.0,
+    "switches": 0
+   },
+   {
+    "seed": 53022,
+    "frags": 8.0,
+    "deaths": 4.0,
+    "switches": 18
+   },
+   {
+    "seed": 53023,
+    "frags": 3.0,
+    "deaths": 3.0,
+    "switches": 13
+   }
+  ]
+ }
+}

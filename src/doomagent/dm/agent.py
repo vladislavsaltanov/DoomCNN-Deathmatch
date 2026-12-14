@@ -33,8 +33,10 @@ class DMAgent:
                  plan_noise_std=0.0, collect_diag=False, z_anchor_pull=True, x0_reinject=0.0,
                  retract_target_rms=None, sample_temp=0.0, sample_all_heads=False,
                  branch_off=None, third_off=False, gates_off=True, escape=False, escape_thr=8,
-                 stk_mode='v2_prox', route_off=False, zero_aim_res=False, zero_trk_res=False):
+                 stk_mode='v2_prox', route_off=False, zero_aim_res=False, zero_trk_res=False,
+                 stay_latch_k=0):
         self.model, self.reset_every_step = model.eval(), reset_every_step
+        self.stay_latch_k = int(stay_latch_k)
         self.num_loops, self.zero_plan = num_loops, zero_plan
         self.reset_on_death = reset_on_death
         for attr, val in (
@@ -66,6 +68,8 @@ class DMAgent:
         self.esc_latch_count = 0   # K5: latch events this match
         self.esc_steps = 0         # K5: steps executed under escape substitution
         self._esc_rng = None
+        self._stay_streak = 0
+        self._esc_source = None
         self._sample_gen = torch.Generator(device='cpu').manual_seed(777)
         self.dev = next(model.parameters()).device
         self.reset()
@@ -85,6 +89,8 @@ class DMAgent:
         self._esc_fires = []
         self.esc_latch_count = 0
         self.esc_steps = 0
+        self._stay_streak = 0
+        self._esc_source = None
         self._esc_rng = np.random.default_rng(777)
 
     def escape_stats(self):
@@ -97,12 +103,29 @@ class DMAgent:
             if not self._esc_latched:
                 if _cnt >= self.escape_thr and not any(a[2] > 0 for a in self._esc_fires[-16:]):
                     self._esc_latched = True
+                    self._esc_source = 'stk'
                     self._esc_hold = 0
                     self.esc_latch_count += 1
             else:
                 self._esc_hold += 1
-                if _cnt == 0 or self._esc_hold >= 64:
+                if (self._esc_source == 'stk' and _cnt == 0) or self._esc_hold >= 64:
                     self._esc_latched = False
+                    self._esc_source = None
+
+    def _stay_update(self, policy_act):
+        # STAY-latch (Minimax No2): latch on policy STAY streak (no sensor), fire veto kept.
+        self._stay_streak = self._stay_streak + 1 if int(policy_act[0]) == 0 else 0
+        if not self.escape or not self.stay_latch_k:
+            return
+        if self._esc_latched and self._esc_source == 'stay' and self._stay_streak == 0:
+            self._esc_latched = False
+            self._esc_source = None
+        if (not self._esc_latched and self._stay_streak >= self.stay_latch_k
+                and not any(a[2] > 0 for a in self._esc_fires[-16:])):
+            self._esc_latched = True
+            self._esc_source = 'stay'
+            self._esc_hold = 0
+            self.esc_latch_count += 1
 
     def _esc_apply(self, act):
         if self.escape and self._esc_latched:
@@ -132,6 +155,8 @@ class DMAgent:
             self._esc_latched = False
             self._esc_hold = 0
             self._esc_fires = []
+            self._stay_streak = 0
+            self._esc_source = None
         self.since_reset += 1
         f = torch.from_numpy(np.ascontiguousarray(frames))[None, None].to(self.dev)
         v = torch.as_tensor(np.asarray(vec, np.float32))[None, None].to(self.dev)
@@ -184,6 +209,7 @@ class DMAgent:
                                     only_move_turn=not getattr(self, 'sample_all_heads', False))
         else:
             act = tuple(int(x.argmax()) for x in split_logits(lg))
+        self._stay_update(act)
         act = self._esc_apply(act)
         if getattr(self.model, 'arch', 'dmnet') in ('fastloop', 'corticalloop'):
             self._prev_action = torch.tensor([[act]], device=self.dev, dtype=torch.long)
@@ -194,6 +220,7 @@ class DMAgent:
         logits, feat, hid, z, prev = self._step(frames, vec, first)
         probs = [torch.softmax(lg, 0).cpu().numpy() for lg in split_logits(logits)]
         act = tuple(int(p.argmax()) for p in probs)
+        self._stay_update(act)
         act = self._esc_apply(act)
         if getattr(self.model, 'arch', 'dmnet') in ('fastloop', 'corticalloop'):
             self._prev_action = torch.tensor([[act]], device=self.dev, dtype=torch.long)
@@ -211,7 +238,9 @@ class DMChooser:
                  recall_once=False, zero_aimstrip=False, plan_noise_std=0.0, z_anchor_pull=True,
                  x0_reinject=0.0, retract_target_rms=None, sample_temp=0.0, sample_all_heads=False,
                  branch_off=None, third_off=False, gates_off=True, escape=False, escape_thr=8,
-                 stk_mode='v2_prox', route_off=False, zero_aim_res=False, zero_trk_res=False):
+                 stk_mode='v2_prox', route_off=False, zero_aim_res=False, zero_trk_res=False,
+                 stay_latch_k=0, weapon_rule=False):
+        self.stay_latch_k, self.weapon_rule = int(stay_latch_k), bool(weapon_rule)
         self.stk_mode, self.route_off = stk_mode, bool(route_off)
         self.zero_aim_res, self.zero_trk_res = bool(zero_aim_res), bool(zero_trk_res)
         self.state = {k: v.detach().cpu() for k, v in state.items()}
@@ -268,7 +297,8 @@ class DMChooser:
                                  branch_off=self.branch_off, third_off=self.third_off, gates_off=self.gates_off,
                                  escape=self.escape, escape_thr=self.escape_thr,
                                  stk_mode=self.stk_mode, route_off=self.route_off,
-                                 zero_aim_res=self.zero_aim_res, zero_trk_res=self.zero_trk_res)
+                                 zero_aim_res=self.zero_aim_res, zero_trk_res=self.zero_trk_res,
+                                 stay_latch_k=self.stay_latch_k)
         self.steps += 1
         if not self.keep_trace:
             act = self.agent.act(obs.frames, obs.vec, obs.first)
@@ -278,6 +308,17 @@ class DMChooser:
             if info['h'] is not None:
                 self._h.append(info['h'].astype(np.float16))
             act = info['action']
+        if self.weapon_rule and priv is not None and int(getattr(priv, 'weapon', -1)) == 2 and act[3] == 0:
+            # No1 oracle arm at chooser level (priv available here): pistol in hand, better usable -> switch
+            import math as _math
+            from doomagent.dm.weapons import best_weapon as _bw
+            _vis = [l for l in priv.labels if l.object_name == 'DoomPlayer' and priv.vis_px.get(l.object_id, 0) > 0]
+            _dist = min((_math.hypot(l.x - priv.px, l.y - priv.py) for l in _vis), default=999.0)
+            _best = _bw(priv.owned, priv.slot_ammo, _dist)
+            if _best is not None and int(_best) != 2:
+                act = (act[0], act[1], act[2], 1)
+                if getattr(self.agent, '_prev_action', None) is not None:
+                    self.agent._prev_action[0, 0, 3] = 1
         if self.keep_diag:
             self._diag.append({k: float(v) for k, v in getattr(self.agent.model, 'last_diag', {}).items()
                                if isinstance(v, float)})
