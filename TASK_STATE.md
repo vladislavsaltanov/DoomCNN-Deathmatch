@@ -38,7 +38,7 @@
 
 ## Открытые вопросы / следующее
 1. План масштабирования V7 принят: `reports/dm/V7_scaling_plan_2026-12-14.md` (BC 3–5M сценарно-разнообразный с разморозкой голов → DAgger 3–5M итеративно → PPO 1–5M с progressive unfreezing heads→aim/swa→top backbone, послойный KL-якорь; proximity заморожен). Цена ~3–5 суток.
-2. Сейчас: внешний гейт PPO-301k идёт (MAP01 4.167/0cat — хуже бейзлайна 4.625); затем Shadow-Teacher Split (готов, oracle nav/combat/fire) → запись BC-демо.
+2. Сейчас: PPO-транш 301k **отклонён** (MAP01 −0.46f, MAP31 +1 новая cat) → откат к 602k clean+STAY. Идёт Shadow-Teacher Split (Arm A/B/C, MAP01 и MAP23, 55000+); далее запись BC-демо и новые OBSIDIAN-паки (§4.1 плана).
 3. Отброшено измерением: BC fine-tune от 602k (forgetting −1.5…−2.9f), оружие-правило в комбинации, геометрия P_geo/RF2O.
 
 ## Указатели
