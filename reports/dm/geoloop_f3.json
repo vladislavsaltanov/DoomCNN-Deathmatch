@@ -1,0 +1,17 @@
+{
+ "f3b": {
+  "macro_auc": 0.8132,
+  "pooled_auc": 0.821,
+  "top3_hit": 0.1626,
+  "top3_n": 32631
+ },
+ "f3a": {
+  "mlp_acc": 0.4947,
+  "euclid_acc": 0.5126,
+  "mlp_detour_acc": 0.2485,
+  "euclid_detour_acc": 0.0,
+  "n_eval": 2452,
+  "n_detour": 1195,
+  "note": "dagger map-split only; dump traces carry no goal labels"
+ }
+}

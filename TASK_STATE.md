@@ -33,7 +33,7 @@
 - Фаза 0 код: stk_mode явный, gates_off=True по умолчанию в DMAgent/DMChooser, escape-сброс на респавне + explain-паритет + K5-счётчики, DMChooser route-толерантность, шим eps 0.70, флаги route_off/zero_aim_res/zero_trk_res. Тесты stageA 12 passed.
 - Парный контроль MAP01×48 готов (clean-code 602k): baseline 4.083f/0cat, no_aim_trk 4.000f/0cat (паритет +0.083f парно), K5 latch=0 в обоих. MAP23-пара пропущена (Step A). Дамп — no_aim_trk.
 - Smoke дампа PASS (4/4). Step B готов: 28/30 карт v2 прошли teacher-фильтр (stuck<0.05); первичные 8 OOD = MAP03/04/06/13/14/17/20/24 (5 статических + 3 lifts=0), reserve vault = 20 карт; манифест configs/dm/obsidian_dm_v2.json.
-- Дамп Step C готов (142/142). Фаза 1: **F4-RF2O FAIL** (heldout P0.60/R0.36 при train-fit λ=0; wall-press анатомия не берётся ни одним disp-вариантом; scan-diff pivot P0.87/R0.70@0.12 — ниже баров); **F2-SE2 FAIL** (MAE −3.7% < kill 10%; P_geo flip_open 2.3%). Funnel: узкое место V7 — aim acquisition (2–7% vis-шагов ≤5°) + fire recall. F3a/F3b — в работе; Phase 2 не начинается до таблицы Фазы 1.
+- Дамп Step C готов (142/142). **Фаза 1 таблица: F4 FAIL, F2 FAIL, F3b FAIL, F3a mixed** (detour +24.9pp PASS, overall −1.8pp FAIL). Phase 2 НЕ начата — нужно решение владельца по альтернативам (см. research_log 2026-12-14, итог Фазы 1). Funnel: узкое место V7 — aim acquisition (2–7% vis-шагов ≤5°) + fire recall.
 - Перезаписанные JSON (TRILOOP_H1_report_run3, diag_understanding_probes, TRILOOP_stageA_offline): помечены этим пунктом как исторические, не переименовываются (ссылки в логах).
 
 ## Открытые вопросы / следующее
