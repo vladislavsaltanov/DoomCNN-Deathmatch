@@ -26,13 +26,15 @@ H2_CKPT = 'runs/dm/h2_vision/last.pt'
 H1_CKPT = 'runs/dm/h1_proximity/last.pt'
 
 
-def discover_items():
+def discover_items(roots=None):
     items = []
-    for cache_p in sorted(glob.glob(os.path.join(CACHE_ROOT, '*', 'ep_*.npz'))):
-        ds = os.path.basename(os.path.dirname(cache_p))
-        src = os.path.join(SRC_ROOT, ds, os.path.basename(cache_p))
-        if os.path.exists(src):
-            items.append(dict(npz=src, cache=cache_p, weight=1.0, ds=ds))
+    roots = roots or [(CACHE_ROOT, SRC_ROOT)]
+    for croot, sroot in roots:
+        for cache_p in sorted(glob.glob(os.path.join(croot, '*', 'ep_*.npz'))):
+            ds = os.path.basename(os.path.dirname(cache_p))
+            src = os.path.join(sroot, ds, os.path.basename(cache_p))
+            if os.path.exists(src):
+                items.append(dict(npz=src, cache=cache_p, weight=1.0, ds=ds))
     return items
 
 
@@ -109,6 +111,9 @@ def main():
     ap.add_argument('--route-w', type=float, default=0.0, help='R1 route-loss weight (dir CE + 0.5 dist CE)')
     ap.add_argument('--max-steps', type=int, default=0)
     ap.add_argument('--exclude-ds', default='', help='comma list of cache dirs to exclude (e.g. h2_round0)')
+    ap.add_argument('--extra-cache-root', default='', help='comma list cache_root=src_root pairs, e.g. data/dm_cache_scaling_fp16=data/dm_scaling')
+    ap.add_argument('--unfreeze-heads', action='store_true', help='BC: unfreeze head_move/move_embed/head_turn/head_fire/head_weapon')
+    ap.add_argument('--bc-heads-w', type=float, default=0.0, help='BC loss weight on policy-head CE (move+turn+0.5*(fire+weapon))')
     ap.add_argument('--out', default='runs/dm/triloop_bc')
     ap.add_argument('--report', default='reports/dm/TRILOOP_stageA_offline.json')
     args = ap.parse_args()
@@ -116,7 +121,13 @@ def main():
     torch.manual_seed(0)
     np.random.seed(0)
     dev = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    items = discover_items()
+    roots = [(CACHE_ROOT, SRC_ROOT)]
+    if args.extra_cache_root:
+        for pair in args.extra_cache_root.split(','):
+            if '=' in pair:
+                c, s = pair.split('=', 1)
+                roots.append((c.strip(), s.strip()))
+    items = discover_items(roots)
     if args.exclude_ds:
         _ex = {s.strip() for s in args.exclude_ds.split(',') if s.strip()}
         items = [it for it in items if it['ds'] not in _ex]
@@ -147,6 +158,14 @@ def main():
     model = model.to(dev)
     model.branch_drop_p = float(args.branch_drop_p)
     frozen = model.freeze_system1()
+    if args.unfreeze_heads:
+        for nm in ('head_move', 'move_embed', 'head_turn', 'head_fire', 'head_weapon'):
+            mod = getattr(model, nm, None)
+            if mod is not None:
+                mod.requires_grad_(True)
+        print('unfroze action heads for BC', flush=True)
+    if args.bc_heads_w > 0:
+        model.route_off = True  # BC head CE: no route conditioning path
     for p in model.proximity.parameters():
         p.requires_grad = False
     heads = Stage3Heads(d_loop=D_LOOP).to(dev)
@@ -214,6 +233,23 @@ def main():
                 b_dev['sample_weight'] = b_dev['sample_weight'] * (
                     1.0 + (args.stuck_weight - 1.0) * b_dev['pos_stuck'].float())
             loss, met = compute_stage3_loss(model, heads, h_s1, p_pre, b_dev, cfg, rng=s1_rng)
+            if args.bc_heads_w > 0:
+                lg_h = model.decode_logits(h_s1.float(), p_pre=p_pre, zero_plan=False)
+                tgt = b_dev['action'].long()
+                w_h = b_dev['sample_weight'].float() * b_dev['valid'].float()
+                if args.stuck_weight != 1.0 and 'pos_stuck' in b_dev:
+                    w_h = w_h * (1.0 + (args.stuck_weight - 1.0) * b_dev['pos_stuck'].float())
+                ce_m = F.cross_entropy(lg_h[..., :9].reshape(-1, 9), tgt[..., 0].reshape(-1),
+                                       reduction='none', label_smoothing=0.02)
+                ce_t = F.cross_entropy(lg_h[..., 9:24].reshape(-1, 15), tgt[..., 1].reshape(-1),
+                                       reduction='none', label_smoothing=0.02)
+                ce_f = F.cross_entropy(lg_h[..., 24:26].reshape(-1, 2), tgt[..., 2].reshape(-1),
+                                       reduction='none')
+                ce_w = F.cross_entropy(lg_h[..., 26:28].reshape(-1, 2), tgt[..., 3].reshape(-1),
+                                       reduction='none')
+                hl = (((ce_m + ce_t) + 0.5 * (ce_f + ce_w)) * w_h.reshape(-1)).sum() / w_h.sum().clamp_min(1.0)
+                loss = loss + args.bc_heads_w * hl
+                met['bc_heads'] = float(hl.detach())
             _kv, _kp = model.loop._last_branch_mask
             wl, divv = walk_loss(model.last_p_pre_all, b_dev, _kv, _kp)
             loss = loss + wl
@@ -247,7 +283,7 @@ def main():
             torch.nn.utils.clip_grad_norm_(params, cfg.clip_grad)
             opt.step(); sched.step(); opt.zero_grad(set_to_none=True)
         print(f"epoch {ep} " + ' '.join(f'{k}={v/max(steps,1):.3f}' for k, v in
-              sorted(sums.items()) if k in ('bc_nav', 'walk', 'hinge', 'bc', 'ttt')) +
+              sorted(sums.items()) if k in ('bc_nav', 'bc_heads', 'walk', 'hinge', 'bc', 'ttt')) +
               f" steps={steps} t={time.time()-t0:.0f}s", flush=True)
         torch.save(dict(state=model.state_dict(), memory=True, walk_heads=walk.state_dict(),
                         config=vars(args), epoch=ep), os.path.join(args.out, 'last.pt'))
