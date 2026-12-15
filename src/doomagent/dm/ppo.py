@@ -1118,6 +1118,7 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
                 save_model(model, os.path.join(out, 'latest.pt'))
             if step - last_ckpt >= pc.ckpt_every or step >= pc.steps:
                 save_state()
+                save_model(model, os.path.join(out, f'step_{step // 1000:05d}k.pt'))
                 last_ckpt = step
     finally:
         col.close()
