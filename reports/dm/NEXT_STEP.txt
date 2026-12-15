@@ -1,3 +1,4 @@
-ДЕЛИВЕРАБЛ: runs/dm/triloop_ppo/step_00204k.pt + clean-code + escape + STAY-latch k=12 + osc_latch_k=24 (--mode stay_latch_osc). Rollback: step_00602k.pt (clean+stay_latch). Fallback-режим: --mode stay_latch.
-Итог: 59000+ парно baseline 4.597 vs 3.792 = +0.806f, 0 новых cat (base cat 59013 устранена), MAP01 4.625/MAP23 5.333/MAP31 3.833; E0-clean 80000+ 8×24=192 pooled 4.333f / 0 cat vs base 3.958f/1cat = +0.375f (CI95 [−0.005,+0.755]), stuck 1.38% vs 2.36%; cat 80010 снята osc_latch (2f/52.4% → 6f/2.96%), base cat 80006 тоже снята. MAP17 на свежих 59300+ 4.833 vs base 3.833 = +1.000f.
-Осталось: reserve vault 20 карт (WADS-маппинг готов, 20×24 батчами ~1.5–2 ч) и E0-clean 102k не проверялись; опционально tranche 2 от 204k с сильным KL/низким lr и/или заморозкой fire/weapon-голов.
+Цель владельца: уровень учителя ±10%, желательно выше. E0-clean v2 primary teacher mean 7.25f → цель 6.53–7.98f (сейчас 204k+osc 4.333f). План зафиксирован: reports/dm/V7_phase2_plan_2026-12-15.md.
+Сейчас идёт Stage 0.1: paired baseline 204k + stay_latch_osc на свежих 59400+ (MAP01/23/31×24), результатов пока нет.
+Далее: 0.2 mini-DAgger probe (2–3 карты, learnability/GO), 0.3 два 50k PPO-пилота от 204k (A nav_heads S2 frozen lr 2e-5; B nav_heads+S2 safe lr 1e-5; ANCHOR к 204k β 0.05→0.02/45k, shaping как в tranche 1), гейт 59400+ парно к 204k, только после PASS — Stage 1 масштаб 300k–1M и затем финал.
+Деливерабл: runs/dm/triloop_ppo/step_00204k.pt + clean-code + escape + stay_latch_osc; rollback step_00602k.pt.
