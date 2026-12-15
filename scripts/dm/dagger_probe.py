@@ -88,7 +88,7 @@ def main():
                     continue
                 if np.hypot(*(pose[t, :2] - pose[t - 17, :2])) < 32.0:
                     stuck_flag[t] = True
-            preds = np.zeros((T, 28), np.int64)
+            preds = np.zeros((T, 4), np.int64)
             st = None
             for start in range(0, T, seg):
                 e = min(start + seg, T)
@@ -112,7 +112,11 @@ def main():
                     collect_diag=False, prox=(pdd, pcc))
                 st = st.detach()
                 lg = model.decode_logits(hh, p_pre=p_pre, zero_plan=False)
-                preds[start:e] = lg[0, :n].argmax(-1).cpu().numpy()
+                lg_np = lg[0, :n].cpu().numpy()
+                preds[start:e, 0] = lg_np[:, :9].argmax(-1)
+                preds[start:e, 1] = lg_np[:, 9:24].argmax(-1)
+                preds[start:e, 2] = lg_np[:, 24:26].argmax(-1)
+                preds[start:e, 3] = lg_np[:, 26:28].argmax(-1)
             pm, pt, pf, pw = preds[:, 0], preds[:, 1], preds[:, 2], preds[:, 3]
             tm, tt, tf, tw = teacher[:, 0], teacher[:, 1], teacher[:, 2], teacher[:, 3]
             for name, sel in [(None, np.ones(T, bool))] + [(MODES[i], modes == i) for i in range(len(MODES))]:
