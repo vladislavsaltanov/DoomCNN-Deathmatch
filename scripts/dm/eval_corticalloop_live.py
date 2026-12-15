@@ -40,8 +40,11 @@ MODES = {'baseline': {}, 'zero_plan': dict(zero_plan=True), 'freeze_memory': dic
          'oracle_blind_nav': dict(oracle='blind_nav')}
 _WAD = 'data/dm/obsidian_dm_v1.wad'
 WADS = {m: _WAD for m in ('map01', 'map02', 'map17', 'map23', 'map27', 'map31')}
-WADS.update({f'v2{m}': ('data/dm/obsidian_dm_v2.wad', m) for m in
-             ('map03', 'map04', 'map06', 'map13', 'map14', 'map17', 'map20', 'map24')})  # E0-clean primary
+# v2 primary 8 + reserve vault 20 (configs/dm/obsidian_dm_v2.json)
+_V2_MAPS = ('map03', 'map04', 'map06', 'map13', 'map14', 'map17', 'map20', 'map24',
+            'map01', 'map07', 'map08', 'map09', 'map10', 'map11', 'map12', 'map15', 'map16', 'map18',
+            'map19', 'map21', 'map23', 'map25', 'map26', 'map27', 'map28', 'map29', 'map31', 'map32')
+WADS.update({f'v2{m}': ('data/dm/obsidian_dm_v2.wad', m) for m in _V2_MAPS})
 
 
 class DiagChooser(DMChooser):
