@@ -80,6 +80,10 @@ class PPOCfg:
     xray_every: int = 0          # write xray_latest.* every N updates for scripts/dm/xray_server.py --mode watch
     cuda_graph: bool = True      # CorticalLoop T=1 CUDA Graph rollout (disable with --no-cuda-graph)
     freeze_system1: bool = False  # CorticalLoop: freeze System 1 in PPO (Stage 4 start from BC)
+    unfreeze_s1: str = ''        # CorticalLoop: partial unfreeze of S1: heads | heads_aim | heads_aim_swa | backbone
+    unfreeze_s2: bool = False    # with unfreeze_s1: also unfreeze System 2 modules (loop/mem/w_nav/...)
+    cluster_bonus: float = 0.0   # count-based cluster novelty bonus (Just Cluster It / ViZDoom), reward coef
+    cluster_k: int = 128         # max cluster centers for cluster_bonus
     freeze_parent: bool = False  # CorticalLoop tracker stage 2: train only trk_res + value_head
     plan_gate_lr_mult: float = 50.0  # the plan valve gets its own Adam group at lr * this
     max_grad: float = 0.5
@@ -311,12 +315,96 @@ def sample_rollout_actions(logits, temp=1.0, need_switch=None, min_switch_p=0.0)
     return action, lp
 
 
+PARTIAL_UNFREEZE_S1 = {
+    'heads': ('head_move', 'move_embed', 'head_turn', 'head_fire', 'head_weapon'),
+    'heads_aim': ('head_move', 'move_embed', 'head_turn', 'head_fire', 'head_weapon', 'aim_strip'),
+    'heads_aim_swa': ('head_move', 'move_embed', 'head_turn', 'head_fire', 'head_weapon', 'aim_strip', 'swa'),
+    'backbone': ('head_move', 'move_embed', 'head_turn', 'head_fire', 'head_weapon', 'aim_strip', 'swa', 'backbone'),
+}
+S2_PREFIXES = ('z_adapt.', 'mem.', 'mem_p.', 'loop.', 'w_nav.', 'prox_desc.', 'prox_in.', 'prox_out.',
+               'prox_bearing_emb.', 'prox_log_', 'pass_coefs', 'route_', 'trk_', 'aim_res.')
+
+
+def partial_unfreeze_system1(model, mode, unfreeze_s2=False):
+    """Freeze everything, then unfreeze selected S1 modules (+ value_head, optional S2)."""
+    if mode not in PARTIAL_UNFREEZE_S1:
+        raise ValueError(f'unknown unfreeze_s1 mode: {mode!r}')
+    for p in model.parameters():
+        p.requires_grad_(False)
+    names = PARTIAL_UNFREEZE_S1[mode]
+    for nm in names:
+        mod = getattr(model, nm, None)
+        if mod is not None:
+            mod.requires_grad_(True)
+    if hasattr(model, 'value_head'):
+        model.value_head.requires_grad_(True)
+    if unfreeze_s2:
+        for nm, p in model.named_parameters():
+            if nm.startswith(S2_PREFIXES):
+                p.requires_grad_(True)
+    n_train = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    n_all = sum(p.numel() for p in model.parameters())
+    print(f'partial_unfreeze_s1({mode}, s2={unfreeze_s2}): trainable {n_train}/{n_all}', flush=True)
+    return names
+
+
+class ClusterNovelty:
+    """Count-based cluster novelty (inspired by Just Cluster It, arXiv:2402.03138 — evaluated on ViZDoom).
+    Features: 8x8 mean-pooled grayscale frame, standardized per frame; online centers with
+    global + episodic pseudo-count bonuses."""
+
+    def __init__(self, k=128, create_dist=0.9, feature_dim=64):
+        self.k, self.create_dist, self.dim = int(k), float(create_dist), int(feature_dim)
+        self.centers = None
+        self.counts = None
+        self.ep_counts = None
+
+    @staticmethod
+    def _feat(frames):
+        x = frames.astype(np.float32).reshape(-1, 8, 30, 8, 40).mean(axis=(2, 4)).reshape(frames.shape[0], -1)
+        x -= x.mean(1, keepdims=True)
+        x /= (x.std(1, keepdims=True) + 1e-3)
+        return x
+
+    def step(self, frames, first):
+        x = self._feat(frames)
+        n = x.shape[0]
+        if self.centers is None:
+            self.centers = np.zeros((0, self.dim), dtype=np.float32)
+            self.counts = np.zeros(0, dtype=np.float32)
+            self.ep_counts = [dict() for _ in range(n)]
+        out = np.zeros(n, dtype=np.float32)
+        for i in range(n):
+            if bool(first[i]):
+                self.ep_counts[i] = {}
+            if len(self.centers) == 0:
+                self.centers = np.vstack([self.centers, x[i:i + 1]])
+                self.counts = np.append(self.counts, 0.0)
+                c = 0
+            else:
+                dists = np.linalg.norm(self.centers - x[i], axis=1)
+                c = int(np.argmin(dists))
+                if dists[c] > self.create_dist and len(self.centers) < self.k:
+                    self.centers = np.vstack([self.centers, x[i:i + 1]])
+                    self.counts = np.append(self.counts, 0.0)
+                    c = len(self.centers) - 1
+                else:
+                    self.counts[c] += 1.0
+                    self.centers[c] += 0.01 * (x[i] - self.centers[c])
+            ec = self.ep_counts[i].get(c, 0) + 1
+            self.ep_counts[i][c] = ec
+            out[i] = 1.0 / np.sqrt(1.0 + self.counts[c]) + 0.5 / np.sqrt(1.0 + ec)
+        return out
+
+
 class Collector:
     # plays rollouts: the policy acts on every env at once on the device; keeps every env's frame stack and GRU
     # state across rollouts
     def __init__(self, envs, n, cfg, dev, memory, temp=1.0, min_switch_p=0.0,
-                 use_cuda_graph=True, num_loops=4):
+                 use_cuda_graph=True, num_loops=4, cluster_novelty=None, cluster_bonus=0.0):
         self.envs, self.n, self.cfg, self.dev, self.memory, self.temp = envs, n, cfg, dev, memory, temp
+        self.cluster_novelty = cluster_novelty
+        self.cluster_bonus = float(cluster_bonus)
         self.min_switch_p = float(min_switch_p)
         self.use_cuda_graph = bool(use_cuda_graph)
         self.num_loops = int(num_loops)
@@ -422,7 +510,10 @@ class Collector:
             rec['policy_logp'].append(pol_lp_cpu.numpy())
             rec['value'].append(val.squeeze(-1).numpy())
             rec['parts'].append(parts)
-            rec['reward'].append(parts @ w)
+            r_step = parts @ w
+            if self.cluster_novelty is not None and self.cluster_bonus > 0.0:
+                r_step = r_step + self.cluster_bonus * self.cluster_novelty.step(fr_np[:, 0], first_np)
+            rec['reward'].append(r_step)
             rec['done'].append(np.array([r['done'] for r in nxt], np.float32))
             self.matches += [r['match'] for r in nxt if r['match'] is not None]
             prev_act_cpu = action_cpu
@@ -897,7 +988,9 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         prior.requires_grad_(False)
         if hasattr(prior, 'num_loops_eval'):
             prior.num_loops_eval = pc.num_loops
-    if pc.freeze_system1 and hasattr(model, 'freeze_system1'):
+    if pc.unfreeze_s1:
+        partial_unfreeze_system1(model, pc.unfreeze_s1, unfreeze_s2=pc.unfreeze_s2)
+    elif pc.freeze_system1 and hasattr(model, 'freeze_system1'):
         frozen_names = model.freeze_system1()
         n_train = sum(p.numel() for p in model.parameters() if p.requires_grad)
         n_all = sum(p.numel() for p in model.parameters())
@@ -979,9 +1072,13 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
     envs = envs or ProcEnvs(pc.n_envs, replace(cfg, cheats=pc.warp_p > 0), variants, RL_SEEDS, pc.seed + step,
                             pc.base_share, live, pc.warp_p, map_pose=not pc.no_map_pose,
                             region_once=pc.region_once, medkit_search_w=pc.medkit_search_w)
+    novelty = ClusterNovelty(k=pc.cluster_k) if pc.cluster_bonus > 0.0 else None
+    if novelty is not None:
+        print(f'cluster_novelty: k={pc.cluster_k} coef={pc.cluster_bonus}', flush=True)
     col = Collector(envs, pc.n_envs, cfg, dev, model.memory, pc.temp,
                     min_switch_p=0.20 if pc.weapon_switch_w > 0.0 else 0.0,
-                    use_cuda_graph=pc.cuda_graph, num_loops=pc.num_loops)
+                    use_cuda_graph=pc.cuda_graph, num_loops=pc.num_loops,
+                    cluster_novelty=novelty, cluster_bonus=pc.cluster_bonus)
     demo = demo_batches(list(pc.demo_dirs), cfg, pc.demo_windows, dev) if pc.demo_dirs else None
     t_start, s_start = time.time(), step
     try:

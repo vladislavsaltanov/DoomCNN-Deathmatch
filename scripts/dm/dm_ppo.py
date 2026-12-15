@@ -34,6 +34,12 @@ if __name__ == '__main__':
     ap.add_argument('--xray-every', type=int, help='write xray_latest.* every N updates for the X-Ray server')
     ap.add_argument('--no-cuda-graph', action='store_true', help='disable CorticalLoop T=1 CUDA Graph (eager fallback)')
     ap.add_argument('--freeze-system1', action='store_true', help='CorticalLoop: freeze System 1 in PPO')
+    ap.add_argument('--unfreeze-s1', choices=['', 'heads', 'heads_aim', 'heads_aim_swa', 'backbone'], default='',
+                    help='CorticalLoop: partial S1 unfreeze (freezes all else except value_head; heads=5 action heads)')
+    ap.add_argument('--unfreeze-s2', action='store_true', help='with --unfreeze-s1: also train System 2 modules')
+    ap.add_argument('--cluster-bonus', type=float, default=0.0,
+                    help='count-based cluster novelty reward coef (Just Cluster It / ViZDoom)')
+    ap.add_argument('--cluster-k', type=int, default=128, help='max cluster centers for cluster bonus')
     ap.add_argument('--freeze-parent', action='store_true', help='CorticalLoop tracker: train only trk_res + value_head')
     ap.add_argument('--d-fast', type=int, default=None, help='FastLoop memory width (default: from --init or 64)')
     ap.add_argument('--maps', nargs='+', help='train/val map mix (e.g. map02 map03 map04; map05 forbidden)')
@@ -70,6 +76,8 @@ if __name__ == '__main__':
     pc = replace(pc, **{k: getattr(a, k) for k in num if getattr(a, k) is not None},
                  demo_dirs=tuple(a.demo), no_map_pose=a.no_map_pose, region_once=a.region_once,
                  no_plan_bias=a.no_plan_bias, cuda_graph=not a.no_cuda_graph, freeze_system1=a.freeze_system1,
+                 unfreeze_s1=a.unfreeze_s1, unfreeze_s2=a.unfreeze_s2,
+                 cluster_bonus=float(a.cluster_bonus), cluster_k=int(a.cluster_k),
                  freeze_parent=a.freeze_parent,
                  **{k: getattr(a, k) for k in ('plan_var_w', 'plan_var_gamma', 'plan_dc_w', 'xray_every')
                     if getattr(a, k) is not None})
@@ -78,14 +86,22 @@ if __name__ == '__main__':
 
         from doomagent.variants import Variant
         md = json.load(open(a.maps_file))
-        wad = md['pwad']
+        if 'packs' in md:  # multi-WAD train-only manifest (configs/dm/train_packs.json)
+            variants = []
+            for pk in md['packs']:
+                ds, wad = pk['prefix'], pk['pwad']
+                variants += [Variant(f'{ds}_{m.lower()}', pwads=(wad,), split='train', kind='map', doom_map=m.lower())
+                             for m in pk['maps']]
+            plan_variants = []
+        else:
+            wad = md['pwad']
 
-        def obs_variants(names):
-            return [Variant('obs_' + m.lower(), pwads=(wad,), split='train', kind='map', doom_map=m.lower())
-                    for m in names]
+            def obs_variants(names):
+                return [Variant('obs_' + m.lower(), pwads=(wad,), split='train', kind='map', doom_map=m.lower())
+                        for m in names]
 
-        variants = obs_variants(md['maps']['train'])
-        plan_variants = obs_variants(md['maps']['val_ood'])
+            variants = obs_variants(md['maps']['train'])
+            plan_variants = obs_variants(md['maps']['val_ood'])
     else:
         variants = map_variants(a.maps, a.pwad) if a.maps else None
         plan_variants = variants
