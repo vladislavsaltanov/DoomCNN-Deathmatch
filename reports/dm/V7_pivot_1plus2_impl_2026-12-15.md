@@ -65,3 +65,16 @@ Deliverable fallback stays `runs/dm/triloop_ppo/step_00602k.pt` + clean-code (`g
   temp 0.5, n_envs 16, horizon 256, lr ~3e-5, ent 0.002, `--no-eval`, `--region-once`;
   gates 59000+/59100+/59200+ and E0-clean 80000+; kill on new cats, MAP01 < base−0.3f,
   hits/shot drop >15–20%, entropy collapse/NaN, or K5 latch explosion.
+
+## Commands used / prepared (2026-12-15)
+
+- Adapter offline training (132 eps subset shown; full run same without `--limit`):
+  `python -u scripts/dm/train_spatial_adapter.py --map-init runs/dm/spatial_memory/last.pt --limit 132 --epochs 2 --bs 8 --seg-len 128 --lr 3e-4`
+  → `runs/dm/spatial_adapter/last.pt`, `reports/dm/spatial_adapter_offline.json`.
+- Fresh paired gate (both checkpoints on same seed block 57100+):
+  `python -u scripts/dm/par_eval.py --ckpt <ckpt> --mode stay_latch --map map01 --seed-start 57100 --n 24 --chunks 3 --escape --out reports/dm/geoloop_<tag>_57100_map01_24.json`
+  (repeat for map23/map31; baseline tag `base57100`, adapter tag `spadapter_57100`).
+- PPO smoke (before tranche 1, validate flags end-to-end):
+  `python -u scripts/dm/dm_ppo.py --init runs/dm/triloop_ppo/step_00602k.pt --out runs/dm/_ppo_smoke --steps 256 --n-envs 2 --horizon 32 --warmup 64 --temp 0.5 --no-eval --maps-file configs/dm/train_packs.json --collector-seed 100000 --unfreeze-s1 heads --unfreeze-s2 --cluster-bonus 0.01 --cluster-k 128 --reward explore=0.05 --reward region=0.05 --reward item=0.03 --reward weapon=0.10 --region-once --prior 0.05 --prior-end 0.01 --prior-steps 150000`.
+- PPO tranche 1 (after smoke + adapter gate; init adapter if pass else 602k):
+  same flags with `--steps 300000 --n-envs 16 --horizon 256 --warmup 25000 --lr 3e-5 --ent 0.002 --ckpt-every 100000 --eval-every 1000000 --latest-every 25000 --out runs/dm/ppo_v7_t1` (no `--no-eval`? keep `--no-eval` per plan; gates via par_eval 59000+/59100+/59200+).
