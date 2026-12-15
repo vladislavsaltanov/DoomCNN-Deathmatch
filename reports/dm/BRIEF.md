@@ -1,19 +1,19 @@
-🧭 КРАТКО О ПРОЕКТЕ · 15.12.2026, 14:30
+🧭 КРАТКО О ПРОЕКТЕ · 15.12.2026, 19:20
 
-✅ РЕШЕНИЕ ВЛАДЕЛЬЦА B: НОВЫЙ ОСНОВНОЙ ДЕЛИВЕРАБЛ — PPO 204k
-• Канонический путь: `runs/dm/triloop_ppo/step_00204k.pt` (копия `runs/dm/ppo_v7_t1/step_00204k.pt`, sha256 BF8AA6DE…D6D2CA; проверен load_model: spatial_map_on=True, 3.39M параметров).
-• Режим деплоя без изменений: clean-code (`gates_off=True`), escape ON, STAY-latch k=12 (`--mode stay_latch`).
-• Rollback/fallback сохранён: `runs/dm/triloop_ppo/step_00602k.pt` (E0-clean 3.958f, 1/192 cat; свежие 54000+ MAP01/23/31 0 cat).
+✅ ДЕЛИВЕРАБЛ: 204k + `stay_latch_osc`
+• Чекпоинт: `runs/dm/triloop_ppo/step_00204k.pt` (sha256 BF8AA6DE…D6D2CA, spatial_map_on=True, 3.39M параметров; копия runs/dm/ppo_v7_t1/step_00204k.pt).
+• Штатный режим деплоя: clean-code (`gates_off=True`), escape ON, STAY-latch k=12 + **osc_latch_k=24** (`--mode stay_latch_osc`). Старый `--mode stay_latch` — fallback-режим; `runs/dm/triloop_ppo/step_00602k.pt` — rollback-чекпоинт.
+• Зачем osc_latch: cat 80010 на v2map06 была аттрактором «strafe_left/right + turn=0 + непрерывный fire»; STAY/stk-триггеры не ловились, fire-вето блокировало latch. Новый триггер ловит 24 шага подряд только lateral-strafe с turn=0 и обоими направлениями; на 80010 204k: было 2f/stuck 52.4%/0 latch → стало 6f/stuck 2.96%/1 latch (8 шагов).
 
-📊 МЕТРИКИ 204k
-• Свежий парный гейт 59000+ (MAP01/23/31×24): pooled **4.597 vs baseline 3.792 = +0.806f**; MAP01 4.542/0cat (=base), MAP23 5.417/0cat (+1.458), MAP31 3.833/0cat (+0.958 vs base 2.875/1cat[59013]); 0 новых cat/bad30.
-• E0-clean 80000+ (v2 primary 8×24=192): pooled **4.276 vs 3.958 = +0.318f** (CI95 пер-матч [−0.07,+0.70]); cat 1/192 у обоих: старая 80006 (MAP20) устранена, новая 80010 (MAP06, stuck 52.4%, 2 фрага, kd 0.25); MAP17 −0.833; pooled stuck лучше (1.71% vs 2.36%).
-• Известные риски: новая редкая cat 80010, MAP17 −0.833, hits/shot MAP01 −22.5% при равных фрагах.
+📊 ИТОГОВЫЕ ЖИВЫЕ ГЕЙТЫ (204k + stay_latch_osc)
+• Свежий парный гейт 59000+ (MAP01/23/31×24, stay_latch+escape): MAP01 4.625/0cat, MAP23 5.333/0cat, MAP31 3.833/0cat; pooled **4.597 vs baseline 602k 3.792 = +0.806f**, 0 новых cat (у 602k 1cat 59013 на MAP31 устранена). Старый режим stay_latch на тех же сидах: pooled 4.597 (идентично), т.е. osc_latch регрессии не дал.
+• E0-clean 80000+ (v2 primary 8×24=192): pooled **4.333f, 0 cat / 0 bad30** vs baseline 602k 3.958f / 1cat [80006] → **+0.375f** (CI95 пер-матч [−0.005,+0.755]), pooled stuck 1.38% vs 2.36%. По картам (osc vs 602k): map03 4.500 vs 3.292 (+1.208), map04 3.750 vs 3.583 (+0.167), map06 5.333 vs 4.708 (+0.625), map13 5.208 vs 4.125 (+1.083), map14 4.542 vs 3.958 (+0.583), map17 3.625 vs 4.375 (−0.750), map20 2.167 vs 2.208 (−0.042), map24 5.542 vs 5.417 (+0.125).
+• MAP17 на независимых свежих 59300+×24: 204k old stay_latch 4.833 vs base 3.833 = **+1.000f**, 0 cat у обоих → минус на E0-clean блоке 80000+ был шумом 24 сидов, не регрессией.
+• Красные флаги: hits/shot на MAP01 59000 0.486 vs 0.600 (−19%, в пределах kill-порога −20% с osc); E0-clean CI95 едва пересекает 0.
 
-🧪 ИСТОРИЯ
-• 102k (pooled 4.361 на 59000+, +0.569) — отклонён в пользу 204k; 303k — FAIL на 59200+ MAP01 (3.792 vs 4.792) из-за роста prior_kl до 0.093; spatial adapter и BC 1b — FAIL/откат.
+❌ ОТКАЧЕНО РАНЕЕ
+• PPO 303k — FAIL на 59200+ MAP01 (3.792 vs 4.792, −1.0f; prior_kl 0.093); 102k — хуже 204k (pooled 4.361 на 59000+); spatial adapter — live FAIL (57100+ MAP01 2.208 vs 4.167); BC 1b — FAIL на 3 картах 57000+.
 
-🎯 ЧТО ДАЛЬШЕ (предложение)
-• Быстро разобрать cat 80010 (переигровка seed: STAY-latch/escape/причина) и проверить MAP17 на дополнительных свежих сидах.
-• Финализировать reserve vault 20 карт: расширить WADS-маппинг в eval_corticalloop_live.py для v2 reserve и прогнать 20×24=480 матчей батчами (это финальная честная OOD-проверка; не запускалась).
-• Опционально tranche 2 от 204k с более сильным KL-якорем/низким lr, если захотим дожать фраги без деградации 303k.
+🎯 ОСТАЛОСЬ / ДАЛЬШЕ
+• Не проверялось: reserve vault 20 карт (маппинг v2map01..32 в eval_corticalloop_live.py готов, коммит c249500; прогон 20×24 батчами ~1.5–2 ч) и E0-clean на 102k.
+• Опционально: tranche 2 от 204k с более сильным KL-якорем/низким lr и/или заморозкой fire/weapon-голов для возврата hits/shot на MAP01; либо остановиться на текущем деливерабле.
