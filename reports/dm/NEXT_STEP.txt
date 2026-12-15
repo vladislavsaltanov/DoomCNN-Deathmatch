@@ -1,6 +1,7 @@
 Цель владельца: уровень учителя ±10%, желательно выше. E0-clean v2 primary teacher mean 7.25f → цель 6.53–7.98f (сейчас 204k+osc 4.333f). План зафиксирован: reports/dm/V7_phase2_plan_2026-12-15.md.
 Stage 0.1 done: paired baseline 204k+osc на свежих 59400+ (MAP01 4.458, MAP23 5.208, MAP31 4.125) pooled 4.597f, 0 cat.
 Stage 0.2 done: mini-DAgger probe NO-GO (согласие с teacher move 0.240/turn 0.241; полный teacher-DAgger не запускаем).
-Сейчас идёт Stage 0.3 Pilot A: 50k шагов от 204k, --unfreeze-s1 nav_heads (S2 заморожена, trainable 10 521), lr 2e-5, ANCHOR к 204k β 0.05→0.02/45k, shaping tranche1 + cluster 0.01, 110 train-карт, seeds 100000+, --no-eval, ckpt 25k. Результатов пока нет.
-Далее: гейт Pilot A на 59400+ парно к 204k (PASS ≥+0.20f, 0 новых cat, hits/shot ≥204k−10%, ни одна карта <204k−0.3f; abort prior_kl>0.05/early_stop/NaN/регрессия), затем Pilot B (nav_heads+S2 safe, lr 1e-5, 50k); только после PASS — Stage 1 масштаб 300k–1M.
+Stage 0.3 Pilot A FAIL на 59400+: MAP01 4.625/0cat, MAP23 4.250/0cat (−0.958), MAP31 3.875/0cat → pooled 4.250 vs 4.597 (−0.347f), 0 новых cat; нарушены pooled≥+0.20 и MAP23<−0.3 → отклонён.
+Сейчас идёт Stage 0.3 Pilot B: 50k шагов от 204k, --unfreeze-s1 nav_heads --unfreeze-s2 (trainable 1 100 555), lr 1e-5, ANCHOR к 204k β 0.05→0.02/45k, shaping tranche1 + cluster 0.01, 110 train-карт, seeds 100000+, --no-eval, ckpt 25k. Результатов пока нет.
+Далее: гейт Pilot B на 59400+ парно к 204k (PASS ≥+0.20f, 0 новых cat, hits/shot ≥204k−10%, ни одна карта <204k−0.3f); при FAIL — LoRA r=8 на swa q/v + aim_strip conv или forced exploration/warp, без масштаба.
 Деливерабл: runs/dm/triloop_ppo/step_00204k.pt + clean-code + escape + stay_latch_osc; rollback step_00602k.pt.
