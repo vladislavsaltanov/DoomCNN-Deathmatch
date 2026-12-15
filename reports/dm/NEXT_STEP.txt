@@ -1,4 +1,4 @@
-Идёт/запускается: exploration-PPO транш 1 (300k, init runs/dm/triloop_602k_map_init.pt, --unfreeze-s1 heads --unfreeze-s2, ANCHOR KL 0.05→0.01/150k, shaping explore/region/item/weapon + cluster 0.01, 110 train-карт, seeds 100000+, --no-eval).
-Итог проверок: spatial adapter — offline PASS (nav CE 3.42→2.59), live 57100+ MAP01 FAIL (2.208f/0cat vs baseline 4.167f/0cat) → откат; BC 1b ep0 FAIL на всех 3 картах → ветка закрыта.
-Далее: гейты PPO по чекпоинтам ~102k (59000+), ~205k (59100+), ~303k (59200+) — MAP01/23/31×24 против 602k; при PASS — E0-clean 80000+ и reserve vault.
-Fallback 602k clean+STAY не тронут.
+Идёт: exploration-PPO транш 1 возобновлён с 102400 до 303104 (state.pt 102400, init triloop_602k_map_init.pt, heads+S2+map_mem, ANCHOR KL 0.05→0.01/150k, shaping explore/region/item/weapon + cluster 0.01, 110 train-карт, seeds 100000+, --no-eval).
+PPO 102k гейт 59000+ (3 карты ×24, парно baseline 602k): MAP01 5.125/0cat vs 4.542 (+0.583), MAP23 4.542/0cat vs 3.958 (+0.583), MAP31 3.417/0cat vs 2.875/1cat (+0.542); pooled 4.361 vs 3.792 = +0.569f, 0 новых cat. Red flag: hits/shot −23%/−26% на MAP01/23 (kill-порог −20%) при росте фрагов/kd — продолжить с контролем.
+Далее: чекпоинт ~204k → гейт 59100+; финал ~303k → гейт 59200+; затем E0-clean 80000+ на выбранном чекпоинте и reserve vault.
+Откачено: spatial adapter (live 57100+ MAP01 2.208 vs 4.167), BC 1b (FAIL на 3 картах). Fallback 602k clean+STAY не тронут.
