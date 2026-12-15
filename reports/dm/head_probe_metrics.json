@@ -1,0 +1,57 @@
+{
+ "n_eps": 4068,
+ "steps": 4267096,
+ "move_acc": 0.823,
+ "turn_acc": 0.4957,
+ "fire_acc": 0.9464,
+ "weapon_acc": 0.9864,
+ "fire_overall": {
+  "precision": 0.8514,
+  "recall": 0.8857,
+  "f1": 0.8682,
+  "pred": 885649,
+  "true": 851294
+ },
+ "fire_combat": {
+  "precision": 0.9335,
+  "recall": 0.8857,
+  "f1": 0.909,
+  "pred": 807711,
+  "true": 851294
+ },
+ "weapon_switch": {
+  "precision": 0.8364,
+  "recall": 0.7525,
+  "f1": 0.7922,
+  "pred": 132292,
+  "true": 147043
+ },
+ "weapon_pred_rate": 0.031,
+ "per_mode": {
+  "combat": {
+   "n": 1687732,
+   "move_acc": 0.8198,
+   "turn_acc": 0.7002
+  },
+  "chase": {
+   "n": 394195,
+   "move_acc": 0.8313,
+   "turn_acc": 0.3147
+  },
+  "gear": {
+   "n": 1024474,
+   "move_acc": 0.8033,
+   "turn_acc": 0.3815
+  },
+  "items": {
+   "n": 285758,
+   "move_acc": 0.8068,
+   "turn_acc": 0.3757
+  },
+  "patrol": {
+   "n": 874937,
+   "move_acc": 0.854,
+   "turn_acc": 0.3557
+  }
+ }
+}
