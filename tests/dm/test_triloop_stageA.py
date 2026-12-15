@@ -184,6 +184,26 @@ def test_onboard_escape_engages_and_writes_prev_action():
     assert int(ag._prev_action.flatten()[0]) == acts[-1][0]
 
 
+def test_osc_latch_catches_strafe_oscillation_with_fire():
+    # 80010 blind spot: alternating strafe_left/right + turn=0 + continuous fire never hits
+    # stay/stk triggers; osc_latch must latch with fire and unlatch when the pattern breaks.
+    import torch as _t
+    from doomagent.dm.agent import DMAgent
+    _t.manual_seed(0)
+    m = CorticalLoop(DM, loop_variant='triloop').eval()
+    ag = DMAgent(m, escape=True, osc_latch_k=4)
+    for i in range(4):
+        ag._osc_update((3 if i % 2 == 0 else 4, 0, 1, 0))
+    assert ag._esc_latched and ag._esc_source == 'osc' and ag.esc_latch_count == 1
+    assert ag._esc_apply((3, 0, 1, 0))[0] in (1, 2, 3, 4, 5, 6)
+    ag._osc_update((1, 0, 1, 0))
+    assert not ag._esc_latched and ag._esc_source is None
+    ag2 = DMAgent(m, escape=True, osc_latch_k=0)
+    for i in range(8):
+        ag2._osc_update((3 if i % 2 == 0 else 4, 0, 1, 0))
+    assert not ag2._esc_latched  # old/off mode unchanged
+
+
 def test_route_decode_inert_at_init_and_move_only():
     # R1: route_proj zero-init -> decode unchanged; randomizing it moves MOVE only.
     from doomagent.dm.actions import HEAD_SIZES
