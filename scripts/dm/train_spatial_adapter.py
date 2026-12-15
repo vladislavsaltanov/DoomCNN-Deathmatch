@@ -22,6 +22,7 @@ from train_triloop_bc import CACHE_ROOT, SRC_ROOT, discover_items, iter_groups  
 
 from doomagent.dm.config import DM  # noqa: E402
 from doomagent.dm.corticalloop import D_LOOP  # noqa: E402
+from doomagent.dm.corticalloop_s3 import preload_labels  # noqa: E402
 from doomagent.dm.model import load_model  # noqa: E402
 from doomagent.dm.spatial_memory import SpatialMapMemory  # noqa: E402
 
@@ -67,6 +68,7 @@ def main():
     for i, it in enumerate(items):
         (held if i % 10 == 9 else train).append(it)
     print(f'items {len(items)} train {len(train)} held {len(held)}', flush=True)
+    label_cache = preload_labels(items)
 
     base = load_model(args.base, DM).to(dev).eval()
     for p in base.parameters():
@@ -82,6 +84,58 @@ def main():
     print(f'adapter params {sum(p.numel() for p in params)}', flush=True)
     opt = torch.optim.AdamW(params, lr=args.lr, weight_decay=1e-4)
     t0 = time.time()
+
+    @torch.no_grad()
+    def held_ce(adapted):
+        map_mem.eval()
+        tot = dict(move=0.0, turn=0.0, bce=0.0, n=0.0)
+        if not held:
+            return dict(move=0.0, turn=0.0, nav=0.0, bce=0.0)
+        for g0 in range(0, len(held), args.bs):
+            grp = held[g0:g0 + args.bs]
+            st_b = None
+            map_st = None
+            for b in iter_groups(grp, len(grp), args.seg_len, 9999 + g0, label_cache):
+                B = b['z0'].shape[0]
+                if b['reset_group'] or st_b is None:
+                    st_b = base.init_state(B, device=dev)
+                    map_st = None
+                z0, m0 = b['z0'].to(dev), b['m0'].to(dev)
+                h_s1 = b['h_s1'].to(dev).float()
+                prox_d, prox_c = b['prox_depth'].to(dev), b['prox_conf'].to(dev)
+                pa, first, mf = b['prev_action'].to(dev), b['respawn'].to(dev), b['match_first'].to(dev)
+                lr_ = first | mf
+                base_p, st_next, *_ = base.encode_s2_from_cache(
+                    z0, m0, state=st_b, prev_actions=pa, first=first, match_first=mf,
+                    collect_diag=False, prox=(prox_d, prox_c))
+                if adapted:
+                    mp = map_mem.forward_seq(prox_d, prox_c, pa, lr_, state=map_st)
+                    map_st = mp['state']
+                    p = base_p + w_map(mp['feat'].float())
+                    eg = b['egomap16'].to(dev).float()
+                    vv = b['valid'].to(dev).float()
+                    bce = F.binary_cross_entropy_with_logits(mp['map_logits'].float(), eg, reduction='none').mean((2, 3))
+                    tot['bce'] += float((bce * vv).sum())
+                else:
+                    p = base_p
+                td, tt, ema, zm, _ = base.tracker_delta(p, z0, pa, st_b, lr_)
+                st_next.trk_ema, st_next.trk_prev_zm = ema, zm
+                st_b = st_next.detach()
+                tgt, valid, mode = b['action'].to(dev).long(), b['valid'].to(dev).float(), b['mode'].to(dev).long()
+                tgt_ok = (tgt[..., 1] >= 0) & (tgt[..., 1] < 15)
+                lg = base.decode_logits(h_s1, p_pre=p, zero_plan=False, trk_dmove=td, trk_dturn=tt,
+                                        move_actions=tgt[..., 0].clamp(0, 8))
+                ce_m = F.cross_entropy(lg[..., :9].reshape(-1, 9), tgt[..., 0].clamp(0, 8).reshape(-1), reduction='none')
+                ce_t = F.cross_entropy(lg[..., 9:24].reshape(-1, 15), tgt[..., 1].clamp(0, 14).reshape(-1), reduction='none')
+                w = valid.reshape(-1) * tgt_ok.reshape(-1).float()
+                tot['move'] += float((ce_m * w).sum())
+                tot['turn'] += float((ce_t * w).sum())
+                tot['n'] += float(w.sum())
+            map_mem.train()
+        n = max(tot['n'], 1.0)
+        return dict(move=tot['move'] / n, turn=tot['turn'] / n, nav=(tot['move'] + tot['turn']) / n,
+                    bce=tot['bce'] / n)
+
     for ep in range(args.epochs):
         map_mem.train()
         rng = np.random.default_rng(ep)
@@ -92,7 +146,7 @@ def main():
         sums = dict(nav=0.0, bce=0.0, goal=0.0, move=0.0, turn=0.0)
         for g0 in range(0, len(order), args.bs):
             grp = [train[i] for i in order[g0:g0 + args.bs]]
-            for b in iter_groups(grp, len(grp), args.seg_len, 1000 + ep * 100 + g0, None):
+            for b in iter_groups(grp, len(grp), args.seg_len, 1000 + ep * 100 + g0, label_cache):
                 if args.max_steps and step >= args.max_steps:
                     break
                 B = b['z0'].shape[0]
@@ -159,12 +213,17 @@ def main():
                 break
         print(f'epoch {ep} steps {step} ' + ' '.join(f'{k}={v/max(step,1):.4f}' for k, v in sums.items()) +
               f' t={time.time()-t0:.0f}s', flush=True)
+        base_held = held_ce(False)
+        adapted_held = held_ce(True)
+        map_mem.train()
+        print(f'epoch {ep} held base {base_held} adapted {adapted_held} t={time.time()-t0:.0f}s', flush=True)
         sd = {k: v.detach().cpu() for k, v in base.state_dict().items()}
         sd.update({'map_mem.' + k: v.detach().cpu() for k, v in map_mem.state_dict().items()})
         sd['w_map.weight'] = w_map.weight.detach().cpu()
         torch.save(dict(state=sd, memory=True, config=vars(args), epoch=ep), args.out)
         with open(args.report, 'w') as fh:
             json.dump(dict(config=vars(args), epoch=ep, train={k: v / max(step, 1) for k, v in sums.items()},
+                           held_base=base_held, held_adapted=adapted_held,
                            step=step, seconds=time.time() - t0), fh, indent=1)
     print('saved', args.out, args.report, flush=True)
 

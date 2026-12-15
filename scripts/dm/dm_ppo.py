@@ -51,7 +51,8 @@ if __name__ == '__main__':
     num = dict(steps=int, n_envs=int, horizon=int, warmup=int, lr=float, critic_lr=float, ks=float, ks_end=float,
                ks_steps=int, prior=float, prior_end=float, temp=float, warp_p=float, demo_end=float, ent=float,
                clip=float, epochs=int, mb_windows=int, eval_every=int, ckpt_every=int, eval_workers=int, base_share=float,
-               gamma=float, seed=int, weapon_switch_w=float, weak_weapon_w=float, medkit_low_w=float,
+               gamma=float, seed=int, collector_seed=int,
+               weapon_switch_w=float, weak_weapon_w=float, medkit_low_w=float,
                medkit_search_w=float, medkit_high_pen=float, chase_find_w=float, chase_kill_w=float,
                rapid_hit_w=float, hesitate_w=float, dmg_taken_w=float, osc_w=float, turn_smooth_w=float,
                strong_hit_w=float, plan_drop=float, ttt_w=float, num_loops=int, plan_gate_lr_mult=float)

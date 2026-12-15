@@ -55,6 +55,7 @@ class PPOCfg:
     horizon: int = 256           # steps per env per rollout: n_envs * horizon per update
     gamma: float = 0.995         # a step is 4 tics; a frag pays off seconds after the decisions behind it
     lam: float = 0.95
+    collector_seed: int = 40000  # collector training seeds: range(collector_seed, +1000)
     clip: float = 0.1
     epochs: int = 3
     mb_windows: int = 16         # windows of seg_len steps per minibatch
@@ -1074,7 +1075,8 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         live = LIVE_DIR
         write_plan(f'{os.path.basename(os.path.normpath(out))} · обучение PPO', out,
                    (pc.steps - step) // match_steps(cfg), kind='ppo')
-    envs = envs or ProcEnvs(pc.n_envs, replace(cfg, cheats=pc.warp_p > 0), variants, RL_SEEDS, pc.seed + step,
+    envs = envs or ProcEnvs(pc.n_envs, replace(cfg, cheats=pc.warp_p > 0), variants,
+                            tuple(range(pc.collector_seed, pc.collector_seed + 1000)), pc.seed + step,
                             pc.base_share, live, pc.warp_p, map_pose=not pc.no_map_pose,
                             region_once=pc.region_once, medkit_search_w=pc.medkit_search_w)
     novelty = ClusterNovelty(k=pc.cluster_k) if pc.cluster_bonus > 0.0 else None
