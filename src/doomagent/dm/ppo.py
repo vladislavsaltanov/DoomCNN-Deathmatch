@@ -637,7 +637,11 @@ def _cat_cl_states(states):
 
     from doomagent.dm.corticalloop import CorticalLoopState as _CLS
 
-    return _CLS(**{f.name: torch.cat([getattr(s, f.name) for s in states], 0) for f in _dc_fields(_CLS)})
+    out = {}
+    for f in _dc_fields(_CLS):
+        v0 = getattr(states[0], f.name)
+        out[f.name] = None if v0 is None else torch.cat([getattr(s, f.name) for s in states], 0)
+    return _CLS(**out)
 
 
 def prior_kl(logits, prior_logits, temp=1.0, skip_weapon=False):
