@@ -1,3 +1,3 @@
-Идёт: BC 1b (2 эпохи, ~3 ч) — полное BC от H2/H1-init System2 с размороженными головами на 4068 эп./4.3M шагов: per-mode веса, class-веса fire 1.8/weapon 8.0, aux mode-CE 0.1 + goal-dir 0.05 на p_pre.
-Предыдущий пилот head-only graft провалил живой гейт 56000+ (MAP01 2.50 vs 4.71, MAP23 2.54/3cat vs 4.29/0cat, MAP31 2.33 vs 3.42) -> откат; значит offline teacher-acc не гарантирует игру, нужна совместная S2+головы тренировка.
-Далее: гейт BC 1b на 57000+ и E0-clean 80000+; при успехе slim DAgger-1 -> 58000+; PPO 300k heads-only (S2 заморожена, ANCHOR KL) -> 59000+; при потолке H2 - разморозка aim_strip+swa / LoRA. Fallback 602k clean+STAY.
+Идёт: SpatialMapMemory (эпоха 2) и spatial adapter поверх замороженного 602k (только map_mem + w_map, 2 эпохи на 660 эп.).
+Далее: живой парный гейт адаптера на свежих 57100+ против 602k (MAP01/23/31×24, stay_latch+escape); при PASS — exploration-PPO 300k (heads+S2+map_mem, ANCHOR KL, cluster-bonus, 110 train-карт, --no-eval) → 59000+.
+Fallback 602k clean+STAY не тронут.
