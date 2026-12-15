@@ -374,7 +374,8 @@ def init_from(model, state):
         target = model.state_dict()
         fit = {k: v for k, v in state.items() if k in target and v.shape == target[k].shape}
         missing, unexpected = model.load_state_dict(fit, strict=False)
-        allowed = ('z_adapt.', 'mem.', 'loop.', 'w_nav.', 'value_head.', 'aux.', 'aux_chunk.', 'trk_', 'aim_res.')
+        allowed = ('z_adapt.', 'mem.', 'loop.', 'w_nav.', 'value_head.', 'aux.', 'aux_chunk.', 'trk_', 'aim_res.',
+                   'map_mem.', 'w_map.')
         bad = list(unexpected) + [k for k in missing if not k.startswith(allowed)]
         if bad:
             raise RuntimeError(f'init_from(corticalloop): keys do not match: {bad[:6]}')
@@ -429,7 +430,8 @@ def net_from_state(state, cfg=DM, memory=None, contractive_mode=None):
                             aim_pool_kernel=pool_k, contractive_mode=mode,
                             tracker_on=any(k.startswith('trk_') for k in state),
                             aim_on=any(k.startswith('aim_res.') for k in state),
-                            loop_variant='triloop' if 'proximity.conv.0.weight' in state else 'none')
+                            loop_variant='triloop' if 'proximity.conv.0.weight' in state else 'none',
+                            spatial_map_on=any(k.startswith('map_mem.') for k in state))
     if 'mem.W0_hot' in state:
         from doomagent.dm.fastloop_v6 import FastLoopNetV6
         return FastLoopNetV6(cfg, aux='aux.weight' in state, spatial='spatial.weight' in state,

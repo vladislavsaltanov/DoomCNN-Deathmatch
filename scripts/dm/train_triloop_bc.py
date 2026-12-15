@@ -46,6 +46,9 @@ def load_full(item, label_cache=None):
     with np.load(item['cache']) as c:
         ep['prox_depth'] = np.asarray(c['prox_depth'], dtype=np.float32)
         ep['prox_conf'] = np.asarray(c['prox_conf'], dtype=np.float32)
+    with np.load(item['npz']) as s:
+        ep['egomap16'] = (np.asarray(s['egomap'], dtype=np.float32) if 'egomap' in s.files
+                          else np.zeros((len(ep['action']), 16, 16), np.float32))
     ds = os.path.basename(os.path.dirname(item['cache']))
     rp = os.path.join(ROUTE_ROOT, ds, os.path.basename(item['cache']) + '.npy')  # labels saved as <ep>.npz.npy
     T = len(ep['action'])
@@ -69,6 +72,7 @@ def pad_chunk(ep, start, seg_len, is_chunk0):
     out['mode'] = np.zeros((seg_len,), np.int64)
     out['goal_sc'] = np.zeros((seg_len, 3), np.float32)
     out['goal_ok'] = np.zeros((seg_len,), bool)
+    out['egomap16'] = np.zeros((seg_len, 16, 16), np.float32)
     n = max(0, min(start + seg_len, T) - start)
     if n > 0:
         out['prox_depth'][:n] = ep['prox_depth'][start:start + n]
@@ -78,6 +82,7 @@ def pad_chunk(ep, start, seg_len, is_chunk0):
         out['mode'][:n] = ep.get('mode', np.zeros(T, np.int64))[start:start + n]
         out['goal_sc'][:n] = ep.get('goal_sc', np.zeros((T, 3), np.float32))[start:start + n]
         out['goal_ok'][:n] = ep.get('goal_ok', np.zeros(T, bool))[start:start + n]
+        out['egomap16'][:n] = ep.get('egomap16', np.zeros((T, 16, 16), np.float32))[start:start + n]
     return out
 
 
@@ -125,6 +130,10 @@ def main():
     ap.add_argument('--weapon-cw', type=float, default=8.0, help='class weight for weapon=1 in head CE')
     ap.add_argument('--aux-mode-w', type=float, default=0.0, help='aux mode-CE weight on p_pre (training-only head)')
     ap.add_argument('--aux-goal-w', type=float, default=0.0, help='aux goal-dir/dist SmoothL1 weight on p_pre (training-only head)')
+    ap.add_argument('--spatial-map', action='store_true', help='enable SpatialMapMemory + VIN planner (direction 2)')
+    ap.add_argument('--spatial-map-init', default='', help='initialize map_mem from standalone SpatialMapMemory checkpoint')
+    ap.add_argument('--spatial-map-w', type=float, default=0.25, help='aux egomap16 BCE weight on map_mem readout')
+    ap.add_argument('--spatial-goal-w', type=float, default=0.05, help='aux goal SmoothL1 weight on map_mem readout')
     ap.add_argument('--out', default='runs/dm/triloop_bc')
     ap.add_argument('--report', default='reports/dm/TRILOOP_stageA_offline.json')
     args = ap.parse_args()
@@ -158,11 +167,16 @@ def main():
         model = load_model(args.init_from_full, DM)
         print(f'init-from-full {args.init_from_full} (fuse proj padded by load shim)', flush=True)
     else:
-        model = CorticalLoop(DM, aux=True, loop_variant='triloop')
+        model = CorticalLoop(DM, aux=True, loop_variant='triloop', spatial_map_on=args.spatial_map)
         h2 = torch.load(H2_CKPT, map_location='cpu')
         miss, unexp = model.load_state_dict(h2['state'], strict=False)
         assert not unexp
         model.proximity.load_state_dict(torch.load(H1_CKPT, map_location='cpu')['state'], strict=True)
+    if args.spatial_map and args.spatial_map_init:
+        sm = torch.load(args.spatial_map_init, map_location='cpu')
+        sm_state = sm['state'] if 'state' in sm else sm
+        model.map_mem.load_state_dict(sm_state)
+        print(f'spatial_map_init {args.spatial_map_init}', flush=True)
     if args.stk_eps is not None:
         model.loop.stk_eps.fill_(float(args.stk_eps))
         print(f'stk_eps set to {args.stk_eps}', flush=True)
@@ -308,6 +322,17 @@ def main():
                 ag = (ge * gm).sum() / gm.sum().clamp_min(1.0)
                 loss = loss + args.aux_goal_w * ag
                 met['aux_goal'] = float(ag.detach())
+            if args.spatial_map and model.last_map_logits is not None:
+                vm = b_dev['valid'].float()
+                smap = F.binary_cross_entropy_with_logits(
+                    model.last_map_logits.float(), b_dev['egomap16'].float(), reduction='none')
+                smap = (smap.mean(dim=(2, 3)) * vm).sum() / vm.sum().clamp_min(1.0)
+                sgm = (b_dev['goal_ok'] & b_dev['valid']).float()
+                sge = (F.smooth_l1_loss(model.last_map_goal.float(), b_dev['goal_sc'].float(),
+                                        reduction='none').sum(-1) * sgm).sum() / sgm.sum().clamp_min(1.0)
+                loss = loss + args.spatial_map_w * smap + args.spatial_goal_w * sge
+                met['map_bce'] = float(smap.detach())
+                met['map_goal'] = float(sge.detach())
             _kv, _kp = model.loop._last_branch_mask
             wl, divv = walk_loss(model.last_p_pre_all, b_dev, _kv, _kp)
             loss = loss + wl
@@ -341,7 +366,8 @@ def main():
             torch.nn.utils.clip_grad_norm_(params, cfg.clip_grad)
             opt.step(); sched.step(); opt.zero_grad(set_to_none=True)
         print(f"epoch {ep} " + ' '.join(f'{k}={v/max(steps,1):.3f}' for k, v in
-              sorted(sums.items()) if k in ('bc_nav', 'bc_heads', 'aux_mode', 'aux_goal', 'walk', 'hinge', 'bc', 'ttt')) +
+              sorted(sums.items()) if k in ('bc_nav', 'bc_heads', 'aux_mode', 'aux_goal', 'walk', 'hinge', 'bc', 'ttt',
+                                            'map_bce', 'map_goal')) +
               f" steps={steps} t={time.time()-t0:.0f}s", flush=True)
         torch.save(dict(state=model.state_dict(), memory=True, walk_heads=walk.state_dict(),
                         config=vars(args), epoch=ep), os.path.join(args.out, 'last.pt'))

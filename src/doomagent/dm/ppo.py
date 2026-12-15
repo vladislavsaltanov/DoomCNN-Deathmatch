@@ -322,7 +322,8 @@ PARTIAL_UNFREEZE_S1 = {
     'backbone': ('head_move', 'move_embed', 'head_turn', 'head_fire', 'head_weapon', 'aim_strip', 'swa', 'backbone'),
 }
 S2_PREFIXES = ('z_adapt.', 'mem.', 'mem_p.', 'loop.', 'w_nav.', 'prox_desc.', 'prox_in.', 'prox_out.',
-               'prox_bearing_emb.', 'prox_log_', 'pass_coefs', 'route_', 'trk_', 'aim_res.')
+               'prox_bearing_emb.', 'prox_log_', 'pass_coefs', 'route_', 'trk_', 'aim_res.',
+               'map_mem.', 'w_map.')
 
 
 def partial_unfreeze_system1(model, mode, unfreeze_s2=False):

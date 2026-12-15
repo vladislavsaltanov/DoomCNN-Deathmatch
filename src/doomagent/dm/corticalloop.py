@@ -20,6 +20,7 @@ from doomagent.dm.config import DM
 from doomagent.dm.corticalloop_ops import build_swa_mask, deterministic_sdpa
 from doomagent.dm.fastloop import RMSNorm, actions_to_onehot
 from doomagent.dm.proximity import PROX_LOG_MEAN, PROX_LOG_STD, ProximityEncoder, bearing_offsets
+from doomagent.dm.spatial_memory import SpatialMapMemory
 
 SWA_WINDOW = 16
 SWA_PREFIX = SWA_WINDOW - 1
@@ -101,6 +102,8 @@ class CorticalLoopState:
     stk_ring: torch.Tensor | None = None     # (B, 17, 16) EMA history ring buffer
     stk_cnt: torch.Tensor | None = None      # (B,) blocked-streak count (float)
     stk_prog: torch.Tensor | None = None     # (B,) consecutive-progress count (float)
+    # Explicit egocentric spatial memory (direction 2; None when spatial_map_on=False)
+    map_state: torch.Tensor | None = None    # (B, hidden, 16, 16) fp32
 
     def detach(self) -> 'CorticalLoopState':
         """[Query] Graph-detached copy for truncated BPTT across chunks."""
@@ -128,6 +131,7 @@ class CorticalLoopState:
             stk_ring=self.stk_ring.detach() if self.stk_ring is not None else None,
             stk_cnt=self.stk_cnt.detach() if self.stk_cnt is not None else None,
             stk_prog=self.stk_prog.detach() if self.stk_prog is not None else None,
+            map_state=self.map_state.detach() if self.map_state is not None else None,
         )
 
     def clone(self) -> 'CorticalLoopState':
@@ -163,6 +167,8 @@ class CorticalLoopState:
             self.stk_ring.copy_(other.stk_ring)
             self.stk_cnt.copy_(other.stk_cnt)
             self.stk_prog.copy_(other.stk_prog)
+        if self.map_state is not None and other.map_state is not None:
+            self.map_state.copy_(other.map_state)
 
     def max_abs_diff(self, other: 'CorticalLoopState') -> float:
         """[Query] Maximum absolute difference across all tensors in the state."""
@@ -197,6 +203,8 @@ class CorticalLoopState:
                 float((self.stk_cnt.float() - other.stk_cnt.float()).abs().max()),
                 float((self.stk_prog.float() - other.stk_prog.float()).abs().max()),
             ]
+        if self.map_state is not None and other.map_state is not None:
+            diffs.append(float((self.map_state.float() - other.map_state.float()).abs().max()))
         return max(diffs)
 
 
@@ -1156,6 +1164,7 @@ class CorticalLoop(nn.Module):
         aim_on: bool = False,
         loop_variant: str = 'none',
         stk_mode: str = 'v2_prox',
+        spatial_map_on: bool = False,
     ):
         super().__init__()
         self.cfg = cfg
@@ -1166,6 +1175,7 @@ class CorticalLoop(nn.Module):
         if stk_mode not in ('v1_zm', 'v2_prox', 'v3_rf2o'):
             raise ValueError(f'unknown stk_mode: {stk_mode!r}')
         self.stk_mode = stk_mode  # explicit stuck-signal mode (GEO-LOOP Phase 0); only v2_prox implemented
+        self.spatial_map_on = bool(spatial_map_on)
         self.route_off = False    # ablation: disable R1 route conditioning in decode (Phase 0 paired control)
         self.branch_off = None    # ablation: 'prox' | 'vision' | None (eval-time only)
         self.third_off = False    # ablation: skip third pass, p_pre = fused branch readout
@@ -1267,6 +1277,16 @@ class CorticalLoop(nn.Module):
             nn.init.zeros_(self.route_proj.weight)
             nn.init.zeros_(self.route_proj.bias)
 
+        if self.spatial_map_on:
+            # Explicit ego-map memory + VIN planner (direction 2); injected into p_pre only,
+            # so fire/weapon heads remain h_s1-only (Invariant 3).
+            self.map_mem = SpatialMapMemory(hidden=32, d_loop=D_LOOP)
+            self.w_map = nn.Linear(D_LOOP, D_LOOP, bias=False)
+            nn.init.zeros_(self.w_map.weight)
+        self.last_map_logits: torch.Tensor | None = None
+        self.last_map_goal: torch.Tensor | None = None
+        self.last_map_feat: torch.Tensor | None = None
+
         # Heads: dependent move -> turn; combat fire/weapon strictly from h_s1 only (Invariant 3).
         self.head_move = nn.Linear(SWA_DIM, HEAD_SIZES[0])
         self.move_embed = nn.Embedding(HEAD_SIZES[0], 32)
@@ -1356,6 +1376,8 @@ class CorticalLoop(nn.Module):
             stk_ring=torch.zeros(batch_size, 17, 16, device=device, dtype=torch.float32),
             stk_cnt=torch.zeros(batch_size, device=device, dtype=torch.float32),
             stk_prog=torch.zeros(batch_size, device=device, dtype=torch.float32),
+            map_state=(torch.zeros(batch_size, self.map_mem.hidden, 16, 16, device=device, dtype=torch.float32)
+                       if self.spatial_map_on else None),
         )
 
     @staticmethod
@@ -1497,10 +1519,21 @@ class CorticalLoop(nn.Module):
         prox_all_passes: bool = False,
         branch_off: str | None = None,
         prox_depth: torch.Tensor | None = None,
+        prox_conf: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, tuple, dict | None, dict | None]:
         """[Query] Core System 2 pass (strictly detached Z0/M0 in fp32) -> (p_pre, mem_st, mem_diag, loop_trace)."""
         B, T = z0_det.shape[:2]
         dev = z0_det.device
+        map_state_new = st.map_state
+        self.last_map_logits = self.last_map_goal = self.last_map_feat = None
+        if self.spatial_map_on and prox_depth is not None and prox_conf is not None:
+            mp = self.map_mem.forward_seq(
+                prox_depth.float(), prox_conf.float(), prev_actions, life_reset, state=st.map_state,
+            )
+            map_state_new = mp['state']
+            self.last_map_logits = mp['map_logits']
+            self.last_map_goal = mp['goal']
+            self.last_map_feat = mp['feat']
         a_prev_mem = (
             torch.zeros(B, T, N_LOGITS, device=dev, dtype=torch.float32)
             if prev_actions is None
@@ -1662,10 +1695,14 @@ class CorticalLoop(nn.Module):
                 self.loop.out_norm(pooled_all.reshape(BT, kk, -1).reshape(BT * kk, -1))).view(B, T, kk, -1)
         else:
             self.last_p_pre_all = None
+        if self.last_map_feat is not None:
+            p_pre_flat = p_pre_flat + self.w_map(self.last_map_feat.float().reshape(BT, D_LOOP))
         if self.plan_noise_std > 0.0:
             p_pre_flat = torch.randn_like(p_pre_flat) * float(self.plan_noise_std)
         p_pre = p_pre_flat.view(B, T, D_LOOP)
         self.last_plan_pre = p_pre
+        if len(mem_st) >= 14:
+            mem_st = tuple(mem_st) + (map_state_new,)
         return p_pre, mem_st, mem_diag, loop_trace
 
     def encode_s2_from_cache(
@@ -1698,6 +1735,7 @@ class CorticalLoop(nn.Module):
             z0_f, m0_f, st, life_reset, is_new_match, prev_actions, num_loops, diag_on,
             prox_tokens=prox_tokens, prox_all_passes=prox_all_passes, branch_off=branch_off,
             prox_depth=(prox[0] if prox is not None else None),
+            prox_conf=(prox[1] if prox is not None else None),
         )
         trk_dmove, trk_dturn, trk_ema_last, trk_zm_last, trk_aux = self.tracker_delta(
             p_pre, z0_f, prev_actions, st, life_reset,
@@ -1728,6 +1766,7 @@ class CorticalLoop(nn.Module):
             stk_ring=mem_st[11] if len(mem_st) > 11 else st.stk_ring,
             stk_cnt=mem_st[12] if len(mem_st) > 12 else st.stk_cnt,
             stk_prog=mem_st[13] if len(mem_st) > 13 else st.stk_prog,
+            map_state=mem_st[14] if len(mem_st) > 14 else st.map_state,
         )
         s2_diag = None
         if diag_on and loop_trace is not None and mem_diag is not None:
@@ -1799,16 +1838,18 @@ class CorticalLoop(nn.Module):
         m0_det = m0.detach()
         prox_tokens = None
         prox_depth = None
+        prox_conf = None
         if self.loop_variant == 'triloop':
             fr_last = frames[:, :, -1].reshape(B * T, 1, frames.shape[-2], frames.shape[-1])
             if fr_last.dtype == torch.uint8:
                 fr_last = fr_last.float() / 255.0
             po = self.proximity(fr_last)
             prox_depth = po['depth'].view(B, T, 16)
-            prox_tokens = self.prox_tokenize(prox_depth, po['conf_logit'].view(B, T, 16))
+            prox_conf = po['conf_logit'].view(B, T, 16)
+            prox_tokens = self.prox_tokenize(prox_depth, prox_conf)
         p_pre, mem_st, mem_diag, loop_trace = self._encode_s2(
             z0_det, m0_det, st, life_reset, is_new_match, prev_actions, num_loops, diag_on,
-            prox_tokens=prox_tokens, prox_depth=prox_depth,
+            prox_tokens=prox_tokens, prox_depth=prox_depth, prox_conf=prox_conf,
         )
         trk_dmove, trk_dturn, trk_ema_last, trk_zm_last, trk_aux = self.tracker_delta(
             p_pre, z0_det, prev_actions, st, life_reset,
@@ -1843,6 +1884,7 @@ class CorticalLoop(nn.Module):
             stk_ring=mem_st[11] if len(mem_st) > 11 else st.stk_ring,
             stk_cnt=mem_st[12] if len(mem_st) > 12 else st.stk_cnt,
             stk_prog=mem_st[13] if len(mem_st) > 13 else st.stk_prog,
+            map_state=mem_st[14] if len(mem_st) > 14 else st.map_state,
         )
         return h_s1, p_pre, next_state, z0, m0, trk_dmove, trk_dturn, trk_aux
 
