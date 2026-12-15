@@ -1,4 +1,4 @@
-Идёт: живой гейт spatial adapter (runs/dm/spatial_adapter/last.pt) на свежих 57100+ MAP01×24 + парный baseline 602k на тех же сидах; досчитывается MAP31-гейт BC1b ep0.
-Сделано: SpatialMapMemory (held AUC all 0.860 / behind-FOV 0.852 / pooled 0.859), adapter offline held nav CE 3.421→2.591 (turn 2.368→1.631); PPO-флаги направления 1 готовы.
-Далее: при PASS адаптера на MAP01 — MAP23/31 и E0-clean 80000+; затем exploration-PPO 300k (heads+S2+map_mem, ANCHOR KL β 0.05→0.01/150k, shaping explore/region/item/weapon + cluster-bonus, 110 train-карт, --collector-seed 100000, --no-eval) → 59000+.
+Идёт/запускается: exploration-PPO транш 1 (300k, init runs/dm/triloop_602k_map_init.pt, --unfreeze-s1 heads --unfreeze-s2, ANCHOR KL 0.05→0.01/150k, shaping explore/region/item/weapon + cluster 0.01, 110 train-карт, seeds 100000+, --no-eval).
+Итог проверок: spatial adapter — offline PASS (nav CE 3.42→2.59), live 57100+ MAP01 FAIL (2.208f/0cat vs baseline 4.167f/0cat) → откат; BC 1b ep0 FAIL на всех 3 картах → ветка закрыта.
+Далее: гейты PPO по чекпоинтам ~102k (59000+), ~205k (59100+), ~303k (59200+) — MAP01/23/31×24 против 602k; при PASS — E0-clean 80000+ и reserve vault.
 Fallback 602k clean+STAY не тронут.
