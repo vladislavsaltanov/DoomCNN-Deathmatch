@@ -34,9 +34,10 @@ class DMAgent:
                  retract_target_rms=None, sample_temp=0.0, sample_all_heads=False,
                  branch_off=None, third_off=False, gates_off=True, escape=False, escape_thr=8,
                  stk_mode='v2_prox', route_off=False, zero_aim_res=False, zero_trk_res=False,
-                 stay_latch_k=0):
+                 stay_latch_k=0, osc_latch_k=0):
         self.model, self.reset_every_step = model.eval(), reset_every_step
         self.stay_latch_k = int(stay_latch_k)
+        self.osc_latch_k = int(osc_latch_k)
         self.num_loops, self.zero_plan = num_loops, zero_plan
         self.reset_on_death = reset_on_death
         for attr, val in (
@@ -69,6 +70,7 @@ class DMAgent:
         self.esc_steps = 0         # K5: steps executed under escape substitution
         self._esc_rng = None
         self._stay_streak = 0
+        self._osc_hist = []
         self._esc_source = None
         self._sample_gen = torch.Generator(device='cpu').manual_seed(777)
         self.dev = next(model.parameters()).device
@@ -90,6 +92,7 @@ class DMAgent:
         self.esc_latch_count = 0
         self.esc_steps = 0
         self._stay_streak = 0
+        self._osc_hist = []
         self._esc_source = None
         self._esc_rng = np.random.default_rng(777)
 
@@ -111,6 +114,7 @@ class DMAgent:
                 if (self._esc_source == 'stk' and _cnt == 0) or self._esc_hold >= 64:
                     self._esc_latched = False
                     self._esc_source = None
+                    self._osc_hist = []
 
     def _stay_update(self, policy_act):
         # STAY-latch (Minimax No2): latch on policy STAY streak (no sensor), fire veto kept.
@@ -124,6 +128,28 @@ class DMAgent:
                 and not any(a[2] > 0 for a in self._esc_fires[-16:])):
             self._esc_latched = True
             self._esc_source = 'stay'
+            self._esc_hold = 0
+            self.esc_latch_count += 1
+
+    def _osc_update(self, policy_act):
+        # Strafe-oscillation latch: K policy steps of lateral-only strafing (no turn, both sides).
+        # Catches the 80010 cliff where stay/stk triggers never fire and continuous fire vetoes them.
+        if not self.escape or not self.osc_latch_k:
+            return
+        mv, tn = int(policy_act[0]), int(policy_act[1])
+        if mv in (3, 4) and tn == 0:
+            self._osc_hist.append(mv)
+            if len(self._osc_hist) > self.osc_latch_k:
+                self._osc_hist.pop(0)
+        else:
+            self._osc_hist = []
+            if self._esc_latched and self._esc_source == 'osc':
+                self._esc_latched = False
+                self._esc_source = None
+        if (not self._esc_latched and len(self._osc_hist) >= self.osc_latch_k
+                and 3 in self._osc_hist and 4 in self._osc_hist):
+            self._esc_latched = True
+            self._esc_source = 'osc'
             self._esc_hold = 0
             self.esc_latch_count += 1
 
@@ -156,6 +182,7 @@ class DMAgent:
             self._esc_hold = 0
             self._esc_fires = []
             self._stay_streak = 0
+            self._osc_hist = []
             self._esc_source = None
         self.since_reset += 1
         f = torch.from_numpy(np.ascontiguousarray(frames))[None, None].to(self.dev)
@@ -210,6 +237,7 @@ class DMAgent:
         else:
             act = tuple(int(x.argmax()) for x in split_logits(lg))
         self._stay_update(act)
+        self._osc_update(act)
         act = self._esc_apply(act)
         if getattr(self.model, 'arch', 'dmnet') in ('fastloop', 'corticalloop'):
             self._prev_action = torch.tensor([[act]], device=self.dev, dtype=torch.long)
@@ -221,6 +249,7 @@ class DMAgent:
         probs = [torch.softmax(lg, 0).cpu().numpy() for lg in split_logits(logits)]
         act = tuple(int(p.argmax()) for p in probs)
         self._stay_update(act)
+        self._osc_update(act)
         act = self._esc_apply(act)
         if getattr(self.model, 'arch', 'dmnet') in ('fastloop', 'corticalloop'):
             self._prev_action = torch.tensor([[act]], device=self.dev, dtype=torch.long)
@@ -239,8 +268,9 @@ class DMChooser:
                  x0_reinject=0.0, retract_target_rms=None, sample_temp=0.0, sample_all_heads=False,
                  branch_off=None, third_off=False, gates_off=True, escape=False, escape_thr=8,
                  stk_mode='v2_prox', route_off=False, zero_aim_res=False, zero_trk_res=False,
-                 stay_latch_k=0, weapon_rule=False, oracle=None):
+                 stay_latch_k=0, osc_latch_k=0, weapon_rule=False, oracle=None):
         self.stay_latch_k, self.weapon_rule, self.oracle = int(stay_latch_k), bool(weapon_rule), oracle
+        self.osc_latch_k = int(osc_latch_k)
         self.teacher = None
         self.stk_mode, self.route_off = stk_mode, bool(route_off)
         self.zero_aim_res, self.zero_trk_res = bool(zero_aim_res), bool(zero_trk_res)
@@ -353,7 +383,7 @@ class DMChooser:
                                  escape=self.escape, escape_thr=self.escape_thr,
                                  stk_mode=self.stk_mode, route_off=self.route_off,
                                  zero_aim_res=self.zero_aim_res, zero_trk_res=self.zero_trk_res,
-                                 stay_latch_k=self.stay_latch_k)
+                                 stay_latch_k=self.stay_latch_k, osc_latch_k=self.osc_latch_k)
         self.steps += 1
         if not self.keep_trace:
             act = self.agent.act(obs.frames, obs.vec, obs.first)
