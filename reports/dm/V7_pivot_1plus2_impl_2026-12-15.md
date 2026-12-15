@@ -76,5 +76,7 @@ Deliverable fallback stays `runs/dm/triloop_ppo/step_00602k.pt` + clean-code (`g
   (repeat for map23/map31; baseline tag `base57100`, adapter tag `spadapter_57100`).
 - PPO smoke (before tranche 1, validate flags end-to-end):
   `python -u scripts/dm/dm_ppo.py --init runs/dm/triloop_ppo/step_00602k.pt --out runs/dm/_ppo_smoke --steps 256 --n-envs 2 --horizon 32 --warmup 64 --temp 0.5 --no-eval --maps-file configs/dm/train_packs.json --collector-seed 100000 --unfreeze-s1 heads --unfreeze-s2 --cluster-bonus 0.01 --cluster-k 128 --reward explore=0.05 --reward region=0.05 --reward item=0.03 --reward weapon=0.10 --region-once --prior 0.05 --prior-end 0.01 --prior-steps 150000`.
-- PPO tranche 1 (after smoke + adapter gate; init adapter if pass else 602k):
-  same flags with `--steps 300000 --n-envs 16 --horizon 256 --warmup 25000 --lr 3e-5 --ent 0.002 --ckpt-every 100000 --eval-every 1000000 --latest-every 25000 --out runs/dm/ppo_v7_t1` (no `--no-eval`? keep `--no-eval` per plan; gates via par_eval 59000+/59100+/59200+).
+- PPO tranche 1 (launched 2026-12-15 10:26; `--latest-every` is not a CLI flag, default 25000):
+  `python -u scripts/dm/dm_ppo.py --init runs/dm/triloop_602k_map_init.pt --out runs/dm/ppo_v7_t1 --steps 300000 --n-envs 16 --horizon 256 --warmup 30000 --lr 3e-5 --critic-lr 3e-4 --ent 0.002 --temp 0.5 --clip 0.1 --epochs 3 --mb-windows 16 --prior 0.05 --prior-end 0.01 --prior-steps 150000 --unfreeze-s1 heads --unfreeze-s2 --cluster-bonus 0.01 --cluster-k 128 --reward explore=0.05 --reward region=0.05 --reward item=0.03 --reward weapon=0.10 --region-once --maps-file configs/dm/train_packs.json --collector-seed 100000 --ckpt-every 100000 --no-eval`
+  → `runs/dm/ppo_v7_t1/step_00102k.pt`, `step_00204k.pt`, `step_00303k.pt`; gates via par_eval 59000+/59100+/59200+.
+  (`--no-eval` now saves `step_XXXXXk.pt` at ckpt boundary too, commit 3933a1f; smoke of map_init path PASS.)
