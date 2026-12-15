@@ -286,8 +286,10 @@ def main():
                 else:
                     w_f_m = w_w_m = torch.ones_like(w_h)
                     w_mt_m = torch.ones_like(w_h)
-                num = (w_mt_m * (ce_m + ce_t) + w_f_m * ce_f + w_w_m * ce_w).view_as(w_h) * w_h
-                den = (2.0 * w_mt_m + w_f_m + w_w_m).view_as(w_h) * w_h
+                wf = w_h.reshape(-1)
+                w_mt_f, w_f_f, w_w_f = w_mt_m.reshape(-1), w_f_m.reshape(-1), w_w_m.reshape(-1)
+                num = (w_mt_f * (ce_m + ce_t) + w_f_f * ce_f + w_w_f * ce_w) * wf
+                den = (2.0 * w_mt_f + w_f_f + w_w_f) * wf
                 hl = num.sum() / den.sum().clamp_min(1.0)
                 loss = loss + args.bc_heads_w * hl
                 met['bc_heads'] = float(hl.detach())
