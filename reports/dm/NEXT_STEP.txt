@@ -1,4 +1,4 @@
-Идёт: exploration-PPO транш 1 возобновлён с 102400 до 303104 (state.pt 102400, init triloop_602k_map_init.pt, heads+S2+map_mem, ANCHOR KL 0.05→0.01/150k, shaping explore/region/item/weapon + cluster 0.01, 110 train-карт, seeds 100000+, --no-eval).
-PPO 102k гейт 59000+ (3 карты ×24, парно baseline 602k): MAP01 5.125/0cat vs 4.542 (+0.583), MAP23 4.542/0cat vs 3.958 (+0.583), MAP31 3.417/0cat vs 2.875/1cat (+0.542); pooled 4.361 vs 3.792 = +0.569f, 0 новых cat. Red flag: hits/shot −23%/−26% на MAP01/23 (kill-порог −20%) при росте фрагов/kd — продолжить с контролем.
-Далее: чекпоинт ~204k → гейт 59100+; финал ~303k → гейт 59200+; затем E0-clean 80000+ на выбранном чекпоинте и reserve vault.
-Откачено: spatial adapter (live 57100+ MAP01 2.208 vs 4.167), BC 1b (FAIL на 3 картах). Fallback 602k clean+STAY не тронут.
+ФИНАЛЬНЫЙ КАНДИДАТ: runs/dm/ppo_v7_t1/step_00204k.pt (PPO 204k). Гейт 59000+ парно к baseline 602k: MAP01 4.542/0cat (=base), MAP23 5.417/0cat (+1.458), MAP31 3.833/0cat (+0.958 vs base 2.875/1cat[59013]); pooled 4.597 vs 3.792 = +0.806f, 0 новых cat; hits/shot MAP01 −22.5% red flag, MAP23 −16.6%, MAP31 −8.4%.
+Идёт: E0-clean 80000+ на 204k (v2 primary 8 карт ×24 = 192 матча, 8 процессов ×1 воркер). Результатов пока нет; для сравнения 602k E0-clean = 3.958f/1cat (MAP20 80006).
+Отклонено: PPO 303k (59200+ MAP01 3.792 vs base 4.792, −1.0f), 102k (хуже 204k по pooled/картам), spatial adapter (live FAIL), BC 1b (FAIL). Fallback 602k clean+STAY не тронут.
+Далее: при E0-clean PASS — фиксировать 204k как новый деливерабл и прогнать reserve vault 20 карт; при FAIL — разбор и откат к 602k/102k.
