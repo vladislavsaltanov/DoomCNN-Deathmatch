@@ -36,7 +36,8 @@ MODES = {'baseline': {}, 'zero_plan': dict(zero_plan=True), 'freeze_memory': dic
          'oracle_weapon': dict(oracle='weapon'), 'oracle_weapon_nav': dict(oracle='weapon_nav'),
          'oracle_nav_noweapon': dict(oracle='nav_noweapon'),
          'oracle_combat_noweapon': dict(oracle='combat_noweapon'),
-         'oracle_search': dict(oracle='search'), 'oracle_chase': dict(oracle='chase')}
+         'oracle_search': dict(oracle='search'), 'oracle_chase': dict(oracle='chase'),
+         'oracle_blind_nav': dict(oracle='blind_nav')}
 _WAD = 'data/dm/obsidian_dm_v1.wad'
 WADS = {m: _WAD for m in ('map01', 'map02', 'map17', 'map23', 'map27', 'map31')}
 WADS.update({f'v2{m}': ('data/dm/obsidian_dm_v2.wad', m) for m in

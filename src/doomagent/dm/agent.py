@@ -259,6 +259,7 @@ class DMChooser:
         self.recall_once, self.zero_aimstrip = recall_once, zero_aimstrip
         self.plan_noise_std = float(plan_noise_std)
         self.agent, self.steps, self._feat, self._h, self._diag = None, 0, [], [], []
+        self._blind_walls, self._blind_sid, self._blind_t, self._blind_side = None, None, 0, 1
 
     def __getstate__(self):
         return dict(self.__dict__, agent=None, teacher=None)
@@ -269,6 +270,57 @@ class DMChooser:
         if self.teacher is not None:
             self.teacher.reset()
         self.steps, self._diag = 0, []
+        self._blind_walls, self._blind_sid, self._blind_t, self._blind_side = None, None, 0, 1
+
+    def _blind_action(self, priv, student_act):
+        """Handcrafted local explorer (no global map / hidden items): wall-avoiding forward
+        + turn to visible items + periodic sweep. Used only to estimate imitable search ceiling."""
+        import math
+        from doomagent.dm.actions import TURN_DEG
+        from doomagent.dm.config import ITEM_KIND
+        from doomagent.dm.nav import walls_from_sectors
+        from doomagent.dm.proximity import raycast_depths
+        if self._blind_walls is None or self._blind_sid != id(priv.sectors):
+            self._blind_walls = walls_from_sectors(priv.sectors)
+            self._blind_sid = id(priv.sectors)
+            self._blind_t = 0
+            self._blind_side = 1
+        self._blind_t += 1
+        d = raycast_depths(self._blind_walls, float(priv.px), float(priv.py), float(priv.angle))
+        center = float(min(d[6:10]))
+        left = float(sum(d[2:6]) / 4.0)
+        right = float(sum(d[10:14]) / 4.0)
+        turn_arr = list(TURN_DEG)
+
+        def turn_toward(err_deg):
+            err_deg = (err_deg + 180.0) % 360.0 - 180.0
+            if abs(err_deg) < 1.0:
+                return 0
+            idx = int(min(range(len(turn_arr)), key=lambda i: abs(turn_arr[i] - err_deg)))
+            return idx if turn_arr[idx] != 0 else 0
+
+        items = [l for l in priv.labels
+                 if l.object_name in ITEM_KIND and priv.vis_px.get(int(l.object_id), 0) > 0]
+        if items:
+            l = min(items, key=lambda l: math.hypot(l.x - priv.px, l.y - priv.py))
+            want = math.degrees(math.atan2(l.y - priv.py, l.x - priv.px))
+            err = (want - priv.angle + 180.0) % 360.0 - 180.0
+            ti = turn_toward(err) if abs(err) > 5.5 else 0
+            mv = 1 if (abs(err) < 25.0 and center > 48.0) else 0
+            return (mv, ti, 0, student_act[3])
+        side = 1 if left > right * 1.15 else (-1 if right > left * 1.15 else self._blind_side)
+        if center < 72.0:
+            if (side > 0 and left < 48.0) or (side < 0 and right < 48.0):
+                side = -side
+                self._blind_side = side
+            ang = 30.0 if center > 32.0 else 40.0
+            return (0, turn_toward(ang * side), 0, student_act[3])
+        ti = 0
+        if self._blind_t % 96 == 0:
+            self._blind_side = -self._blind_side
+        if self._blind_t % 10 == 0 and abs(left - right) > 0.25 * max(left, right):
+            ti = turn_toward(5.0 if left > right else -5.0)
+        return (1, ti, student_act[2], student_act[3])
 
     def __call__(self, obs, priv):
         if self.agent is None:
@@ -364,6 +416,10 @@ class DMChooser:
                 # teacher full act only in chase mode (approaching last seen), else student
                 if self.teacher.mode == 'chase':
                     act = t_act
+            elif self.oracle == 'blind_nav':
+                # handcrafted local explorer when no visible enemy; student in combat
+                if not enemy:
+                    act = self._blind_action(priv, act)
             if getattr(self.agent, '_prev_action', None) is not None:
                 self.agent._prev_action[0, 0, 0] = act[0]
                 self.agent._prev_action[0, 0, 1] = act[1]
