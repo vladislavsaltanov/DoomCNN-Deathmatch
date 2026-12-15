@@ -34,8 +34,9 @@ if __name__ == '__main__':
     ap.add_argument('--xray-every', type=int, help='write xray_latest.* every N updates for the X-Ray server')
     ap.add_argument('--no-cuda-graph', action='store_true', help='disable CorticalLoop T=1 CUDA Graph (eager fallback)')
     ap.add_argument('--freeze-system1', action='store_true', help='CorticalLoop: freeze System 1 in PPO')
-    ap.add_argument('--unfreeze-s1', choices=['', 'heads', 'heads_aim', 'heads_aim_swa', 'backbone'], default='',
-                    help='CorticalLoop: partial S1 unfreeze (freezes all else except value_head; heads=5 action heads)')
+    ap.add_argument('--unfreeze-s1', choices=['', 'heads', 'nav_heads', 'heads_aim', 'heads_aim_swa', 'backbone'],
+                    default='', help='CorticalLoop: partial S1 unfreeze (freezes all else except value_head; '
+                                     'heads=5 action heads; nav_heads=move/turn heads only, fire/weapon frozen)')
     ap.add_argument('--unfreeze-s2', action='store_true', help='with --unfreeze-s1: also train System 2 modules')
     ap.add_argument('--cluster-bonus', type=float, default=0.0,
                     help='count-based cluster novelty reward coef (Just Cluster It / ViZDoom)')

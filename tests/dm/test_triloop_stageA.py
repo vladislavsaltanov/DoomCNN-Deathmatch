@@ -184,6 +184,18 @@ def test_onboard_escape_engages_and_writes_prev_action():
     assert int(ag._prev_action.flatten()[0]) == acts[-1][0]
 
 
+def test_nav_heads_unfreeze_keeps_combat_frozen():
+    from doomagent.dm.ppo import partial_unfreeze_system1
+    m = CorticalLoop(DM, loop_variant='triloop', spatial_map_on=True)
+    partial_unfreeze_system1(m, 'nav_heads', unfreeze_s2=True)
+    g = lambda mod: any(p.requires_grad for p in mod.parameters())  # noqa: E731
+    for nm in ('head_move', 'head_turn', 'w_nav', 'loop', 'map_mem', 'w_map', 'value_head'):
+        assert g(getattr(m, nm)), nm
+    for nm in ('head_fire', 'head_weapon', 'backbone', 'aim_strip', 'swa', 'proximity', 'trk_res', 'aim_res',
+               'route_proj', 'prox_in', 'prox_out'):
+        assert not g(getattr(m, nm)), nm
+
+
 def test_osc_latch_catches_strafe_oscillation_with_fire():
     # 80010 blind spot: alternating strafe_left/right + turn=0 + continuous fire never hits
     # stay/stk triggers; osc_latch must latch with fire and unlatch when the pattern breaks.

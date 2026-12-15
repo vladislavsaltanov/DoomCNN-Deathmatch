@@ -319,6 +319,7 @@ def sample_rollout_actions(logits, temp=1.0, need_switch=None, min_switch_p=0.0)
 
 PARTIAL_UNFREEZE_S1 = {
     'heads': ('head_move', 'move_embed', 'head_turn', 'head_fire', 'head_weapon'),
+    'nav_heads': ('head_move', 'move_embed', 'head_turn'),  # freeze combat heads (fire/weapon)
     'heads_aim': ('head_move', 'move_embed', 'head_turn', 'head_fire', 'head_weapon', 'aim_strip'),
     'heads_aim_swa': ('head_move', 'move_embed', 'head_turn', 'head_fire', 'head_weapon', 'aim_strip', 'swa'),
     'backbone': ('head_move', 'move_embed', 'head_turn', 'head_fire', 'head_weapon', 'aim_strip', 'swa', 'backbone'),
@@ -326,6 +327,7 @@ PARTIAL_UNFREEZE_S1 = {
 S2_PREFIXES = ('z_adapt.', 'mem.', 'mem_p.', 'loop.', 'w_nav.', 'prox_desc.', 'prox_in.', 'prox_out.',
                'prox_bearing_emb.', 'prox_log_', 'pass_coefs', 'route_', 'trk_', 'aim_res.',
                'map_mem.', 'w_map.')
+S2_NAV_FROZEN = ('prox_in.', 'prox_out.', 'prox_desc.', 'prox_bearing_emb.', 'route_', 'trk_', 'aim_res.')
 
 
 def partial_unfreeze_system1(model, mode, unfreeze_s2=False):
@@ -343,7 +345,7 @@ def partial_unfreeze_system1(model, mode, unfreeze_s2=False):
         model.value_head.requires_grad_(True)
     if unfreeze_s2:
         for nm, p in model.named_parameters():
-            if nm.startswith(S2_PREFIXES):
+            if nm.startswith(S2_PREFIXES) and not (mode == 'nav_heads' and nm.startswith(S2_NAV_FROZEN)):
                 p.requires_grad_(True)
     n_train = sum(p.numel() for p in model.parameters() if p.requires_grad)
     n_all = sum(p.numel() for p in model.parameters())
