@@ -309,6 +309,9 @@ def load_cached_episode(item: dict, label_cache: dict[str, dict[str, np.ndarray]
         'disp_ok': lbl['disp_ok'],
         'egomap8': lbl['egomap8'],
         'egomap_ok': lbl['egomap_ok'],
+        'mode': lbl['mode'],
+        'goal_sc': lbl['goal_sc'],
+        'goal_ok': lbl['goal_ok'],
     }
 
 
