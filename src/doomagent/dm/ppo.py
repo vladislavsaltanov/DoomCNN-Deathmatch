@@ -65,6 +65,7 @@ class PPOCfg:
     ent: float = 0.001           # on the sum of the heads' entropies
     prior: float = 0.1           # weight of KL(policy || start policy) after the warm-up, falling linearly ...
     prior_end: float = 0.02      # ... to this by the end
+    prior_steps: int = 0         # >0: reach prior_end after this many post-warmup steps, then hold
     ks: float = 0.0              # kickstarting weight after the warm-up (0: off) ...
     ks_end: float = 0.0          # ... falling linearly to this ...
     ks_steps: int = 2_000_000    # ... over these steps
@@ -873,7 +874,8 @@ def schedule(pc, step):
     # (policy lr, kickstarting weight, prior weight) at this env step; all start after the warm-up
     p = min(max(step - pc.warmup, 0) / max(pc.steps - pc.warmup, 1), 1.0)
     k = min(max(step - pc.warmup, 0) / max(pc.ks_steps, 1), 1.0)
-    return (pc.lr * (1 - (1 - pc.lr_end) * p), pc.ks + (pc.ks_end - pc.ks) * k, pc.prior + (pc.prior_end - pc.prior) * p,
+    q = min(max(step - pc.warmup, 0) / pc.prior_steps, 1.0) if pc.prior_steps > 0 else p
+    return (pc.lr * (1 - (1 - pc.lr_end) * p), pc.ks + (pc.ks_end - pc.ks) * k, pc.prior + (pc.prior_end - pc.prior) * q,
             pc.demo + (pc.demo_end - pc.demo) * p)
 
 
