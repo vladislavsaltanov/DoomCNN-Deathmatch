@@ -70,8 +70,11 @@ def main():
     ap.add_argument('--out-root', default='data/dm_dagger_scaling')
     ap.add_argument('--cache-root', default='data/dm_cache_dagger_scaling_fp16')
     ap.add_argument('--seed-base', type=int, default=95000)
-    ap.add_argument('--warp-p', type=float, default=0.5)
+    ap.add_argument('--warp-p', type=float, default=0.0)
     ap.add_argument('--packs', default='')
+    ap.add_argument('--maps', default='', help='comma map names subset (e.g. map03,map06)')
+    ap.add_argument('--mode', choices=['baseline', 'stay_latch', 'stay_latch_osc'], default='baseline')
+    ap.add_argument('--osc-latch-k', type=int, default=24)
     ap.add_argument('--num-loops', type=int, default=4)
     ap.add_argument('--max-batches', type=int, default=0)
     a = ap.parse_args()
@@ -85,7 +88,12 @@ def main():
     model = load_model(a.ckpt, cfg)
     state, mem = model.state_dict(), model.memory
     del model
-    chooser = DMChooser(state, mem, cfg, num_loops=int(a.num_loops))
+    chooser_kw = {}
+    if a.mode in ('stay_latch', 'stay_latch_osc'):
+        chooser_kw.update(stay_latch_k=12, escape=True)
+    if a.mode == 'stay_latch_osc':
+        chooser_kw['osc_latch_k'] = int(a.osc_latch_k)
+    chooser = DMChooser(state, mem, cfg, num_loops=int(a.num_loops), **chooser_kw)
     executor = StudentExecutor(chooser)
     host = load_host_model(dev)
 
@@ -99,6 +107,11 @@ def main():
         ds = pack['prefix']
         wad = pack['pwad']
         maps = pack['maps']
+        if a.maps:
+            keep_maps = {m.strip().lower() for m in a.maps.split(',') if m.strip()}
+            maps = [m for m in maps if m.lower() in keep_maps]
+            if not maps:
+                continue
         print(f'=== dagger pack {ds}: {len(maps)} maps x {a.matches_per_map} ===', flush=True)
         todo = []
         for mi, m in enumerate(maps):
