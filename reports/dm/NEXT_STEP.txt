@@ -1,5 +1,5 @@
 Цель: уровень учителя ±10% (E0-clean v2 primary teacher mean 7.25f → 6.53–7.98f; сейчас 204k+osc 4.333f).
-Транш-3 clean (рецепт транш-1 от 204k без warp) обучен: runs/dm/ppo_v7_t3clean, 151 552 шага, health OK (prior_kl max 0.038), ckpt 53k/106k/151k.
-Гейт 106k на 59600+ n=144 (baseline 4.125f): MAP01 4.750 (+0.396), MAP23 5.104 (+0.271), MAP31 3.438 (+0.250) → pooled 4.431 (+0.306f), CI95 [−0.124,+0.735], 0 новых cat/bad30; h/s pooled ~−2%, но MAP31 −19.6% red flag. Формально НЕ PASS (порог +0.40, правило −0.1…+0.4 = частичный/шум).
-Ничего не запущено. Варианты: (а) подтвердить 106k и/или гейтнуть 151k на свежем 59700+ (baseline 59700+ + гейт ≈100 мин на чекпоинт); (б) закрыть clean-ветку как partial и перейти к exploration-бонусу (explore 0.10–0.15 / region 0.15–0.3 / one-time новые клетки) или LoRA/REFIT.
+Транш-3 clean 106k на 59600+ n=144: pooled 4.431 vs 4.125 = +0.306f (MAP01 +0.396, MAP23 +0.271, MAP31 +0.250), CI95 [−0.124,+0.735], 0 новых cat/bad30, h/s pooled ~flat (MAP31 −19.6% red flag) — лучший результат, но ниже порога +0.40.
+Сейчас идёт подтверждение на свежем 59700+ (решение владельца): paired baseline 204k+osc (MAP01/23/31 ×48, stay_latch_osc, --chunks 2 = 6 процессов) → затем гейт runs/dm/ppo_v7_t3clean/step_00106k.pt и гейт step_00151k.pt на тех же 59700+ (chunks 2, парно к свежему baseline). Результатов пока нет.
+Если 106k/151k подтвердятся на 59700+ — новый кандидат/инкремент, далее E0-clean 80000+ и решение о продолжении; если нет — закрыть clean-ветку и идти в exploration-бонус (explore/region/one-time новые клетки) или LoRA/REFIT. Без масштаба до PASS.
 Деливерабл: runs/dm/triloop_ppo/step_00204k.pt + clean-code + escape + stay_latch_osc; rollback step_00602k.pt.
