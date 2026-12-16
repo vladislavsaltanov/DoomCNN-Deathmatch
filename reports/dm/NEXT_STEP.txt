@@ -1,5 +1,5 @@
 Цель: уровень учителя ±10% (E0-clean v2 primary teacher mean 7.25f → 6.53–7.98f; сейчас 204k+osc 4.333f; baseline 59500+ 4.375f).
-Идёт обучение (выбор владельца — вариант 1): runs/dm/ppo_v7_t3clean (PID 12228, 151 552 шага от step_00204k.pt, --unfreeze-s1 heads --unfreeze-s2, lr 3e-5, warmup 30000, β 0.05→0.01/150k, ANCHOR к 204k, shaping/cluster как транш-1, --warp-p 0, collector-seed 300000, --ckpt-every 50000, --no-eval). Результатов пока нет; ckpt 53k/102k/151k.
-Kill: prior_kl к 204k >0.06 устойчиво/>0.09 разово, early_stop/NaN, коллапс энтропии, train stuck >5%.
-После обучения: проверить health по логу; свежий baseline 204k+osc на 59600+ (n=48/карта, 3 chunks), затем гейт 102k на 59600+ n=144 (MAP01/23/31×48, stay_latch_osc): PASS ≥+0.40f pooled, 0 новых cat/bad30, ни одна карта <−0.3, h/s ≥−10%; при PASS — гейт 151k на свежем 59700+ (baseline заново).
+Транш-3 clean (рецепт транш-1 от 204k без warp) обучен: runs/dm/ppo_v7_t3clean, 151 552 шага, early_stop=0, prior_kl max 0.038 (0.0270@106k, 0.0343@151552), ckpt step_00053k / step_00106k / step_00151k; train-env 118k 7.31f, 151k 5.0f (stuck 1.14%). Health OK.
+Сейчас идёт свежий paired baseline 204k+osc на 59600+ n=48/карта (MAP01/23/31×48, stay_latch_osc, 3 chunks, 144 матча) — результатов пока нет (reports/dm/geoloop_base204k_osc_59600_mapXX_48.json).
+Далее: гейт 106k (runs/dm/ppo_v7_t3clean/step_00106k.pt) на 59600+ n=144: PASS ≥+0.40f pooled, 0 новых cat/bad30, ни одна карта <−0.3, h/s ≥−10%; при PASS — гейт 151k на свежем 59700+ (baseline заново).
 Деливерабл: runs/dm/triloop_ppo/step_00204k.pt + clean-code + escape + stay_latch_osc; rollback step_00602k.pt.
