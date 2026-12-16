@@ -1,6 +1,5 @@
 Цель: уровень учителя ±10% (E0-clean v2 primary teacher mean 7.25f → 6.53–7.98f; сейчас 204k+osc 4.333f).
-Clean-ветка закрыта (t3clean 106k объединённо −0.021; 151k объединённо 0.000, CI95 [−0.344,+0.344]; 0 cat). Деливерабл 204k+osc остаётся лучшим.
-Идёт exploration-бонус arm (выбор владельца): обучение runs/dm/ppo_v7_t4region (PID 36848, 106 496 шагов от 204k, full heads+S2, lr 3e-5, warmup 30000, β 0.05→0.01/150k, ANCHOR к 204k, --reward region=0.30 вместо 0.05 с --region-once, explore=0.05/item=0.03/weapon=0.10, cluster 0.01, collector-seed 320000, ckpt-every 50000, --no-eval). Результатов пока нет.
-Kill: prior_kl >0.06 устойчиво/>0.09 разово, early_stop/NaN, train stuck >5%, падение m_frags/взрыв доли region-награды.
-После обучения: health-чек; baseline 204k+osc на свежем 59900+ (n=48/карта, chunks=2, 6 процессов); гейт 106k на 59900+ n=144: PASS ≥+0.40f pooled, 0 новых cat/bad30, ни одна карта <−0.3, h/s ≥−10%; при PASS — подтверждение на свежем 60000+ (baseline заново).
+Exploration-bonus arm t4region (region=0.30 с region_once, рецепт t3clean от 204k) обучен: runs/dm/ppo_v7_t4region, 106 496 шагов, prior_kl max 0.0237, early_stop=0, ckpt 53k/106k; train-env фраги 3.69–5.44, region-парт 15–20 (без взрыва).
+Сейчас идёт paired baseline 204k+osc на свежем 59900+ n=48/карта (chunks=2, 6 процессов) — результатов пока нет (reports/dm/geoloop_base204k_osc_59900_mapXX_48.json).
+Далее: гейт t4region 106k (runs/dm/ppo_v7_t4region/step_00106k.pt) на 59900+ n=144: PASS ≥+0.40f pooled, 0 новых cat/bad30, ни одна карта <−0.3, h/s ≥−10%; при PASS — подтверждение на свежем 60000+ (baseline заново).
 Деливерабл: runs/dm/triloop_ppo/step_00204k.pt + clean-code + escape + stay_latch_osc; rollback step_00602k.pt.
