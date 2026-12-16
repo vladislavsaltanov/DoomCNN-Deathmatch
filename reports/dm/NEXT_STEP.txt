@@ -1,6 +1,5 @@
 Цель: уровень учителя ±10% (E0-clean v2 primary teacher mean 7.25f → 6.53–7.98f; сейчас 204k+osc 4.333f).
-PPO транш-2+warp ИДЁТ (PID 27992, runs/dm/ppo_v7_t2warp, 204800 шагов от step_00204k.pt, --unfreeze-s1 heads --unfreeze-s2, lr 3e-5, β 0.05→0.01/150k, --warp-p 0.5, collector-seed 300000, ckpt-every 100000, --no-eval). Результатов пока нет.
-Paired baseline 204k+stay_latch_osc на свежих 59500+ n=48/карта: MAP01 4.458, MAP23 4.896, MAP31 3.771 → pooled 4.375f, 0 cat, h/s 0.668.
-Kill транш-2: prior_kl к 204k >0.06 устойчиво/>0.09 разово, early_stop/NaN, коллапс энтропии, train stuck >5%, prior_kl <0.008–0.015 к 25k.
-Первый гейт: чекпоинт ~102k (runs/dm/ppo_v7_t2warp/step_00102k.pt) на 59500+ n=144 (MAP01/23/31 ×48, stay_latch_osc, 3 chunks, --escape): PASS ≥+0.40f pooled к 4.375, 0 новых cat/bad30, ни одна карта <−0.3f, h/s ≥−10%. При PASS — гейт 204k на свежем 59600+ (baseline заново); финал — E0-clean 80000+.
+Сейчас идёт гейт транш-2+warp 102k (runs/dm/ppo_v7_t2warp/step_00102k.pt) на свежих 59500+ n=48/карта (MAP01/23/31×48, stay_latch_osc, 3 chunks, --escape), парно к baseline 204k+osc 59500+ = 4.375f (MAP01 4.458, MAP23 4.896, MAP31 3.771), 0 cat. Результатов пока нет.
+Обучение транш-2+warp завершено (204 800 шагов, early_stop=0): 102k prior_kl 0.0366 (в коридоре 0.02–0.05), train-env 4.56f/stuck 3.95%; 204k невалиден по kill (prior_kl 0.0913@180k, 0.0972@184k, 0.06–0.076 устойчиво) — не гейтится.
+PASS 102k: pooled Δ ≥+0.40f, 0 новых cat/bad30, ни одна карта <−0.3f, h/s ≥−10%. При PASS — новый транш/продолжение от 102k с якорем (без дрейфа), гейт на свежих 59600+; при FAIL — стоп warp-ветки, без масштаба; далее усиление exploration/новые клетки, LoRA/REFIT.
 Деливерабл: runs/dm/triloop_ppo/step_00204k.pt + clean-code + escape + stay_latch_osc; rollback step_00602k.pt.
