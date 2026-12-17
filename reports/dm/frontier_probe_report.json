@@ -1,0 +1,160 @@
+{
+  "matches": [
+    {
+      "file": "ep_obs215_map07_96100.npz",
+      "variant": "obs215_map07",
+      "seed": 96100,
+      "steps": 1049,
+      "student": {
+        "cov50": 0.0186,
+        "cov100": 0.0386,
+        "frontier": {
+          "n_valid": 595,
+          "move_acc": 0.2118,
+          "turn_acc": 0.0571,
+          "turn_acc_label_nz": 0.0465,
+          "n_turn_label_nz": 581,
+          "turn_agree_nz": 0.0465
+        },
+        "weapon_rank_mid": 0.0,
+        "weapon_rank_end": 0.0
+      },
+      "teacher": {
+        "cov50": 0.0212,
+        "cov100": 0.0445,
+        "frontier": {
+          "n_valid": 560,
+          "move_acc": 0.25,
+          "turn_acc": 0.0732,
+          "turn_acc_label_nz": 0.0708,
+          "n_turn_label_nz": 551,
+          "turn_agree_nz": 0.0708
+        },
+        "weapon_rank_mid": 3.0,
+        "weapon_rank_end": 1.0
+      },
+      "n_walk": 18320
+    },
+    {
+      "file": "ep_obs215_map07_96101.npz",
+      "variant": "obs215_map07",
+      "seed": 96101,
+      "steps": 1050,
+      "student": {
+        "cov50": 0.0153,
+        "cov100": 0.0374,
+        "frontier": {
+          "n_valid": 835,
+          "move_acc": 0.1281,
+          "turn_acc": 0.0395,
+          "turn_acc_label_nz": 0.0232,
+          "n_turn_label_nz": 818,
+          "turn_agree_nz": 0.0232
+        },
+        "weapon_rank_mid": 0.0,
+        "weapon_rank_end": 1.0
+      },
+      "teacher": {
+        "cov50": 0.0221,
+        "cov100": 0.0433,
+        "frontier": {
+          "n_valid": 505,
+          "move_acc": 0.3366,
+          "turn_acc": 0.0812,
+          "turn_acc_label_nz": 0.0768,
+          "n_turn_label_nz": 495,
+          "turn_agree_nz": 0.0768
+        },
+        "weapon_rank_mid": 1.0,
+        "weapon_rank_end": 6.0
+      },
+      "n_walk": 18320
+    },
+    {
+      "file": "ep_obs215_map10_96000.npz",
+      "variant": "obs215_map10",
+      "seed": 96000,
+      "steps": 1049,
+      "student": {
+        "cov50": 0.0223,
+        "cov100": 0.0474,
+        "frontier": {
+          "n_valid": 505,
+          "move_acc": 0.3109,
+          "turn_acc": 0.0832,
+          "turn_acc_label_nz": 0.0539,
+          "n_turn_label_nz": 482,
+          "turn_agree_nz": 0.0539
+        },
+        "weapon_rank_mid": 1.0,
+        "weapon_rank_end": 1.0
+      },
+      "teacher": {
+        "cov50": 0.0219,
+        "cov100": 0.0468,
+        "frontier": {
+          "n_valid": 392,
+          "move_acc": 0.2066,
+          "turn_acc": 0.102,
+          "turn_acc_label_nz": 0.0914,
+          "n_turn_label_nz": 383,
+          "turn_agree_nz": 0.0914
+        },
+        "weapon_rank_mid": 0.0,
+        "weapon_rank_end": 1.0
+      },
+      "n_walk": 16103
+    },
+    {
+      "file": "ep_obs215_map10_96001.npz",
+      "variant": "obs215_map10",
+      "seed": 96001,
+      "steps": 1049,
+      "student": {
+        "cov50": 0.0243,
+        "cov100": 0.0448,
+        "frontier": {
+          "n_valid": 568,
+          "move_acc": 0.2729,
+          "turn_acc": 0.0757,
+          "turn_acc_label_nz": 0.0604,
+          "n_turn_label_nz": 546,
+          "turn_agree_nz": 0.0604
+        },
+        "weapon_rank_mid": 0.0,
+        "weapon_rank_end": 1.0
+      },
+      "teacher": {
+        "cov50": 0.0229,
+        "cov100": 0.0417,
+        "frontier": {
+          "n_valid": 289,
+          "move_acc": 0.2422,
+          "turn_acc": 0.1073,
+          "turn_acc_label_nz": 0.1076,
+          "n_turn_label_nz": 288,
+          "turn_agree_nz": 0.1076
+        },
+        "weapon_rank_mid": 1.0,
+        "weapon_rank_end": 1.0
+      },
+      "n_walk": 16103
+    }
+  ],
+  "summary": {
+    "n_matches": 4,
+    "student_cov50": 0.0201,
+    "student_cov100": 0.0421,
+    "teacher_cov50": 0.022,
+    "teacher_cov100": 0.0441,
+    "coverage_ratio_50": 0.914,
+    "coverage_ratio_100": 0.955,
+    "frontier_student_turn_acc": 0.0639,
+    "frontier_student_move_acc": 0.2309,
+    "frontier_student_turn_acc_label_nz": 0.046,
+    "frontier_teacher_turn_acc": 0.0909,
+    "weapon_rank_mid_student": 0.25,
+    "weapon_rank_mid_teacher": 1.25,
+    "GO": false
+  }
+}
