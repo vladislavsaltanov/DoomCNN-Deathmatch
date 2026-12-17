@@ -317,23 +317,33 @@ class SpatialL1(nn.Module):
 class AimStrip(nn.Module):
     """Fixed-pool horizontal aim strip over Stage 3 features (30x40 -> 3x20)."""
 
-    def __init__(self, in_ch: int = 96, out_ch: int = 8, pool_kernel: tuple[int, int] = (10, 2)):
+    def __init__(self, in_ch: int = 96, out_ch: int = 8, pool_kernel: tuple[int, int] = (10, 2), lora_r: int = 0):
         super().__init__()
         self.pool = nn.MaxPool2d(pool_kernel, stride=pool_kernel)
         self.conv = nn.Conv2d(in_ch, out_ch, 1)
         self.norm = nn.GroupNorm(4, out_ch)
         self.out_dim = out_ch * (30 // pool_kernel[0]) * (40 // pool_kernel[1])
+        self.lora_r = int(lora_r)
+        if self.lora_r > 0:
+            # LoRA on the 1x1 aim conv; B is zero so the start equals the base checkpoint.
+            self.lora_A = nn.Parameter(torch.empty(self.lora_r, in_ch))
+            self.lora_B = nn.Parameter(torch.zeros(out_ch, self.lora_r))
+            nn.init.kaiming_uniform_(self.lora_A, a=math.sqrt(5))
 
     def forward(self, f_s3: torch.Tensor) -> torch.Tensor:
         """[Query] f_s3 (BT, 96, 30, 40) -> flattened aim strip (BT, out_dim)."""
-        return F.silu(self.norm(self.conv(self.pool(f_s3)))).flatten(1)
+        x = self.pool(f_s3)
+        y = self.conv(x)
+        if self.lora_r > 0:
+            y = y + torch.einsum('brhw,or->bohw', torch.einsum('bchw,rc->brhw', x, self.lora_A), self.lora_B)
+        return F.silu(self.norm(y)).flatten(1)
 
 
 class GatedCausalSWA(nn.Module):
     """Single-layer 6Q/6KV causal sliding-window attention (W=16) with QK-Norm, fp64 RoPE, G1, zero W_O."""
 
     def __init__(self, d_model: int = SWA_DIM, n_heads: int = SWA_HEADS, window: int = SWA_WINDOW,
-                 rope_theta: float = 100.0):
+                 rope_theta: float = 100.0, lora_r: int = 0):
         super().__init__()
         self.d_model = d_model
         self.n_heads = n_heads
@@ -346,6 +356,15 @@ class GatedCausalSWA(nn.Module):
         self.w_q = nn.Linear(d_model, d_model, bias=False)
         self.w_k = nn.Linear(d_model, d_model, bias=False)
         self.w_v = nn.Linear(d_model, d_model, bias=False)
+        self.lora_r = int(lora_r)
+        if self.lora_r > 0:
+            # LoRA on q/v projections; B zero-init keeps the base policy exact at start.
+            self.w_q_lora_A = nn.Parameter(torch.empty(self.lora_r, d_model))
+            self.w_q_lora_B = nn.Parameter(torch.zeros(d_model, self.lora_r))
+            self.w_v_lora_A = nn.Parameter(torch.empty(self.lora_r, d_model))
+            self.w_v_lora_B = nn.Parameter(torch.zeros(d_model, self.lora_r))
+            nn.init.kaiming_uniform_(self.w_q_lora_A, a=math.sqrt(5))
+            nn.init.kaiming_uniform_(self.w_v_lora_A, a=math.sqrt(5))
         self.q_norm = RMSNorm(self.head_dim)
         self.k_norm = RMSNorm(self.head_dim)
 
@@ -381,9 +400,14 @@ class GatedCausalSWA(nn.Module):
         dev = e_s1.device
 
         x_hat = self.norm_in(e_s1)
-        q = self.q_norm(self.w_q(x_hat).view(B, T, self.n_heads, self.head_dim))
+        q_lin = self.w_q(x_hat)
+        v_lin = self.w_v(x_hat)
+        if self.lora_r > 0:
+            q_lin = q_lin + torch.einsum('btk,dk->btd', torch.einsum('btd,rd->btr', x_hat, self.w_q_lora_A), self.w_q_lora_B)
+            v_lin = v_lin + torch.einsum('btk,dk->btd', torch.einsum('btd,rd->btr', x_hat, self.w_v_lora_A), self.w_v_lora_B)
+        q = self.q_norm(q_lin.view(B, T, self.n_heads, self.head_dim))
         k = self.k_norm(self.w_k(x_hat).view(B, T, self.n_heads, self.head_dim))
-        v = self.w_v(x_hat).view(B, T, self.n_heads, self.head_dim)
+        v = v_lin.view(B, T, self.n_heads, self.head_dim)
 
         t_idx = torch.arange(T, device=dev, dtype=torch.long)[None, :]
         base_reset = -step_counter0.to(torch.long)
@@ -1165,10 +1189,12 @@ class CorticalLoop(nn.Module):
         loop_variant: str = 'none',
         stk_mode: str = 'v2_prox',
         spatial_map_on: bool = False,
+        lora_r: int = 0,
     ):
         super().__init__()
         self.cfg = cfg
         self.contractive_mode = contractive_mode
+        self.lora_r = int(lora_r)
         if loop_variant not in ('none', 'triloop'):
             raise ValueError(f'unknown loop_variant: {loop_variant!r}')
         self.loop_variant = loop_variant
@@ -1233,13 +1259,14 @@ class CorticalLoop(nn.Module):
         self.l1 = SpatialL1(in_ch=96, mid_ch=L1_CHANNELS, out_ch=32)
         self.u_nav_conv = nn.Conv2d(128, 24, 1)
         self.u_nav_norm = nn.GroupNorm(4, 24)
-        self.aim_strip = AimStrip(in_ch=96, out_ch=8, pool_kernel=aim_pool_kernel)
+        self.aim_strip = AimStrip(in_ch=96, out_ch=8, pool_kernel=aim_pool_kernel, lora_r=self.lora_r)
 
         fuse_in = 24 * 6 * 8 + self.aim_strip.out_dim
         self.vis_proj = nn.Sequential(nn.Linear(fuse_in, SWA_DIM), nn.LayerNorm(SWA_DIM), nn.SiLU())
         self.prev_act_proj = nn.Linear(N_LOGITS, SWA_DIM, bias=False)
         self.vec_proj = nn.Linear(VEC_DIM, SWA_DIM, bias=False)
-        self.swa = GatedCausalSWA(d_model=SWA_DIM, n_heads=SWA_HEADS, window=SWA_WINDOW, rope_theta=100.0)
+        self.swa = GatedCausalSWA(d_model=SWA_DIM, n_heads=SWA_HEADS, window=SWA_WINDOW, rope_theta=100.0,
+                                  lora_r=self.lora_r)
 
         # System 2: adapter, isolated memory, bidirectional cortical loop, zero-init W_nav.
         self.z_adapt = nn.Conv2d(96, 96, 1)

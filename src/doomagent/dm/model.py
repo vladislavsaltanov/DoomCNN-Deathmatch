@@ -416,7 +416,7 @@ def init_from(model, state):
     return model
 
 
-def net_from_state(state, cfg=DM, memory=None, contractive_mode=None):
+def net_from_state(state, cfg=DM, memory=None, contractive_mode=None, lora_r=None):
     # a DMNet, FastLoopNet (v3-v5), FastLoopNetV6 or CorticalLoop shaped like a state dict
     if 'swa.w_q.weight' in state:
         from doomagent.dm.corticalloop import CorticalLoop
@@ -425,13 +425,15 @@ def net_from_state(state, cfg=DM, memory=None, contractive_mode=None):
                                     'edc' if 'loop.slot_eps' in state else
                                     'ms_ccl' if 'loop.gate_proj.weight' in state else
                                     'ms_ccl_lite' if 'loop.z_anchor_u' in state else 'none')
+        if lora_r is None:
+            lora_r = int(state['swa.w_q_lora_A'].shape[0]) if 'swa.w_q_lora_A' in state else 0
         return CorticalLoop(cfg, in_channels=state['backbone.conv1.weight'].shape[1],
                             aux='aux.weight' in state, aux_chunk='aux_chunk.weight' in state,
                             aim_pool_kernel=pool_k, contractive_mode=mode,
                             tracker_on=any(k.startswith('trk_') for k in state),
                             aim_on=any(k.startswith('aim_res.') for k in state),
                             loop_variant='triloop' if 'proximity.conv.0.weight' in state else 'none',
-                            spatial_map_on=any(k.startswith('map_mem.') for k in state))
+                            spatial_map_on=any(k.startswith('map_mem.') for k in state), lora_r=int(lora_r))
     if 'mem.W0_hot' in state:
         from doomagent.dm.fastloop_v6 import FastLoopNetV6
         return FastLoopNetV6(cfg, aux='aux.weight' in state, spatial='spatial.weight' in state,
@@ -462,9 +464,10 @@ def net_from_state(state, cfg=DM, memory=None, contractive_mode=None):
                  ego='ego.weight' in state)
 
 
-def load_model(path, cfg=DM, map_location='cpu', contractive_mode=None):
+def load_model(path, cfg=DM, map_location='cpu', contractive_mode=None, lora_r=0):
     d = torch.load(path, map_location=map_location)
-    m = net_from_state(d['state'], cfg, d['memory'], contractive_mode=contractive_mode)
+    m = net_from_state(d['state'], cfg, d['memory'], contractive_mode=contractive_mode,
+                       lora_r=(int(lora_r) if lora_r else None))
     state = d['state']
     if getattr(m, 'arch', '') == 'corticalloop' and 'mem.W0_hot' not in state:
         # Backward compatibility for Stage 1 checkpoints (System 1 only) loaded into Stage 2 CorticalLoop.
@@ -496,5 +499,13 @@ def load_model(path, cfg=DM, map_location='cpu', contractive_mode=None):
     if 'mem.eta_cold_max_buf' in m.state_dict() and 'mem.eta_cold_max_buf' not in state:
         # v6 checkpoints saved before the cold fix carry no cap buffer: keep the legacy 0.5 that net_from_state chose
         state = {**state, 'mem.eta_cold_max_buf': m.state_dict()['mem.eta_cold_max_buf']}
+    _lora_missing = [k for k in m.state_dict() if k not in state and 'lora' in k]
+    if int(lora_r) > 0 and _lora_missing:
+        # training model with fresh LoRA adapters over a base checkpoint: A random / B zero stay as initialized
+        bad = [k for k in m.state_dict() if k not in state and 'lora' not in k]
+        if bad:
+            raise RuntimeError(f'load_model(lora_r={lora_r}): non-LoRA keys missing: {bad[:6]}')
+        m.load_state_dict(state, strict=False)
+        return m
     m.load_state_dict(state)
     return m

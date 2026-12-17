@@ -239,3 +239,24 @@ def test_triloop_state_roundtrip_autodetect():
     assert getattr(m2, 'loop_variant', None) == 'triloop'
     m3 = net_from_state(CorticalLoop(DM).state_dict(), DM)
     assert getattr(m3, 'loop_variant', 'none') == 'none'  # older ckpts unchanged
+
+
+def test_lora_init_parity_and_freeze():
+    from doomagent.dm.corticalloop import AimStrip, CorticalLoop
+    from doomagent.dm.model import net_from_state
+    from doomagent.dm.ppo import partial_unfreeze_system1
+    torch.manual_seed(0)
+    a = AimStrip(lora_r=0)
+    b = AimStrip(lora_r=8)
+    b.load_state_dict(a.state_dict(), strict=False)
+    x = torch.randn(2, 96, 30, 40)
+    with torch.no_grad():
+        assert torch.allclose(a(x), b(x))              # zero B -> exact base output at init
+    m = CorticalLoop(DM, loop_variant='triloop', spatial_map_on=True, lora_r=8)
+    assert m.swa.w_q_lora_B.abs().max() == 0.0 and m.aim_strip.lora_B.abs().max() == 0.0
+    assert net_from_state(m.state_dict(), DM).lora_r == 8
+    partial_unfreeze_system1(m, 'lora')
+    tr = [n for n, p in m.named_parameters() if p.requires_grad]
+    assert tr and all('lora' in n or n.startswith('value_head.') for n in tr)
+    assert any(n.startswith('swa.w_q_lora_') for n in tr) and 'aim_strip.lora_A' in tr
+    assert not m.head_move.weight.requires_grad and not m.head_fire.weight.requires_grad

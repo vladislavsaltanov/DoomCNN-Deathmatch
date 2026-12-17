@@ -34,9 +34,10 @@ if __name__ == '__main__':
     ap.add_argument('--xray-every', type=int, help='write xray_latest.* every N updates for the X-Ray server')
     ap.add_argument('--no-cuda-graph', action='store_true', help='disable CorticalLoop T=1 CUDA Graph (eager fallback)')
     ap.add_argument('--freeze-system1', action='store_true', help='CorticalLoop: freeze System 1 in PPO')
-    ap.add_argument('--unfreeze-s1', choices=['', 'heads', 'nav_heads', 'heads_aim', 'heads_aim_swa', 'backbone'],
+    ap.add_argument('--unfreeze-s1', choices=['', 'heads', 'nav_heads', 'heads_aim', 'heads_aim_swa', 'backbone', 'lora'],
                     default='', help='CorticalLoop: partial S1 unfreeze (freezes all else except value_head; '
-                                     'heads=5 action heads; nav_heads=move/turn heads only, fire/weapon frozen)')
+                                     'heads=5 action heads; nav_heads=move/turn heads only, fire/weapon frozen; '
+                                     'lora=LoRA adapters in swa q/v + aim_strip conv)')
     ap.add_argument('--unfreeze-s2', action='store_true', help='with --unfreeze-s1: also train System 2 modules')
     ap.add_argument('--cluster-bonus', type=float, default=0.0,
                     help='count-based cluster novelty reward coef (Just Cluster It / ViZDoom)')
@@ -52,7 +53,7 @@ if __name__ == '__main__':
     num = dict(steps=int, n_envs=int, horizon=int, warmup=int, lr=float, critic_lr=float, ks=float, ks_end=float,
                ks_steps=int, prior=float, prior_end=float, temp=float, warp_p=float, demo_end=float, ent=float,
                clip=float, epochs=int, mb_windows=int, eval_every=int, ckpt_every=int, eval_workers=int, base_share=float,
-               gamma=float, seed=int, collector_seed=int, prior_steps=int,
+               gamma=float, seed=int, collector_seed=int, prior_steps=int, lora_r=int,
                weapon_switch_w=float, weak_weapon_w=float, medkit_low_w=float,
                medkit_search_w=float, medkit_high_pen=float, chase_find_w=float, chase_kill_w=float,
                rapid_hit_w=float, hesitate_w=float, dmg_taken_w=float, osc_w=float, turn_smooth_w=float,

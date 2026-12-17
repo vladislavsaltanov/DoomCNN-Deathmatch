@@ -84,6 +84,7 @@ class PPOCfg:
     freeze_system1: bool = False  # CorticalLoop: freeze System 1 in PPO (Stage 4 start from BC)
     unfreeze_s1: str = ''        # CorticalLoop: partial unfreeze of S1: heads | heads_aim | heads_aim_swa | backbone
     unfreeze_s2: bool = False    # with unfreeze_s1: also unfreeze System 2 modules (loop/mem/w_nav/...)
+    lora_r: int = 0              # CorticalLoop: LoRA rank on swa w_q/w_v + aim_strip conv (0: off)
     cluster_bonus: float = 0.0   # count-based cluster novelty bonus (Just Cluster It / ViZDoom), reward coef
     cluster_k: int = 128         # max cluster centers for cluster_bonus
     freeze_parent: bool = False  # CorticalLoop tracker stage 2: train only trk_res + value_head
@@ -322,6 +323,7 @@ PARTIAL_UNFREEZE_S1 = {
     'nav_heads': ('head_move', 'move_embed', 'head_turn'),  # freeze combat heads (fire/weapon)
     'heads_aim': ('head_move', 'move_embed', 'head_turn', 'head_fire', 'head_weapon', 'aim_strip'),
     'heads_aim_swa': ('head_move', 'move_embed', 'head_turn', 'head_fire', 'head_weapon', 'aim_strip', 'swa'),
+    'lora': (),  # LoRA adapters only (swa w_q/w_v + aim_strip conv) + value_head
     'backbone': ('head_move', 'move_embed', 'head_turn', 'head_fire', 'head_weapon', 'aim_strip', 'swa', 'backbone'),
 }
 S2_PREFIXES = ('z_adapt.', 'mem.', 'mem_p.', 'loop.', 'w_nav.', 'prox_desc.', 'prox_in.', 'prox_out.',
@@ -341,9 +343,13 @@ def partial_unfreeze_system1(model, mode, unfreeze_s2=False):
         mod = getattr(model, nm, None)
         if mod is not None:
             mod.requires_grad_(True)
+    if mode == 'lora':
+        for nm, p in model.named_parameters():
+            if 'lora' in nm.lower():
+                p.requires_grad_(True)
     if hasattr(model, 'value_head'):
         model.value_head.requires_grad_(True)
-    if unfreeze_s2:
+    if unfreeze_s2 and mode != 'lora':
         for nm, p in model.named_parameters():
             if nm.startswith(S2_PREFIXES) and not (mode == 'nav_heads' and nm.startswith(S2_NAV_FROZEN)):
                 p.requires_grad_(True)
@@ -747,7 +753,7 @@ def update(model, critic, opt_a, opt_c, roll, pc, ks_w, frozen, cfg=DM, extra_lo
             if snap:
                 probe.capture_plan(model)
             if is_cl:
-                v = model.value(h_s1_cl, p_cl)[..., 0]
+                v = model.value(h_s1_cl.detach(), p_cl)[..., 0]
             else:
                 v = critic(z.float(), mb['vec'], mb['critic'])
             v_loss = 0.5 * ((v - mb['ret']) ** 2).mean()
@@ -967,7 +973,7 @@ def run(out, init, pc=PPOCfg(), reward=None, cfg=DM, plan=None, envs=None, varia
         if ref is not None:
             init_from(model, ref.state_dict())
     elif init:
-        model = load_model(init, cfg).to(dev)
+        model = load_model(init, cfg, lora_r=pc.lora_r).to(dev)
         if arch == 'fastloop' and plan_gate and not getattr(model, 'plan_gate_on', False):
             from doomagent.dm.fastloop import FastLoopNet
             from doomagent.dm.model import init_from
