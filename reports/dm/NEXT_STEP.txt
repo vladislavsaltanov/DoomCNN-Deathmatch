@@ -1,5 +1,7 @@
 Цель: уровень учителя ±10% (E0-clean v2 primary teacher mean 7.25f → 6.53–7.98f; сейчас 204k+osc 4.333f).
 План владельца 1→2→3. Шаг 1 t5gear FAIL. Шаг 2 LoRA FAIL при обоих lr. Шаг 3: офлайн-расширение SpatialMapMemory PASS (центр 0.8895 vs 0.8599, кольцо 0.73), init `runs/dm/triloop_204k_map32_align.pt` (ridge-w_map R²=0.9839, p_pre diff 0.28%).
 PPO `runs/dm/ppo_v7_t7map` 106 496 шагов завершён — health OK (early_stop=False, prior_kl 0.00393–0.02676, финал 0.02335; ckpt 53k/106k; train m_frags 3.62–5.06).
-Сейчас идёт свежий paired baseline 204k+osc на 60300+ (MAP01/23/31×48, chunks=2, 6 процессов) — результатов пока нет; затем гейт t7map 106k (runs/dm/ppo_v7_t7map/step_00106k.pt) на 60300+ n=144 (PASS ≥+0.40f pooled, 0 новых cat/bad30, карта ≥−0.3, h/s ≥−10%, stuck ≤base+2пп; confirm 60400+ при PASS).
+Paired baseline 204k+osc на 60300+ n=48/карта (chunks=2): MAP01 4.125, MAP23 4.146, MAP31 3.688 → pooled 3.986f, 0 cat, h/s 0.576.
+Сейчас идёт гейт t7map 106k (runs/dm/ppo_v7_t7map/step_00106k.pt) на 60300+ n=144 (chunks=2, 6 процессов) — результатов пока нет.
+PASS: ≥+0.40f pooled, 0 новых cat/bad30, ни одна карта <−0.3, h/s ≥−10%, stuck ≤base+2пп; при PASS — confirm 60400+. При FAIL шаг 3 закрывается; все три шага плана FAIL → зафиксировать, оставить 204k+osc, предложить новый рычаг.
 Деливерабл: runs/dm/triloop_ppo/step_00204k.pt + clean-code + escape + stay_latch_osc; rollback step_00602k.pt.
