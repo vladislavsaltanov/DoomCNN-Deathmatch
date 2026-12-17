@@ -1,4 +1,6 @@
 Цель: уровень учителя ±10% (E0-clean v2 primary teacher mean 7.25f → 6.53–7.98f; сейчас 204k+osc 4.333f).
-План владельца 1→2→3. Шаг 1 t5gear FAIL (4.000 vs 4.097 на 60000+). Шаг 2a LoRA lr 1e-4 FAIL/нейтрально на 60100+ (4.125 vs 4.042, +0.083; prior_kl max 0.0048 — недоучена). Шаг 2b LoRA lr 1e-3 (runs/dm/ppo_v7_t6lora2) обучена: 106 496 шагов, ckpt 53k/106k, early_stop=0, prior_kl 0.00274–0.0285 (106k 0.0285) — здоровый сдвиг.
-Сейчас идёт свежий paired baseline 204k+osc на 60200+ (n=48/карта, chunks=2, 6 процессов) — результатов пока нет; затем гейт LoRA2 106k (runs/dm/ppo_v7_t6lora2/step_00106k.pt) на 60200+ n=144 (PASS ≥+0.40f pooled, 0 новых cat/bad30, ни одна карта <−0.3, h/s ≥−10%, stuck ≤base+2пп; confirm 60300+).
-При FAIL шага 2 → шаг 3 (REFIT/расширение SpatialMapMemory). Деливерабл: runs/dm/triloop_ppo/step_00204k.pt + clean-code + escape + stay_latch_osc; rollback step_00602k.pt.
+План владельца 1→2→3. Шаг 1 t5gear FAIL (4.000 vs 4.097 на 60000+). Шаг 2b LoRA2 (lr 1e-3) обучена: runs/dm/ppo_v7_t6lora2, 106 496 шагов, early_stop=0, prior_kl 0.00274–0.0285 (106k 0.0285 — здоровый сдвиг).
+Paired baseline 204k+osc на 60200+ n=48/карта (chunks=2): MAP01 4.688, MAP23 4.375, MAP31 3.604 → pooled 4.222f, 0 cat, h/s 0.591.
+Сейчас идёт гейт LoRA2 106k (runs/dm/ppo_v7_t6lora2/step_00106k.pt) на 60200+ n=144 (chunks=2, 6 процессов) — результатов пока нет.
+PASS: ≥+0.40f pooled, 0 новых cat/bad30, ни одна карта <−0.3, h/s ≥−10%, stuck ≤base+2пп; при PASS — confirm 60300+. При FAIL → шаг 3 (REFIT/расширение SpatialMapMemory).
+Деливерабл: runs/dm/triloop_ppo/step_00204k.pt + clean-code + escape + stay_latch_osc; rollback step_00602k.pt.
