@@ -1,6 +1,6 @@
 Цель: уровень учителя ±10% (E0-clean v2 primary teacher mean 7.25f → 6.53–7.98f; сейчас 204k+osc 4.333f).
-Exploration-bonus arm t4region (region=0.30 с region_once, рецепт t3clean от 204k) обучен: runs/dm/ppo_v7_t4region, 106 496 шагов, prior_kl max 0.0237, early_stop=0, ckpt 53k/106k.
-Paired baseline 204k+osc на свежем 59900+ (n=48/карта, chunks=2): MAP01 5.125, MAP23 4.375, MAP31 3.396 → pooled 4.299f, 0 cat, h/s 0.669.
-Сейчас идёт гейт t4region 106k (runs/dm/ppo_v7_t4region/step_00106k.pt) на 59900+ n=144 (chunks=2, 6 процессов), парно к 4.299f — результатов пока нет.
-PASS на 59900+: ≥+0.40f pooled, 0 новых cat/bad30, ни одна карта <−0.3, h/s ≥−10%; при PASS — подтверждение на свежем 60000+ (baseline заново).
+Закрытые PPO-ветки от 204k (все с 0 новых cat, ни одна не прошла PASS +0.40): warp −0.181; clean-рецепт 106k −0.021 / 151k 0.000 (объединённо n=288); региона-бонус region 0.30 (t4region 106k) на 59900+ = −0.090f (CI95 [−0.571,+0.390], h/s 0.630 vs 0.669, MAP01 −0.146, MAP23 −0.167, MAP31 +0.042).
+Лучший подтверждённый деливерабл: runs/dm/triloop_ppo/step_00204k.pt + clean-code + escape + stay_latch_osc (E0-clean 80000+ 4.333f/0cat; 59000+ 4.597 vs 602k 3.792; baseline-блоки 59500–59900: 4.125–4.431). Rollback step_00602k.pt. Ничего не запущено.
+Следующие кандидаты (нужно решение): (1) LoRA r=8 на swa q/v + aim_strip conv с якорем к 204k (нужна реализация graph-safe адаптеров + smoke); (2) REFIT/дистилляция; (3) качественный сдвиг — архитектура/ёмкость, привилегированная поисковая супервизия (teacher search), больше данных/карт, curriculum; (4) другие reward/exploration варианты (explore-вес, one-time new-cell бонус).
+Протокол: n=144 (3×48) свежий блок + обязательное подтверждение на втором свежем блоке; PASS ≥+0.40f pooled, 0 новых cat/bad30, ни одна карта <−0.3, h/s ≥−10%.
 Деливерабл: runs/dm/triloop_ppo/step_00204k.pt + clean-code + escape + stay_latch_osc; rollback step_00602k.pt.
