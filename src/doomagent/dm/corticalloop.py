@@ -20,6 +20,7 @@ from doomagent.dm.config import DM
 from doomagent.dm.corticalloop_ops import build_swa_mask, deterministic_sdpa
 from doomagent.dm.fastloop import RMSNorm, actions_to_onehot
 from doomagent.dm.proximity import PROX_LOG_MEAN, PROX_LOG_STD, ProximityEncoder, bearing_offsets
+from doomagent.dm.spatial import MAP_CELL, MAP_N
 from doomagent.dm.spatial_memory import SpatialMapMemory
 
 SWA_WINDOW = 16
@@ -103,7 +104,7 @@ class CorticalLoopState:
     stk_cnt: torch.Tensor | None = None      # (B,) blocked-streak count (float)
     stk_prog: torch.Tensor | None = None     # (B,) consecutive-progress count (float)
     # Explicit egocentric spatial memory (direction 2; None when spatial_map_on=False)
-    map_state: torch.Tensor | None = None    # (B, hidden, 16, 16) fp32
+    map_state: torch.Tensor | None = None    # (B, hidden, map_n, map_n) fp32
 
     def detach(self) -> 'CorticalLoopState':
         """[Query] Graph-detached copy for truncated BPTT across chunks."""
@@ -1189,6 +1190,10 @@ class CorticalLoop(nn.Module):
         loop_variant: str = 'none',
         stk_mode: str = 'v2_prox',
         spatial_map_on: bool = False,
+        spatial_map_n: int = MAP_N,
+        spatial_map_hidden: int = 32,
+        spatial_map_cell: float = MAP_CELL,
+        spatial_map_vin_iters: int = 4,
         lora_r: int = 0,
     ):
         super().__init__()
@@ -1307,7 +1312,9 @@ class CorticalLoop(nn.Module):
         if self.spatial_map_on:
             # Explicit ego-map memory + VIN planner (direction 2); injected into p_pre only,
             # so fire/weapon heads remain h_s1-only (Invariant 3).
-            self.map_mem = SpatialMapMemory(hidden=32, d_loop=D_LOOP)
+            self.map_mem = SpatialMapMemory(hidden=spatial_map_hidden, d_loop=D_LOOP,
+                                            vin_iters=spatial_map_vin_iters,
+                                            map_n=spatial_map_n, cell=spatial_map_cell)
             self.w_map = nn.Linear(D_LOOP, D_LOOP, bias=False)
             nn.init.zeros_(self.w_map.weight)
         self.last_map_logits: torch.Tensor | None = None
@@ -1403,7 +1410,8 @@ class CorticalLoop(nn.Module):
             stk_ring=torch.zeros(batch_size, 17, 16, device=device, dtype=torch.float32),
             stk_cnt=torch.zeros(batch_size, device=device, dtype=torch.float32),
             stk_prog=torch.zeros(batch_size, device=device, dtype=torch.float32),
-            map_state=(torch.zeros(batch_size, self.map_mem.hidden, 16, 16, device=device, dtype=torch.float32)
+            map_state=(torch.zeros(batch_size, self.map_mem.hidden, self.map_mem.map_n,
+                                   self.map_mem.map_n, device=device, dtype=torch.float32)
                        if self.spatial_map_on else None),
         )
 

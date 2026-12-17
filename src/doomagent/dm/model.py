@@ -362,8 +362,12 @@ def save_model(model, path):
         sd = {k: v for k, v in sd.items() if not k.startswith('trk_')}
     if not getattr(model, 'aim_on', False):
         sd = {k: v for k, v in sd.items() if not k.startswith('aim_res.')}
+    sp = None
+    if getattr(model, 'spatial_map_on', False) and hasattr(model, 'map_mem'):
+        mm = model.map_mem
+        sp = dict(hidden=mm.hidden, map_n=mm.map_n, cell=mm.cell, vin_iters=mm.vin_iters)
     torch.save(dict(state=sd, memory=model.memory, aux=model.aux_on, spatial=model.spatial_on,
-                    arch=getattr(model, 'arch', 'dmnet')), path)
+                    spatial_map=sp, arch=getattr(model, 'arch', 'dmnet')), path)
 
 
 def init_from(model, state):
@@ -416,10 +420,11 @@ def init_from(model, state):
     return model
 
 
-def net_from_state(state, cfg=DM, memory=None, contractive_mode=None, lora_r=None):
+def net_from_state(state, cfg=DM, memory=None, contractive_mode=None, lora_r=None, spatial_meta=None):
     # a DMNet, FastLoopNet (v3-v5), FastLoopNetV6 or CorticalLoop shaped like a state dict
     if 'swa.w_q.weight' in state:
         from doomagent.dm.corticalloop import CorticalLoop
+        from doomagent.dm.spatial import MAP_CELL, MAP_N
         pool_k = (10, 1) if state['vis_proj.0.weight'].shape[1] > 1700 else (10, 2)
         mode = contractive_mode or ('delib' if 'loop.score_head.weight' in state else
                                     'edc' if 'loop.slot_eps' in state else
@@ -427,13 +432,28 @@ def net_from_state(state, cfg=DM, memory=None, contractive_mode=None, lora_r=Non
                                     'ms_ccl_lite' if 'loop.z_anchor_u' in state else 'none')
         if lora_r is None:
             lora_r = int(state['swa.w_q_lora_A'].shape[0]) if 'swa.w_q_lora_A' in state else 0
+        spatial_on = any(k.startswith('map_mem.') for k in state)
+        sm = spatial_meta or {}
+        map_n, map_hidden, map_cell, map_vin = MAP_N, 32, MAP_CELL, 4
+        if spatial_on:
+            if 'map_mem.cell_fwd' in state:
+                map_n = int(sm.get('map_n', state['map_mem.cell_fwd'].shape[-1]))
+            if 'map_mem.obs_enc.0.weight' in state:
+                map_hidden = int(sm.get('hidden', state['map_mem.obs_enc.0.weight'].shape[0]))
+            if 'cell' in sm:
+                map_cell = float(sm['cell'])
+            elif 'map_mem.cell_rng' in state and map_n > 1:
+                half = float(state['map_mem.cell_rng'].max()) / math.sqrt(2.0)
+                map_cell = half * 2.0 / (map_n - 1)
+            map_vin = int(sm.get('vin_iters', map_vin))
         return CorticalLoop(cfg, in_channels=state['backbone.conv1.weight'].shape[1],
                             aux='aux.weight' in state, aux_chunk='aux_chunk.weight' in state,
                             aim_pool_kernel=pool_k, contractive_mode=mode,
                             tracker_on=any(k.startswith('trk_') for k in state),
                             aim_on=any(k.startswith('aim_res.') for k in state),
                             loop_variant='triloop' if 'proximity.conv.0.weight' in state else 'none',
-                            spatial_map_on=any(k.startswith('map_mem.') for k in state), lora_r=int(lora_r))
+                            spatial_map_on=spatial_on, spatial_map_n=map_n, spatial_map_hidden=map_hidden,
+                            spatial_map_cell=map_cell, spatial_map_vin_iters=map_vin, lora_r=int(lora_r))
     if 'mem.W0_hot' in state:
         from doomagent.dm.fastloop_v6 import FastLoopNetV6
         return FastLoopNetV6(cfg, aux='aux.weight' in state, spatial='spatial.weight' in state,
@@ -467,7 +487,7 @@ def net_from_state(state, cfg=DM, memory=None, contractive_mode=None, lora_r=Non
 def load_model(path, cfg=DM, map_location='cpu', contractive_mode=None, lora_r=0):
     d = torch.load(path, map_location=map_location)
     m = net_from_state(d['state'], cfg, d['memory'], contractive_mode=contractive_mode,
-                       lora_r=(int(lora_r) if lora_r else None))
+                       lora_r=(int(lora_r) if lora_r else None), spatial_meta=d.get('spatial_map'))
     state = d['state']
     if getattr(m, 'arch', '') == 'corticalloop' and 'mem.W0_hot' not in state:
         # Backward compatibility for Stage 1 checkpoints (System 1 only) loaded into Stage 2 CorticalLoop.

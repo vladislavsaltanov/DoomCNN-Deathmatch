@@ -36,16 +36,38 @@ _R = ((MAP_N - 1) / 2.0 - np.arange(MAP_N)) * MAP_CELL  # row 0 is the farthest 
 _FWD, _LEFT = np.meshgrid(_R, _R, indexing='ij')
 
 
-def egomap(nav, x, y, angle):
-    # (MAP_N, MAP_N) bool: the NavGrid cells under the egocentric grid that a player can stand in
+def egomap(nav, x, y, angle, map_n=MAP_N, cell=MAP_CELL):
+    # (map_n, map_n) bool: the NavGrid cells under the egocentric grid that a player can stand in
+    r = ((map_n - 1) / 2.0 - np.arange(map_n)) * cell
+    fwd, left = np.meshgrid(r, r, indexing='ij')
     a = np.radians(angle)
     c, s = np.cos(a), np.sin(a)
-    wx, wy = x + _FWD * c - _LEFT * s, y + _FWD * s + _LEFT * c
+    wx, wy = x + fwd * c - left * s, y + fwd * s + left * c
     i = np.floor((wy - nav.y0) / nav.cell).astype(int)
     j = np.floor((wx - nav.x0) / nav.cell).astype(int)
     ok = (i >= 0) & (i < nav.ny) & (j >= 0) & (j < nav.nx)
-    out = np.zeros((MAP_N, MAP_N), bool)
+    out = np.zeros((map_n, map_n), bool)
     out[ok] = nav.walk[i[ok], j[ok]]
+    return out
+
+
+def egomap_seq(nav, pose, map_n=MAP_N, cell=MAP_CELL):
+    # (T, map_n, map_n) walkable cells for (T,3) poses, vectorized egomap per step
+    pose = np.asarray(pose, np.float64)
+    T = len(pose)
+    r = ((map_n - 1) / 2.0 - np.arange(map_n)) * cell
+    fwd, left = np.meshgrid(r, r, indexing='ij')
+    a = np.radians(pose[:, 2])
+    c, s = np.cos(a)[:, None, None], np.sin(a)[:, None, None]
+    x, y = pose[:, 0][:, None, None], pose[:, 1][:, None, None]
+    wx = x + fwd[None] * c - left[None] * s
+    wy = y + fwd[None] * s + left[None] * c
+    i = np.floor((wy - nav.y0) / nav.cell).astype(np.int64)
+    j = np.floor((wx - nav.x0) / nav.cell).astype(np.int64)
+    ok = (i >= 0) & (i < nav.ny) & (j >= 0) & (j < nav.nx)
+    out = np.zeros((T, map_n, map_n), bool)
+    tt, rr, cc = np.where(ok)
+    out[tt, rr, cc] = nav.walk[i[tt, rr, cc], j[tt, rr, cc]]
     return out
 
 

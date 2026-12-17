@@ -1,14 +1,16 @@
 """Offline prototype/trainer for SpatialMapMemory on cached TRILOOP episodes.
 
 Uses existing cache (prox_depth/prox_conf) + source labels (egomap/goal/executed/first/pose),
-no re-recording. Reports AUC for full 16x16 and pooled 8x8 egomap (comparable to WalkHeads),
-split by current-FOV visibility, plus goal-direction error.
+no re-recording. Reports AUC for the centre 16x16 (comparable to the 16x16 model / WalkHeads),
+plus the extended outer ring when --map-n > 16 (labels regenerated from NavGrid with
+--egomap-nav), split by current-FOV visibility, plus goal-direction error.
 """
 import argparse
 import glob
 import json
-import math
 import os
+import pickle
+import re
 import time
 
 import numpy as np
@@ -16,37 +18,65 @@ import torch
 import torch.nn.functional as F
 from sklearn.metrics import roc_auc_score
 
-from doomagent.dm.spatial_memory import SpatialMapMemory, MAP_N
+from doomagent.dm.nav import NavGrid
+from doomagent.dm.spatial import MAP_CELL, MAP_N, egomap_seq
+from doomagent.dm.spatial_memory import SpatialMapMemory
 
 CACHE_ROOT = 'data/dm_cache_scaling_fp16'
 SRC_ROOT = 'data/dm_scaling'
+SECTORS = 'data/dm_h1/sectors'
+_NAV = {}
 
 
-def discover_items(cache_root, src_root, limit=0):
+def _nav_for_variant(variant):
+    mm = re.search(r'map(\d+)', str(variant).lower())
+    if not mm:
+        return None
+    gk = 'map' + mm.group(1)
+    if gk not in _NAV:
+        p = os.path.join(SECTORS, gk + '.pkl')
+        if not os.path.exists(p):
+            return None
+        with open(p, 'rb') as fh:
+            _NAV[gk] = NavGrid(pickle.load(fh))
+    return _NAV[gk]
+
+
+def discover_items(cache_root, src_root, limit=0, datasets=''):
+    keep = {d.strip() for d in datasets.split(',') if d.strip()}
     items = []
     for p in sorted(glob.glob(os.path.join(cache_root, '*', 'ep_*.npz'))):
         ds = os.path.basename(os.path.dirname(p))
+        if keep and ds not in keep:
+            continue
         src = os.path.join(src_root, ds, os.path.basename(p))
         if os.path.exists(src):
-            items.append(dict(cache=p, npz=src))
+            items.append(dict(cache=p, npz=src, ds=ds))
     if limit:
         items = items[:limit]
     return items
 
 
-def load_ep(item):
+def load_ep(item, map_n=MAP_N, cell=MAP_CELL, egomap_from_nav=False):
     z = np.load(item['cache'])
     depth = np.asarray(z['prox_depth'], dtype=np.float32)
     conf = np.asarray(z['prox_conf'], dtype=np.float32)
     z.close()
-    s = np.load(item['npz'])
-    actions = np.asarray(s['actions'], dtype=np.int64)
-    executed = np.asarray(s['executed'], dtype=np.int64) if 'executed' in s.files else actions
-    first = np.asarray(s['first'], dtype=bool)
-    pose = np.asarray(s['pose'], dtype=np.float64)
-    goal = np.asarray(s['goal'], dtype=np.float64) if 'goal' in s.files else np.full((len(pose), 2), np.nan)
-    ego = np.asarray(s['egomap'], dtype=np.float32) if 'egomap' in s.files else np.zeros((len(pose), MAP_N, MAP_N), np.float32)
-    T = len(first)
+    with np.load(item['npz'], allow_pickle=False) as s:
+        actions = np.asarray(s['actions'], dtype=np.int64)
+        executed = np.asarray(s['executed'], dtype=np.int64) if 'executed' in s.files else actions
+        first = np.asarray(s['first'], dtype=bool)
+        pose = np.asarray(s['pose'], dtype=np.float64)
+        goal = np.asarray(s['goal'], dtype=np.float64) if 'goal' in s.files else np.full((len(pose), 2), np.nan)
+        T = len(first)
+        if egomap_from_nav:
+            variant = str(s['variant']) if 'variant' in s.files else ''
+            nav = _nav_for_variant(variant)
+            ego = (egomap_seq(nav, pose, map_n, cell).astype(np.float32) if nav is not None
+                   else np.zeros((T, map_n, map_n), np.float32))
+        else:
+            ego = (np.asarray(s['egomap'], dtype=np.float32) if 'egomap' in s.files
+                   else np.zeros((T, map_n, map_n), np.float32))
     prev_action = np.zeros_like(executed)
     if T > 1:
         prev_action[1:] = executed[:-1]
@@ -60,10 +90,10 @@ def load_ep(item):
     gsc = np.stack([np.sin(np.deg2rad(gerr)), np.cos(np.deg2rad(gerr)), np.log1p(gdist)], 1).astype(np.float32)
     gsc[~gok] = 0.0
     return dict(depth=depth, conf=conf, prev_action=prev_action, first=first,
-                egomap=ego.astype(np.float32), goal_sc=gsc, goal_ok=gok)
+                egomap=ego, goal_sc=gsc, goal_ok=gok)
 
 
-def iter_chunks(eps, seg_len):
+def iter_chunks(eps, seg_len, map_n=MAP_N):
     n_chunks = max(-(-len(ep['first']) // seg_len) for ep in eps)
     for c in range(n_chunks):
         s0 = c * seg_len
@@ -72,7 +102,7 @@ def iter_chunks(eps, seg_len):
         conf = np.zeros((B, seg_len, 16), np.float32)
         pa = np.zeros((B, seg_len, 4), np.int64)
         rst = np.zeros((B, seg_len), bool)
-        ego = np.zeros((B, seg_len, MAP_N, MAP_N), np.float32)
+        ego = np.zeros((B, seg_len, map_n, map_n), np.float32)
         gsc = np.zeros((B, seg_len, 3), np.float32)
         gok = np.zeros((B, seg_len), bool)
         valid = np.zeros((B, seg_len), bool)
@@ -97,24 +127,22 @@ def iter_chunks(eps, seg_len):
 
 
 @torch.no_grad()
-def evaluate(model, items, dev, max_eps=40):
+def evaluate(model, items, dev, max_eps=40, map_n=MAP_N, cell=MAP_CELL, egomap_from_nav=False):
     model.eval()
-    model.compute_metrics = None
-    all_y, all_s = [], []
+    all_lg, all_y = [], []
     goal_err, goal_cos = [], []
     infov = model.in_fov.cpu().numpy()
-    behind = np.zeros((MAP_N, MAP_N), bool)
-    behind[MAP_N // 2:, :] = True
+    behind = np.zeros((map_n, map_n), bool)
+    behind[map_n // 2:, :] = True
     for it in items[:max_eps]:
-        ep = load_ep(it)
+        ep = load_ep(it, map_n, cell, egomap_from_nav)
         d = torch.from_numpy(ep['depth'])[None].to(dev)
         c = torch.from_numpy(ep['conf'])[None].to(dev)
         pa = torch.from_numpy(ep['prev_action'])[None].to(dev)
         rst = torch.from_numpy(ep['first'])[None].to(dev)
         out = model.forward_seq(d, c, pa, rst)
         lg = out['map_logits'][0].float().cpu().numpy()
-        sc = 1.0 / (1.0 + np.exp(-lg))
-        all_s.append(sc)
+        all_lg.append(lg)
         all_y.append(ep['egomap'])
         g = out['goal'][0].float().cpu().numpy()
         ok = ep['goal_ok']
@@ -126,24 +154,48 @@ def evaluate(model, items, dev, max_eps=40):
             vt = gt[:, :2] / np.maximum(np.linalg.norm(gt[:, :2], axis=1, keepdims=True), 1e-6)
             goal_cos.append(float((vp * vt).sum(1).mean()))
             goal_err.append(float(np.degrees(np.arccos(np.clip((vp * vt).sum(1), -1, 1))).mean()))
-    y = np.stack(all_y).reshape(-1)
-    s = np.stack(all_s).reshape(-1)
-    # build per-pixel masks for the whole stack
-    T_tot = len(y) // (MAP_N * MAP_N)
-    infov_b = np.broadcast_to(infov, (T_tot, MAP_N, MAP_N))
-    behind_b = np.broadcast_to(behind, (T_tot, MAP_N, MAP_N))
+    y = np.concatenate(all_y)  # (T_total, map_n, map_n)
+    lg_all = np.concatenate(all_lg)
+    s = 1.0 / (1.0 + np.exp(-lg_all)).astype(np.float32)
+    T_tot, n = y.shape[0], y.shape[1]
+    infov_b = np.broadcast_to(infov[None], (T_tot, n, n))
+    behind_b = np.broadcast_to(behind[None], (T_tot, n, n))
+    center = np.zeros((n, n), bool)
+    if n <= 16:
+        center[:] = True
+    else:
+        h = n // 2
+        center[h - 8:h + 8, h - 8:h + 8] = True
+    c_b = np.broadcast_to(center[None], (T_tot, n, n))
+    masks = {
+        'all': c_b,
+        'infov': c_b & infov_b,
+        'behind': c_b & behind_b,
+        'out_fov': c_b & ~infov_b,
+    }
+    if not center.all():
+        outer = np.broadcast_to((~center)[None], (T_tot, n, n))
+        masks.update({
+            'outer_all': outer,
+            'outer_infov': outer & infov_b,
+            'outer_behind': outer & behind_b,
+            'outer_out_fov': outer & ~infov_b,
+        })
     res = {}
-    for name, m in (('all', np.ones_like(y, bool)), ('infov', infov_b.reshape(-1)),
-                    ('behind', behind_b.reshape(-1)), ('out_fov', ~infov_b.reshape(-1))):
-        if y[m].min() == y[m].max():
+    yb, sb = y.reshape(-1), s.reshape(-1)
+    for name, m in masks.items():
+        mm = m.reshape(-1)
+        if yb[mm].min() == yb[mm].max():
             continue
-        res[name] = round(float(roc_auc_score(y[m], s[m])), 4)
-    # pooled 8x8 target (same as WalkHeads egomap8) -> sigmoid average in 2x2 blocks
-    y8 = (np.stack(all_y).reshape(-1, 8, 2, 8, 2).mean(axis=(2, 4)) > 0.5).astype(np.float32).reshape(-1)
-    # sigmoid logits then average is close; evaluate AUC on logits max/mean pooled
-    lg_all = np.stack([np.log(np.clip(ss, 1e-6, 1 - 1e-6) / np.clip(1 - ss, 1e-6, 1)) for ss in all_s])
-    s8 = lg_all.reshape(-1, 8, 2, 8, 2).mean(axis=(2, 4)).reshape(-1)
-    res['pooled8x8'] = round(float(roc_auc_score(y8, s8)), 4)
+        res[name] = round(float(roc_auc_score(yb[mm], sb[mm])), 4)
+    # pooled 8x8 target over the centre 16x16 (same definition as the 16x16 model)
+    h = n // 2
+    yc = y[:, h - 8:h + 8, h - 8:h + 8] if n > 16 else y
+    lc = lg_all[:, h - 8:h + 8, h - 8:h + 8] if n > 16 else lg_all
+    y8 = (yc.reshape(-1, 8, 2, 8, 2).mean(axis=(2, 4)) > 0.5).astype(np.float32).reshape(-1)
+    if y8.min() != y8.max():
+        s8 = lc.reshape(-1, 8, 2, 8, 2).mean(axis=(2, 4)).reshape(-1)
+        res['pooled8x8'] = round(float(roc_auc_score(y8, s8)), 4)
     if goal_cos:
         res['goal_cos'] = round(float(np.mean(goal_cos)), 4)
         res['goal_err_deg'] = round(float(np.mean(goal_err)), 2)
@@ -157,6 +209,11 @@ def main():
     ap.add_argument('--seg-len', type=int, default=128)
     ap.add_argument('--lr', type=float, default=1e-3)
     ap.add_argument('--hidden', type=int, default=32)
+    ap.add_argument('--map-n', type=int, default=MAP_N)
+    ap.add_argument('--cell', type=float, default=MAP_CELL)
+    ap.add_argument('--vin-iters', type=int, default=4)
+    ap.add_argument('--datasets', default='', help='comma allowlist of cache dataset names, e.g. obs')
+    ap.add_argument('--egomap-nav', action='store_true', help='regenerate egomap labels from NavGrid for --map-n/--cell')
     ap.add_argument('--limit', type=int, default=0, help='limit number of episodes (debug)')
     ap.add_argument('--held-max', type=int, default=40)
     ap.add_argument('--goal-w', type=float, default=0.1)
@@ -164,21 +221,23 @@ def main():
     ap.add_argument('--out', default='runs/dm/spatial_memory/last.pt')
     ap.add_argument('--report', default='reports/dm/spatial_memory_offline.json')
     args = ap.parse_args()
+    egomap_from_nav = bool(args.egomap_nav or args.map_n != MAP_N or args.cell != MAP_CELL)
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
-    os.makedirs(os.path.dirname(args.report), exist_ok=True)
+    if os.path.dirname(args.report):
+        os.makedirs(os.path.dirname(args.report), exist_ok=True)
     torch.manual_seed(0)
     np.random.seed(0)
     dev = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    items = discover_items(CACHE_ROOT, SRC_ROOT, args.limit)
+    items = discover_items(CACHE_ROOT, SRC_ROOT, args.limit, args.datasets)
     held, train = [], []
     for i, it in enumerate(items):
         (held if i % 10 == 9 else train).append(it)
-    print(f'items {len(items)} train {len(train)} held {len(held)}', flush=True)
-    model = SpatialMapMemory(hidden=args.hidden, d_loop=128).to(dev)
+    print(f'items {len(items)} train {len(train)} held {len(held)} egomap_nav={egomap_from_nav}', flush=True)
+    model = SpatialMapMemory(hidden=args.hidden, d_loop=128, vin_iters=args.vin_iters,
+                             map_n=args.map_n, cell=args.cell).to(dev)
     print(f'params {sum(p.numel() for p in model.parameters())}', flush=True)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     t0 = time.time()
-    best = None
     for ep_i in range(args.epochs):
         model.train()
         rng = np.random.default_rng(ep_i)
@@ -187,8 +246,8 @@ def main():
         run = dict(loss=0.0, bce=0.0, goal=0.0)
         for g0 in range(0, len(order), args.bs):
             grp = [train[i] for i in order[g0:g0 + args.bs]]
-            eps = [load_ep(it) for it in grp]
-            for ch in iter_chunks(eps, args.seg_len):
+            eps = [load_ep(it, args.map_n, args.cell, egomap_from_nav) for it in grp]
+            for ch in iter_chunks(eps, args.seg_len, args.map_n):
                 if args.max_chunks and step >= args.max_chunks:
                     break
                 d = ch['depth'].to(dev)
@@ -200,7 +259,8 @@ def main():
                 lg = out['map_logits'].float()
                 tgt = ch['egomap'].to(dev).float()
                 bce_map = F.binary_cross_entropy_with_logits(lg, tgt, reduction='none')
-                bce = (bce_map * valid[:, :, None, None]).sum() / (valid.sum() * MAP_N * MAP_N).clamp_min(1.0)
+                bce = (bce_map * valid[:, :, None, None]).sum() / (
+                    valid.sum() * args.map_n * args.map_n).clamp_min(1.0)
                 g_ok = (ch['goal_ok'].to(dev) & ch['valid'].to(dev)).float()
                 g_err = F.smooth_l1_loss(out['goal'].float(), ch['goal_sc'].to(dev).float(), reduction='none').sum(-1)
                 gl = (g_err * g_ok).sum() / g_ok.sum().clamp_min(1.0)
@@ -217,13 +277,15 @@ def main():
                           f'bce={run["bce"]/step:.4f} t={time.time()-t0:.0f}s', flush=True)
             if args.max_chunks and step >= args.max_chunks:
                 break
-        metrics = evaluate(model, held, dev, max_eps=args.held_max)
-        print(f'epoch {ep_i} steps {step} train_loss {run["loss"]/max(step,1):.4f} held {metrics} t={time.time()-t0:.0f}s', flush=True)
-        torch.save({'state': model.state_dict(), 'hidden': args.hidden, 'epoch': ep_i, 'metrics': metrics}, args.out)
-        best = metrics
+        metrics = evaluate(model, held, dev, max_eps=args.held_max, map_n=args.map_n,
+                           cell=args.cell, egomap_from_nav=egomap_from_nav)
+        print(f'epoch {ep_i} steps {step} train_loss {run["loss"]/max(step,1):.4f} held {metrics} '
+              f't={time.time()-t0:.0f}s', flush=True)
+        torch.save(dict(state=model.state_dict(), hidden=args.hidden, map_n=args.map_n, cell=args.cell,
+                        vin_iters=args.vin_iters, epoch=ep_i, metrics=metrics), args.out)
         with open(args.report, 'w') as f:
-            json.dump(dict(config=vars(args), epoch=ep_i, held=metrics, train_loss=run['loss'] / max(step, 1),
-                           seconds=time.time() - t0), f, indent=1)
+            json.dump(dict(config=vars(args), epoch=ep_i, held=metrics,
+                           train_loss=run['loss'] / max(step, 1), seconds=time.time() - t0), f, indent=1)
     print('saved', args.out, args.report, flush=True)
 
 

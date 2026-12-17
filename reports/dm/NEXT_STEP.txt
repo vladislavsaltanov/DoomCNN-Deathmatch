@@ -1,4 +1,7 @@
 Цель: уровень учителя ±10% (E0-clean v2 primary teacher mean 7.25f → 6.53–7.98f; сейчас 204k+osc 4.333f).
-План владельца 1→2→3. Шаг 1 t5gear FAIL (4.000 vs 4.097 на 60000+). Шаг 2 LoRA FAIL при обоих lr: 1e-4 (4.125 vs 4.042, prior_kl max 0.0048) и 1e-3 t6lora2 (4.451 vs 4.222 = +0.229f, CI95 [−0.211,+0.669], MAP01 −0.354, new bad30 60244, 0 cat, h/s 0.606 vs 0.591).
-Сейчас: шаг 3 (REFIT / расширение SpatialMapMemory) — выбор и подготовка; обучение ещё не запущено, результатов пока нет.
+План владельца 1→2→3. Шаг 1 t5gear FAIL. Шаг 2 LoRA FAIL при обоих lr (t6lora 4.125 vs 4.042; t6lora2 4.451 vs 4.222, MAP01 −0.354, new bad30 60244).
+Сейчас шаг 3: расширение SpatialMapMemory (32×32 span ±496, hidden 64, VIN 8) + офлайн-обучение `runs/dm/spatial_memory32/last.pt` (obs 660 eps, 2 эпохи) — идёт, результатов пока нет.
+Код: SpatialMapMemory параметризован; egomap_seq из NavGrid; CorticalLoop/model ckpt meta (spatial_map) + autodetect; build_spatial_map_init.py (204k + map32, w_map=0 → паритет); тесты 17 passed.
+Диагностика 204k: вклад старой карты в p_pre = 1.9% (0.175 vs 9.03) — политика её почти не использует.
+Далее при офлайн-успехе: `triloop_204k_map32.pt` → PPO clean-рецепт 106k (`heads`+S2, lr 3e-5, anchor 204k) → свежий baseline 204k+osc на 60300+ → гейт 106k n=144 → confirm 60400+ при PASS.
 Деливерабл: runs/dm/triloop_ppo/step_00204k.pt + clean-code + escape + stay_latch_osc; rollback step_00602k.pt.
