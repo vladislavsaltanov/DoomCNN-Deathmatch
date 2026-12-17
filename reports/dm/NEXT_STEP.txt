@@ -1,7 +1,8 @@
 Цель: уровень учителя ±10% (E0-clean v2 primary teacher mean 7.25f → 6.53–7.98f; сейчас 204k+osc 4.333f).
 План владельца 1→2→3. Шаг 1 t5gear FAIL. Шаг 2 LoRA FAIL при обоих lr (t6lora 4.125 vs 4.042; t6lora2 4.451 vs 4.222, MAP01 −0.354, new bad30 60244).
-Сейчас шаг 3: расширение SpatialMapMemory (32×32 span ±496, hidden 64, VIN 8) + офлайн-обучение `runs/dm/spatial_memory32/last.pt` (obs 660 eps, 2 эпохи) — идёт, результатов пока нет.
-Код: SpatialMapMemory параметризован; egomap_seq из NavGrid; CorticalLoop/model ckpt meta (spatial_map) + autodetect; build_spatial_map_init.py (204k + map32, w_map=0 → паритет); тесты 17 passed.
-Диагностика 204k: вклад старой карты в p_pre = 1.9% (0.175 vs 9.03) — политика её почти не использует.
-Далее при офлайн-успехе: `triloop_204k_map32.pt` → PPO clean-рецепт 106k (`heads`+S2, lr 3e-5, anchor 204k) → свежий baseline 204k+osc на 60300+ → гейт 106k n=144 → confirm 60400+ при PASS.
+Шаг 3: офлайн-обучение расширенной SpatialMapMemory (32×32 span ±496, hidden 64, VIN 8) PASS — `runs/dm/spatial_memory32/last.pt`: held 40 эп. центр 16×16 all 0.8895 (было 0.8599), behind 0.8765, out_fov 0.8785, pooled 0.8902, goal_cos 0.6879; новое кольцо ±240…±496 all 0.7323/behind 0.7285 (случайный 0.5).
+Init для PPO: `runs/dm/triloop_204k_map32_align.pt` (204k + map32 + ridge-выровненный w_map, R²=0.9839, p_pre diff 0.28% mean, argmax-согласие 100% на тест-чанке).
+PPO smoke 4096 шагов PASS (early_stop=0, prior_kl 0.00376, VRAM 7.46GB, collect 42с/update 73.5с).
+Сейчас идёт полный PPO `runs/dm/ppo_v7_t7map` (PID 3844): 106 496 шагов, warmup 30000, lr 3e-5, β 0.05→0.01/150k, anchor к aligned-init, clean-рецепт t3clean (explore 0.05/region 0.05 region-once/item 0.03/weapon 0.10 + cluster 0.01, 110 карт, collector-seed 360000, ckpt 50k/106k, --no-eval), ~41 мин — результатов пока нет.
+Далее: health (prior_kl >0.06 устойчиво/>0.09 разово kill, early_stop/NaN) → свежий paired baseline 204k+osc на 60300+ (MAP01/23/31×48, chunks=2) → гейт 106k n=144 (PASS ≥+0.40f pooled, 0 новых cat/bad30, карта ≥−0.3, h/s ≥−10%, stuck ≤base+2пп) → confirm 60400+ при PASS.
 Деливерабл: runs/dm/triloop_ppo/step_00204k.pt + clean-code + escape + stay_latch_osc; rollback step_00602k.pt.
